@@ -884,8 +884,6 @@ module "api_ecs" {
   braintrust_org_name                                          = var.braintrust_org_name
   primary_org_name                                             = var.primary_org_name
   allowed_org_ids                                              = var.allowed_org_ids
-  btql_audit_logs_strict_org_ids                               = var.btql_audit_logs_strict_org_ids
-  btql_audit_logs_best_effort_org_ids                          = var.btql_audit_logs_best_effort_org_ids
   log_retention_days                                           = var.braintrust_api_log_retention_days
   enable_execute_command                                       = var.api_ecs_enable_execute_command
   braintrust_api_cpu                                           = var.braintrust_api_cpu
