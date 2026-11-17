@@ -179,14 +179,14 @@ resource "aws_iam_role_policy" "gateway_task_usage_event_wal_markers" {
     Statement = [{
       Effect   = "Allow"
       Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
-      Resource = ["${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*"]
+      Resource = ["${local.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*"]
     }]
   })
 
   lifecycle {
     precondition {
-      condition     = var.brainstore_s3_bucket_arn != null
-      error_message = "The gateway task role needs brainstore_s3_bucket_arn for usage-event WAL markers."
+      condition     = local.brainstore_s3_bucket_arn != null
+      error_message = "The gateway task role needs the Brainstore bucket ARN for usage-event WAL markers. Pass it in created_resources or existing_brainstore_s3_bucket_arn."
     }
   }
 }
@@ -202,7 +202,7 @@ resource "aws_iam_role_policy" "gateway_task_usage_event_kms_access" {
     Statement = [{
       Effect   = "Allow"
       Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
-      Resource = [var.brainstore_s3_bucket_kms_key_arn != null ? var.brainstore_s3_bucket_kms_key_arn : local.kms_key_arn]
+      Resource = [var.existing_brainstore_s3_bucket_kms_key_arn != null ? var.existing_brainstore_s3_bucket_kms_key_arn : local.kms_key_arn]
       Condition = {
         StringEquals = {
           "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
