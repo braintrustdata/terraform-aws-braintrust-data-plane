@@ -13,8 +13,6 @@ locals {
   common_tags = merge({
     BraintrustDeploymentName = var.deployment_name
   }, var.custom_tags)
-  # Marks IAM this module owns. Merged last so callers can't override it.
-  iam_tags = merge(local.common_tags, { BraintrustIAMOwner = "braintrust" })
 
   nofile_ulimits = [{
     name      = "nofile"
@@ -147,11 +145,6 @@ locals {
   )
 
   merged_env_vars = merge(local.base_env_vars, var.extra_env_vars)
-
-  # Strip optional :json-key:version-stage:version-id so IAM Resource is the secret ARN.
-  extra_secret_arns = [
-    for s in var.extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
-  ]
 
   api_service_names = ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"]
 
