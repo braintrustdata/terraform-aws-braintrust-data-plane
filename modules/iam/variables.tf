@@ -47,6 +47,12 @@ variable "enable_quarantine_vpc" {
   default     = false
 }
 
+variable "enable_quarantine_pruner" {
+  type        = bool
+  description = "Whether the quarantine pruner function is deployed. Gates its role."
+  default     = false
+}
+
 variable "enable_brainstore_ec2_ssm" {
   type        = bool
   description = "Attach the SSM managed instance policy to the Brainstore role and grant transcript delivery when diagnostics_transcript_log_group_name is also set."
