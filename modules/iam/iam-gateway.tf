@@ -48,6 +48,7 @@ resource "aws_iam_role_policy" "gateway_task_execution_custom_ca_bundle_secret" 
     Statement = concat(
       [
         {
+          Sid    = "AllowReadCustomCABundleSecret"
           Effect = "Allow"
           Action = [
             "secretsmanager:GetSecretValue",
@@ -57,6 +58,7 @@ resource "aws_iam_role_policy" "gateway_task_execution_custom_ca_bundle_secret" 
       ],
       local.custom_ca_bundle_kms_key_arn == null ? [] : [
         {
+          Sid    = "AllowKMSDecryptForSecretsManager"
           Effect = "Allow"
           Action = [
             "kms:Decrypt",
@@ -85,6 +87,7 @@ resource "aws_iam_role_policy" "gateway_task_execution_secrets" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid    = "AllowReadSecrets"
         Effect = "Allow"
         Action = [
           "secretsmanager:GetSecretValue",
@@ -98,6 +101,7 @@ resource "aws_iam_role_policy" "gateway_task_execution_secrets" {
         ))
       },
       {
+        Sid    = "AllowKMSDecryptForSecretsManager"
         Effect = "Allow"
         Action = [
           "kms:Decrypt",
@@ -125,6 +129,7 @@ resource "aws_iam_role_policy" "gateway_task_execution_redis_secret" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid    = "AllowReadRedisURLSecret"
         Effect = "Allow"
         Action = [
           "secretsmanager:GetSecretValue",
@@ -132,6 +137,7 @@ resource "aws_iam_role_policy" "gateway_task_execution_redis_secret" {
         Resource = var.created_resources.redis_url_secret_arn
       },
       {
+        Sid    = "AllowKMSDecryptForSecretsManager"
         Effect = "Allow"
         Action = [
           "kms:Decrypt",
@@ -169,6 +175,7 @@ resource "aws_iam_role_policy" "gateway_task_usage_signing" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
+      Sid      = "AllowSignUsageCredentials"
       Effect   = "Allow"
       Action   = ["kms:Sign"]
       Resource = local.ai_gateway_usage_signing_key_arn
@@ -192,6 +199,7 @@ resource "aws_iam_role_policy" "gateway_task_usage_event_wal_markers" {
   policy = local.is_standalone_call ? local.customer_gateway_task_usage_event_wal_markers_policy : jsonencode({
     Version = "2012-10-17"
     Statement = [{
+      Sid      = "AllowManageUsageEventWALMarkers"
       Effect   = "Allow"
       Action   = local.gateway_usage_event_wal_marker_actions
       Resource = ["${local.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*"]
@@ -217,6 +225,7 @@ resource "aws_iam_role_policy" "gateway_task_usage_event_kms_access" {
   policy = local.is_standalone_call ? local.customer_gateway_task_usage_event_kms_access_policy : jsonencode({
     Version = "2012-10-17"
     Statement = [{
+      Sid      = "AllowKMSDataKeysThroughS3"
       Effect   = "Allow"
       Action   = local.gateway_usage_event_kms_actions
       Resource = [local.existing_brainstore_s3_bucket_kms_key_arn != null ? local.existing_brainstore_s3_bucket_kms_key_arn : local.kms_key_arn]
@@ -239,7 +248,7 @@ resource "aws_iam_role_policy" "gateway_task_customer_assume_role" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid      = "AssumeRoleInCustomerAccount"
+        Sid      = "AllowAssumeBedrockRole"
         Effect   = "Allow"
         Action   = "sts:AssumeRole"
         Resource = length(var.ai_gateway_bedrock_assume_role_arns) > 0 ? var.ai_gateway_bedrock_assume_role_arns : ["*"]

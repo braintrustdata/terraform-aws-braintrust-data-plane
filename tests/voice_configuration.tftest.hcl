@@ -69,6 +69,7 @@ run "rejects_external_eks_voice" {
   variables {
     enable_voice_sessions            = true
     use_deployment_mode_external_eks = true
+    enable_eks_pod_identity          = true
   }
   expect_failures = [var.enable_voice_sessions]
 }
