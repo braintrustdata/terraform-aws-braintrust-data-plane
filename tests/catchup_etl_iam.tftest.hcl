@@ -20,6 +20,8 @@ mock_provider "aws" {
 }
 
 variables {
+  region          = "us-east-1"
+  account_id      = "123456789012"
   deployment_name = "bt-test"
 
   permissions_boundary_arn = "arn:aws:iam::123456789012:policy/bt-test-boundary"
