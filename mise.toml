@@ -46,6 +46,16 @@ description = "Run the Sandbox Service installer unit tests"
 # The Lambda runtime provides boto3; tests also need the TLS library it downloads.
 run = "uv run --python 3.13 --with boto3 --with cryptography python -m unittest discover -s modules/sandbox-service/installer"
 
+[tasks.manifest]
+description = "Generate the permission manifest and check its Sids"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+# The generation files live in a subdirectory that terraform test skips, so point init at it.
+terraform init -backend=false -test-directory=tests/permission-manifest
+uv run scripts/check-permission-manifest --output permission-manifest.json --versions-output permission-manifest-versions.json
+"""
+
 [tasks.validate]
 description = "Validate the Terraform module and example code"
 run = """
