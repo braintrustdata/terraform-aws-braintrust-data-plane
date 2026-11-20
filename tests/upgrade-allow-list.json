@@ -1,58 +1,39 @@
 {
   "allowed_changes": [
     {
-      "address": "module\\.ingress\\[0\\]\\.aws_cloudfront_distribution\\.dataplane",
-      "actions": [
-        "update"
-      ],
-      "changed_attributes": [
-        "origin"
-      ],
-      "reason": "v8 removes the CloudflareProxy and hosted-gateway GatewayOrigin origins. No cache behavior routes to either on an ECS-mode stack with the private gateway. External EKS creates no API ECS, CloudFront or APIHandler role resources, so the external EKS run doesn't plan this.",
-      "runs": [
-        "plans_working_tree_with_defaults",
-        "plans_working_tree_with_optional_iam_inputs"
-      ]
+      "address": "module\\.services\\[0\\]\\.aws_scheduler_schedule_group\\.scheduled_jobs",
+      "actions": ["create"],
+      "reason": "Scheduler runs the four scheduled Lambda functions, and the one schedule group holds their schedules (Scheduler cutover)."
     },
     {
-      "address": "module\\.services\\[0\\]\\.aws_iam_policy\\.api_handler_lambda_policies",
-      "actions": [
-        "delete"
-      ],
-      "reason": "v8 removes the APIHandler Lambda. This policy only granted it Lambda log, CatchupETL invoke and VPC permissions; API ECS doesn't use it. External EKS creates no API ECS, CloudFront or APIHandler role resources, so the external EKS run doesn't plan this.",
-      "runs": [
-        "plans_working_tree_with_defaults",
-        "plans_working_tree_with_optional_iam_inputs"
-      ]
+      "address": "module\\.services\\[0\\]\\.aws_scheduler_schedule\\.(automation_cron|billing_cron|catchup_etl|quarantine_pruner\\[0\\])",
+      "actions": ["create"],
+      "reason": "Each scheduled job gets a schedule that replaces its EventBridge rule. The pruner's exists only when enable_quarantine_pruner is true."
     },
     {
-      "address": "module\\.services\\[0\\]\\.aws_iam_role_policy_attachment\\.api_handler_lambda_policies",
-      "actions": [
-        "delete"
-      ],
-      "reason": "v8 removes the APIHandler Lambda, so the APIHandler-Lambdas policy is no longer attached to APIHandlerRole. The role stays for API ECS. External EKS creates no API ECS, CloudFront or APIHandler role resources, so the external EKS run doesn't plan this.",
-      "runs": [
-        "plans_working_tree_with_defaults",
-        "plans_working_tree_with_optional_iam_inputs"
-      ]
+      "address": "module\\.iam\\.aws_iam_role\\.(automation_cron_schedule|billing_cron_schedule|catchup_etl_schedule|quarantine_pruner_schedule)\\[0\\]",
+      "actions": ["create"],
+      "reason": "Scheduler assumes one new invocation role per job, and the role replaces the Lambda permission for events.amazonaws.com. The pruner's exists only when enable_quarantine_pruner is true."
     },
     {
-      "address": "module\\.services\\[0\\]\\.aws_iam_role_policy_attachment\\.vpc_access",
-      "actions": [
-        "delete"
-      ],
-      "reason": "v8 removes the APIHandler Lambda, so APIHandlerRole no longer needs AWSLambdaVPCAccessExecutionRole. API ECS tasks get network access from ECS. External EKS creates no API ECS, CloudFront or APIHandler role resources, so the external EKS run doesn't plan this.",
-      "runs": [
-        "plans_working_tree_with_defaults",
-        "plans_working_tree_with_optional_iam_inputs"
-      ]
+      "address": "module\\.iam\\.aws_iam_role_policy\\.(automation_cron_schedule|billing_cron_schedule|catchup_etl_schedule|quarantine_pruner_schedule)\\[0\\]",
+      "actions": ["create"],
+      "reason": "Each invocation role has an inline policy that allows lambda:InvokeFunction on its one function. The pruner's exists only when enable_quarantine_pruner is true."
     },
     {
-      "address": "output\\.sandbox_service_private_subnet_ids",
-      "actions": [
-        "create"
-      ],
-      "reason": "New Sandbox Service output: the dedicated subnets (empty without Sandbox Service, which the upgrade test's Loop-disabled defaults use)."
+      "address": "module\\.services\\[0\\]\\.aws_cloudwatch_event_rule\\.(automation_cron_schedule|billing_cron_schedule|catchup_etl_schedule|quarantine_pruner_schedule\\[0\\])",
+      "actions": ["delete"],
+      "reason": "Scheduler replaces the four scheduled EventBridge rules. There is no state move from a rule to a schedule."
+    },
+    {
+      "address": "module\\.services\\[0\\]\\.aws_cloudwatch_event_target\\.(automation_cron_target|billing_cron_target|catchup_etl_target|quarantine_pruner_target\\[0\\])",
+      "actions": ["delete"],
+      "reason": "The rules' targets go with the rules. Each schedule has its own target."
+    },
+    {
+      "address": "module\\.services\\[0\\]\\.aws_lambda_permission\\.(allow_automation_cron_eventbridge|allow_billing_cron_eventbridge|allow_eventbridge|allow_quarantine_pruner_eventbridge\\[0\\])",
+      "actions": ["delete"],
+      "reason": "Scheduler invokes through an execution role, so the events.amazonaws.com permissions on the four functions are no longer needed."
     }
   ]
 }
