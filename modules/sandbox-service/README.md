@@ -61,7 +61,9 @@ available in the selected region and availability zones. This deployment adds EK
 three-AZ Secrets Manager endpoint charges.
 
 Hardware, subnet, Kubernetes-version and launch-template changes create a new
-worker pool. The release stack retains replaced pools while the controller
+worker pool. Each change gets a new pool name, including a change back to an
+earlier subnet or instance type, so a retained pool is not reused. The release
+stack retains replaced pools while the controller
 drains occupied sandboxes. Retention also protects worker pools on rollback. Image-only
 changes update the chart without replacing the hardware pool. Apply completion
 confirms chart installation, not completed worker retirement.
@@ -90,5 +92,6 @@ requests a drain and fails while workers remain occupied. Inspect the chart's
 `sandbox-rollout` status before retrying. The installer removes empty retained
 node groups and waits for their deletion before uninstalling the chart. Once
 the chart confirms the drain, the installer deletes the current pool and waits
-for EKS to finish. Keep node roles, network rules and checkpoint
+for EKS to finish. The private DNS zone is deleted with its records, including
+any external-dns entries the chart did not remove. Keep node roles, network rules and checkpoint
 storage available until draining and any required recovery are complete.

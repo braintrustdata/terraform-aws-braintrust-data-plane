@@ -1,3 +1,5 @@
+mock_provider "random" {}
+
 mock_provider "http" {
   mock_data "http" {
     defaults = {
@@ -149,6 +151,7 @@ run "private_cluster_and_safe_worker_release" {
   }
   assert {
     condition = (
+      aws_cloudformation_stack.release.parameters.WorkerRevision == random_id.worker_pool.hex &&
       yamldecode(aws_cloudformation_stack.release.template_body).Resources.Workers.DeletionPolicy == "Retain" &&
       yamldecode(aws_cloudformation_stack.release.template_body).Resources.Workers.UpdateReplacePolicy == "Retain" &&
       yamldecode(aws_cloudformation_stack.release.template_body).Resources.Workers.Properties.NodegroupName["Fn::Sub"] == "sandbox-$${WorkerRevision}" &&
@@ -208,6 +211,7 @@ run "private_cluster_and_safe_worker_release" {
       aws_lambda_function.release.tags.BraintrustDeploymentName == var.deployment_name &&
       aws_cloudwatch_log_group.cluster.tags.BraintrustDeploymentName == var.deployment_name &&
       one([for spec in aws_launch_template.workers.tag_specifications : spec.tags if spec.resource_type == "volume"]).BraintrustDeploymentName == var.deployment_name &&
+      aws_route53_zone.sandbox.force_destroy &&
       aws_route53_zone.sandbox.tags.Example == "sandbox"
     )
     error_message = "The service must stay within prefix-list SG quotas and preserve deployment tags and IAM boundaries."

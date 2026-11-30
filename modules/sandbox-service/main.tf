@@ -26,7 +26,11 @@ locals {
   artifact_bucket   = "braintrust-cf-${data.aws_region.current.region}"
   stack_name        = coalesce(var.stack_name, "${var.deployment_name}-sandbox-service")
   stack_arn_pattern = "arn:${data.aws_partition.current.partition}:cloudformation:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:stack/${local.stack_name}/*"
-  worker_revision   = "${aws_launch_template.workers.id}-${aws_launch_template.workers.latest_version}-${substr(sha256(jsonencode({ version = aws_eks_cluster.sandbox.version, instance_types = var.instance_types, subnet_ids = var.private_subnet_ids, ami_type = "AL2023_x86_64_STANDARD" })), 0, 12)}"
+  # A hash of the desired hardware would repeat when an operator reverts a
+  # subnet or instance-type change. The previous pool is retained until it
+  # drains, so that repeated name makes the next node group create fail.
+  # Keepers issue a new id on every change, including a revert.
+  worker_revision = random_id.worker_pool.hex
   helm_values = {
     hostname              = local.hostname
     image                 = local.versions["sandbox-service"]
@@ -155,8 +159,21 @@ resource "aws_eks_cluster" "sandbox" {
   depends_on = [aws_iam_role_policy_attachment.cluster, aws_cloudwatch_log_group.cluster]
 }
 
+resource "random_id" "worker_pool" {
+  keepers = {
+    launch_template_id      = aws_launch_template.workers.id
+    launch_template_version = tostring(aws_launch_template.workers.latest_version)
+    cluster_version         = aws_eks_cluster.sandbox.version
+    instance_types          = jsonencode(var.instance_types)
+    subnet_ids              = jsonencode(var.private_subnet_ids)
+    ami_type                = "AL2023_x86_64_STANDARD"
+  }
+  byte_length = 4
+}
+
 resource "aws_route53_zone" "sandbox" {
-  name = "${var.deployment_name}.sandbox.internal"
+  name          = "${var.deployment_name}.sandbox.internal"
+  force_destroy = true
   vpc {
     vpc_id = var.vpc_id
   }
