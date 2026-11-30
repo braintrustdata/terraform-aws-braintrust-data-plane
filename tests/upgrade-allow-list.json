@@ -1,11 +1,6 @@
 {
   "allowed_changes": [
     {
-      "address": "module\\.api_ecs\\[0\\]\\.terraform_data\\.database_migration",
-      "actions": ["create"],
-      "reason": "v8 holds the API ECS services until the database migration invocation finishes. This token resource carries that dependency into the api_ecs module."
-    },
-    {
       "address": "module\\.ingress\\[0\\]\\.aws_cloudfront_distribution\\.dataplane",
       "actions": ["update"],
       "changed_attributes": ["origin"],

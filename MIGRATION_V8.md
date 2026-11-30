@@ -73,7 +73,6 @@ On a stack set up as above that already runs v7.4.0 or later, the upgrade plan s
 - The `api_gateway` entry in the `monitoring_contract` output keeps its shape and `enabled = false`; `name` and `stage` become null.
 - The `CloudflareProxy` and `GatewayOrigin` origins are removed from the CloudFront distribution. Nothing routed to either on an ECS-mode stack with the private gateway.
 - The `<deployment>-APIHandler-Lambdas` IAM policy and the `AWSLambdaVPCAccessExecutionRole` attachment are removed from the `APIHandlerRole`. The role itself stays: API ECS tasks use it.
-- A new `terraform_data.database_migration` in the `api_ecs` module. The API ECS services now wait for database migrations to finish before they roll.
 
 No API ECS, gateway, Brainstore, database, or Redis resources are replaced.
 
