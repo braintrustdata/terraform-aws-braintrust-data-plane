@@ -144,6 +144,13 @@ module "braintrust-data-plane" {
   # application default of "warn". "reject" blocks private and reserved addresses.
   unsafe_url_request_mode = "reject"
 
+  # Optional Secrets Manager secrets containing the JSON keyrings for
+  # FUNCTION_SECRET_KEY and SERVICE_TOKEN_SECRET_KEY. Omit to keep legacy keys.
+  # Use the default aws/secretsmanager encryption key. After secret updates,
+  # apply Terraform, redeploy ECS tasks, and refresh Brainstore instances.
+  # function_secret_keys_secret_arn      = "arn:aws:secretsmanager:us-east-1:123456789012:secret:braintrust-function-keys-AbCdEf"
+  # service_token_secret_keys_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:braintrust-service-token-keys-AbCdEf"
+
   # Optional custom CA bundle for outbound HTTPS from API ECS, Brainstore EC2, and Gateway ECS.
   # custom_ca_bundle_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:braintrust-custom-ca-AbCdEf"
 
