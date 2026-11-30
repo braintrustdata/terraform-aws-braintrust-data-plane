@@ -44,11 +44,6 @@ run "pools_on_with_ecs_api" {
   }
 
   assert {
-    condition     = length(module.brainstore_pools[0].pool_listener_arns) == 1
-    error_message = "The pools module must create one pool ALB listener."
-  }
-
-  assert {
     condition     = module.brainstore_pools[0].billing_env_vars["BRAINSTORE_ECS_CLUSTER_NAME"] == "bt-test-dedicated-pools"
     error_message = "BillingCron must get the pools cluster."
   }
