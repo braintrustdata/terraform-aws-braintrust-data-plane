@@ -29,6 +29,32 @@ run "rejects_whitespace_quarantine_proxy_url" {
   ]
 }
 
+run "rejects_brainstore_dedicated_compute_without_ecs_api" {
+  command = plan
+
+  variables {
+    enable_ecs_api                      = false
+    enable_brainstore_dedicated_compute = true
+  }
+
+  expect_failures = [
+    var.enable_brainstore_dedicated_compute,
+  ]
+}
+
+run "rejects_brainstore_dedicated_compute_with_external_eks" {
+  command = plan
+
+  variables {
+    use_deployment_mode_external_eks    = true
+    enable_brainstore_dedicated_compute = true
+  }
+
+  expect_failures = [
+    var.enable_brainstore_dedicated_compute,
+  ]
+}
+
 run "rejects_enable_ai_gateway_without_create" {
   command = plan
 
