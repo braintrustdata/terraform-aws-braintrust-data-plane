@@ -1,0 +1,211 @@
+variable "deployment_name" {
+  type        = string
+  description = "Name of this deployment. Will be included in resource names."
+}
+
+variable "custom_tags" {
+  type        = map(string)
+  description = "Tags to apply to created resources."
+  default     = {}
+}
+
+variable "kms_key_arn" {
+  type        = string
+  description = "KMS key ARN for EBS volumes, logs, and the Secrets Manager secrets the tasks read."
+}
+
+variable "permissions_boundary_arn" {
+  type        = string
+  description = "ARN of the IAM permissions boundary to apply to the pool IAM roles."
+  default     = null
+}
+
+variable "additional_policy_arns" {
+  type        = list(string)
+  description = "Additional IAM policy ARNs to attach to the pool instance and task roles, the same ones the Brainstore EC2 role gets."
+  default     = []
+}
+
+variable "enable_ssm" {
+  type        = bool
+  description = "Attach AmazonSSMManagedInstanceCore to the pool instance role, as for Brainstore EC2 instances."
+  default     = false
+}
+
+variable "vpc_id" {
+  type        = string
+  description = "VPC ID for the pools ALB and hosts."
+}
+
+variable "private_subnet_ids" {
+  type        = list(string)
+  description = "Private subnet IDs for the pools ALB and the pool host ASGs."
+
+  validation {
+    condition     = length(var.private_subnet_ids) >= 2 && length(distinct(var.private_subnet_ids)) == length(var.private_subnet_ids)
+    error_message = "private_subnet_ids must contain at least 2 unique subnet IDs."
+  }
+}
+
+variable "authorized_security_groups" {
+  type        = map(string)
+  description = "Security groups authorized to reach the pools ALB on port 4000 (e.g. API)."
+  default     = {}
+}
+
+variable "brainstore_instance_security_group_id" {
+  type        = string
+  description = "Shared Brainstore instance security group. Pool hosts join it so the database, Redis, and API accept them like Brainstore EC2 instances."
+}
+
+variable "max_instances_per_size" {
+  type        = number
+  description = "Maximum number of hosts in each pool size ASG. All pools of a size share it, and rolling deployments briefly need up to twice a pool's hosts."
+  default     = 8
+
+  validation {
+    condition     = var.max_instances_per_size >= 1
+    error_message = "max_instances_per_size must be at least 1."
+  }
+}
+
+variable "alb_idle_timeout" {
+  type        = number
+  description = "Idle timeout in seconds for the pools ALB."
+  default     = 900
+
+  validation {
+    condition     = var.alb_idle_timeout >= 1 && var.alb_idle_timeout <= 4000
+    error_message = "alb_idle_timeout must be between 1 and 4000 seconds."
+  }
+}
+
+variable "alb_client_keep_alive" {
+  type        = number
+  description = "Client keep-alive duration in seconds for the pools ALB."
+  default     = 3600
+
+  validation {
+    condition     = var.alb_client_keep_alive >= 60 && var.alb_client_keep_alive <= 604800
+    error_message = "alb_client_keep_alive must be between 60 and 604800 seconds."
+  }
+}
+
+variable "log_retention_days" {
+  type        = number
+  description = "CloudWatch log retention days for pool container logs."
+  default     = 14
+}
+
+variable "brainstore_version" {
+  type        = string
+  description = "Brainstore image tag for the base pool task definitions."
+}
+
+variable "braintrust_api_url" {
+  type        = string
+  description = "Internal API URL. Pool readers use it for BRAINTRUST_API_URL and BRAINSTORE_AI_PROXY_URL, like Brainstore EC2 instances in ECS mode."
+}
+
+variable "monitoring_telemetry" {
+  type        = string
+  description = "Value for BRAINSTORE_CONTROL_PLANE_TELEMETRY."
+}
+
+variable "skip_pg_for_brainstore_objects" {
+  type        = string
+  description = "Same as the root variable. Sets the Brainstore object-type env vars when not empty."
+  default     = ""
+}
+
+variable "extra_env_vars" {
+  type        = map(string)
+  description = "Extra environment variables for the pool Brainstore readers."
+  default     = {}
+}
+
+variable "brainstore_s3_bucket_arn" {
+  type        = string
+  description = "ARN of the Brainstore S3 bucket."
+}
+
+variable "brainstore_s3_bucket_kms_key_arn" {
+  type        = string
+  description = "KMS key ARN for a caller-provided SSE-KMS Brainstore bucket. Null when the module owns the bucket."
+  default     = null
+}
+
+variable "lambda_responses_s3_bucket_arn" {
+  type        = string
+  description = "ARN of the Lambda responses S3 bucket (Brainstore response cache)."
+}
+
+variable "code_bundle_s3_bucket_arn" {
+  type        = string
+  description = "ARN of the code bundle S3 bucket."
+}
+
+variable "locks_s3_path" {
+  type        = string
+  description = "S3 path prefix for Brainstore locks in the Brainstore bucket."
+}
+
+variable "brainstore_enable_export" {
+  type        = bool
+  description = "Allow pool readers to assume export roles, as for Brainstore EC2 instances."
+  default     = false
+}
+
+variable "s3_export_assume_role_arns" {
+  type        = list(string)
+  description = "Roles pool readers may assume for export. Empty means any role, with the bt:* external ID."
+  default     = []
+}
+
+variable "database_url_secret_arn" {
+  type        = string
+  description = "Secrets Manager ARN of the full Postgres URL, for BRAINSTORE_METADATA_URI and BRAINSTORE_WAL_URI."
+}
+
+variable "redis_url_secret_arn" {
+  type        = string
+  description = "Secrets Manager ARN of the Redis URL."
+}
+
+variable "redis_url_secret_version_id" {
+  type        = string
+  description = "Version ID of the Redis URL secret. Pinned in the task definitions."
+}
+
+variable "function_tools_secret_arn" {
+  type        = string
+  description = "Secrets Manager ARN of the function tools secret, for SERVICE_TOKEN_SECRET_KEY."
+}
+
+variable "license_key_secret_arn" {
+  type        = string
+  description = "Secrets Manager ARN of the Brainstore license key."
+}
+
+variable "license_key_secret_version" {
+  type        = string
+  description = "Version ID of the Brainstore license key secret. Pinned in the task definitions."
+}
+
+variable "license_key_kms_key_arn" {
+  type        = string
+  description = "KMS key ARN for a caller-provided Brainstore license key secret, or null."
+  default     = null
+}
+
+variable "custom_ca_bundle_secret_arn" {
+  type        = string
+  description = "Optional Secrets Manager ARN of a PEM CA bundle, injected as BRAINTRUST_CUSTOM_CA_BUNDLE."
+  default     = null
+}
+
+variable "custom_ca_bundle_kms_key_arn" {
+  type        = string
+  description = "Optional KMS key ARN for the custom CA bundle secret."
+  default     = null
+}

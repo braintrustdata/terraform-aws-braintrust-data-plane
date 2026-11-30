@@ -172,6 +172,15 @@ locals {
     GATEWAY_URL = module.gateway_ecs[0].gateway_url
   } : {}
 
+  # Internal-only. Validation requires the ECS API, so the pool env vars never
+  # go on the APIHandler or AIProxy Lambdas.
+  enable_brainstore_dedicated_compute = local.enable_ecs_api && var.enable_brainstore_dedicated_compute
+  brainstore_version = (
+    var.brainstore_version_override != null
+    ? var.brainstore_version_override
+    : jsondecode(file("${path.module}/modules/brainstore-ec2/VERSIONS.json"))["brainstore"]
+  )
+
   # Loop requires API ECS and Brainstore. Public mode routes CloudFront traffic
   # directly to Loop. Private mode routes the API ALB directly to Loop tasks.
   create_loop_runtime = local.create_ecs_api && var.enable_loop_runtime
@@ -1031,4 +1040,49 @@ module "brainstore" {
   cache_file_size_reader     = var.brainstore_cache_file_size_reader
   cache_file_size_writer     = var.brainstore_cache_file_size_writer
   locks_s3_path              = var.brainstore_locks_s3_path
+}
+
+module "brainstore_pools" {
+  source = "./modules/brainstore-pools"
+  count  = local.enable_brainstore_dedicated_compute ? 1 : 0
+
+  deployment_name          = var.deployment_name
+  kms_key_arn              = local.kms_key_arn
+  permissions_boundary_arn = var.permissions_boundary_arn
+  additional_policy_arns   = var.brainstore_additional_policy_arns
+  enable_ssm               = var.enable_brainstore_ec2_ssm
+  max_instances_per_size   = var.brainstore_dedicated_compute_max_instances_per_size
+
+  vpc_id             = local.main_vpc_id
+  private_subnet_ids = local.main_vpc_private_subnet_ids
+  authorized_security_groups = {
+    "API" = module.services_common.api_security_group_id
+  }
+  brainstore_instance_security_group_id = module.services_common.brainstore_instance_security_group_id
+
+  brainstore_version             = local.brainstore_version
+  braintrust_api_url             = local.internal_api_url
+  monitoring_telemetry           = var.monitoring_telemetry
+  skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
+  extra_env_vars                 = var.brainstore_extra_env_vars
+
+  brainstore_s3_bucket_arn         = module.storage.brainstore_bucket_arn
+  brainstore_s3_bucket_kms_key_arn = var.existing_brainstore_s3_bucket_kms_key_arn
+  lambda_responses_s3_bucket_arn   = module.storage.lambda_responses_bucket_arn
+  code_bundle_s3_bucket_arn        = module.storage.code_bundle_bucket_arn
+  locks_s3_path                    = var.brainstore_locks_s3_path
+  brainstore_enable_export         = var.brainstore_enable_export
+  s3_export_assume_role_arns       = var.s3_export_assume_role_arns
+
+  database_url_secret_arn      = local.database_url_secret_arn
+  redis_url_secret_arn         = module.redis.redis_url_secret_arn
+  redis_url_secret_version_id  = module.redis.redis_url_secret_version_id
+  function_tools_secret_arn    = module.services_common.function_tools_secret_arn
+  license_key_secret_arn       = local.brainstore_license_key_secret_arn
+  license_key_secret_version   = local.brainstore_license_key_secret_version
+  license_key_kms_key_arn      = local.brainstore_license_key_kms_key_arn
+  custom_ca_bundle_secret_arn  = var.custom_ca_bundle_secret_arn
+  custom_ca_bundle_kms_key_arn = var.custom_ca_bundle_kms_key_arn
+
+  custom_tags = local.all_custom_tags
 }
