@@ -826,7 +826,6 @@ module "ingress" {
   cloudfront_price_class              = var.cloudfront_price_class
   cloudfront_origin_read_timeout      = var.cloudfront_origin_read_timeout
   cloudfront_minimum_protocol_version = var.cloudfront_minimum_protocol_version
-  create_gateway_vpc_origin           = local.create_ai_gateway
   gateway_alb_arn                     = module.gateway_alb[0].gateway_alb_arn
   gateway_alb_dns_name                = trimprefix(module.gateway_ecs[0].gateway_url, "http://")
   gateway_cloudfront_ingress_rule_id  = module.gateway_alb[0].gateway_cloudfront_vpc_origin_ingress_rule_id

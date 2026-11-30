@@ -3,7 +3,8 @@ locals {
 }
 
 resource "aws_cloudfront_vpc_origin" "gateway" {
-  count = var.create_gateway_vpc_origin ? 1 : 0
+  # Keeps the v7 address (gateway[0]), so a rollback to v7 doesn't replace the attached VPC origin.
+  count = 1
 
   vpc_origin_endpoint_config {
     name                   = "${var.deployment_name}-gateway"

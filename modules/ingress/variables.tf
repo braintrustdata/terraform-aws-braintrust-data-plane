@@ -21,17 +21,6 @@ variable "waf_acl_id" {
   default     = null
 }
 
-variable "create_gateway_vpc_origin" {
-  description = "Create the CloudFront VPC origin for the private gateway ALB and route /v1/proxy to it. Must be true. The count keeps the v7 state address, so a rollback to v7 doesn't replace the attached VPC origin."
-  type        = bool
-  default     = false
-
-  validation {
-    condition     = var.create_gateway_vpc_origin
-    error_message = "/v1/proxy must route to the private gateway: set create_gateway_vpc_origin."
-  }
-}
-
 variable "gateway_alb_arn" {
   description = "ARN of the internal gateway ALB for CloudFront VPC origin routing"
   type        = string

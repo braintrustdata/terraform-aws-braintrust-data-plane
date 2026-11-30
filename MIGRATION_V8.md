@@ -64,7 +64,7 @@ v8 no longer accepts these inputs. Delete them from your module block or the pla
 | `ai_proxy_reserved_concurrent_executions` | AIProxy Lambda is gone. |
 | `ai_proxy_memory_limit` | AIProxy Lambda is gone. |
 
-`service_extra_env_vars` no longer has `APIHandler` or `AIProxy` keys. Remove them. On an ECS-mode v7 stack they already had no effect on API ECS or the gateway; any value you still need belongs in `braintrust_api_extra_env_vars` or `ai_gateway_extra_env_vars` (see [Before you upgrade](#before-you-upgrade)).
+`service_extra_env_vars` no longer has `APIHandler` or `AIProxy` keys. Remove them. Terraform drops leftover keys without an error, so a value you forget to move silently stops applying. On an ECS-mode v7 stack they already had no effect on API ECS or the gateway; any value you still need belongs in `braintrust_api_extra_env_vars` or `ai_gateway_extra_env_vars` (see [Before you upgrade](#before-you-upgrade)).
 
 ## What changes on apply
 
