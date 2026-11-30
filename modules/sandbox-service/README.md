@@ -92,8 +92,11 @@ sandbox environments without recovering prior files or processes.
 For subsequent fleet removal, drain the service before disabling it. Deletion
 requests a drain and fails while workers remain occupied. Inspect the chart's
 `sandbox-rollout` status before retrying. The installer removes empty retained
-node groups and waits for their deletion before uninstalling the chart. Once
-the chart confirms the drain, the installer deletes the current pool and waits
+node groups tagged for the stack it is running in, and waits for their deletion
+before uninstalling the chart. A group retained from a rolled-back create keeps
+its minimum size of 1 and is tagged for the old stack, so the next stack does
+not remove it. Delete that node group, or it continues to run an instance.
+Once the chart confirms the drain, the installer deletes the current pool and waits
 for EKS to finish. The private DNS zone is deleted with its records, including
 any external-dns entries the chart did not remove. Keep node roles, network rules and checkpoint
 storage available until draining and any required recovery are complete.
