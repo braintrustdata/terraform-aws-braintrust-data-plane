@@ -406,12 +406,15 @@ module "services" {
   source = "./modules/services"
   count  = !var.use_deployment_mode_external_eks ? 1 : 0
 
-  brainstore_deployment_id = module.brainstore_deployment[0].completion_id
+  brainstore_deployment_id = local.brainstore_deployment_id
   gateway_url              = local.enable_ai_gateway ? module.gateway_ecs[0].gateway_url : null
 
   deployment_name             = var.deployment_name
   lambda_version_tag_override = local.lambda_version_tag
   enable_ecs_api              = local.enable_ecs_api
+
+  enable_brainstore_dedicated_compute = local.enable_brainstore_dedicated_compute
+  brainstore_pools_env_vars           = local.enable_brainstore_dedicated_compute ? module.brainstore_pools[0].billing_env_vars : {}
 
   # Telemetry
   monitoring_telemetry = var.monitoring_telemetry
@@ -741,7 +744,7 @@ module "api_ecs" {
   source = "./modules/api-ecs"
   count  = local.create_ecs_api ? 1 : 0
 
-  brainstore_deployment_id = module.brainstore_deployment[0].completion_id
+  brainstore_deployment_id = local.brainstore_deployment_id
 
   deployment_name      = var.deployment_name
   api_version_override = local.api_version_tag
@@ -829,7 +832,7 @@ module "api_ecs" {
   unsafe_url_request_mode                                      = var.unsafe_url_request_mode
   url_security_dns_servers                                     = var.url_security_dns_servers
   url_security_allow_cidrs                                     = var.url_security_allow_cidrs
-  extra_env_vars = merge(var.braintrust_api_extra_env_vars, local.gateway_env_vars, local.loop_runtime_lambda_env_vars, var.enable_private_dataplane ? {
+  extra_env_vars = merge(var.braintrust_api_extra_env_vars, local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_pools_api_env_vars, var.enable_private_dataplane ? {
     QUARANTINE_API_ACCESS_ENABLED = tostring(local.create_private_quarantine_api_access)
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
@@ -1083,6 +1086,17 @@ module "brainstore_pools" {
   license_key_kms_key_arn      = local.brainstore_license_key_kms_key_arn
   custom_ca_bundle_secret_arn  = var.custom_ca_bundle_secret_arn
   custom_ca_bundle_kms_key_arn = var.custom_ca_bundle_kms_key_arn
+
+  # Pool Lambdas
+  version_tag              = local.brainstore_deployment_version
+  lambda_security_group_id = module.services_common.api_security_group_id
+  api_role_name            = module.services_common.api_handler_role_name
+  database_migration_id    = module.services[0].database_migration_id
+  postgres_username        = local.postgres_username
+  postgres_password        = local.postgres_password
+  postgres_host            = local.postgres_host
+  postgres_port            = module.database.postgres_database_port
+  service_token_secret_key = module.services_common.function_tools_secret_key
 
   custom_tags = local.all_custom_tags
 }

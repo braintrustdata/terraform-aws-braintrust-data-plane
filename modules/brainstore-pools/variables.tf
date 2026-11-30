@@ -209,3 +209,47 @@ variable "custom_ca_bundle_kms_key_arn" {
   description = "Optional KMS key ARN for the custom CA bundle secret."
   default     = null
 }
+
+variable "version_tag" {
+  type        = string
+  description = "Release tag of the API, used to find the BrainstorePoolDeployment Lambda artifact."
+}
+
+variable "lambda_security_group_id" {
+  type        = string
+  description = "Security group for the pool Lambdas. It must reach Postgres."
+}
+
+variable "api_role_name" {
+  type        = string
+  description = "Name of the ECS API task role that gets the pool management permissions."
+}
+
+variable "database_migration_id" {
+  type        = string
+  description = "Completion ID of the database migration. The pool Lambdas wait for it."
+}
+
+variable "postgres_username" {
+  type      = string
+  sensitive = true
+}
+
+variable "postgres_password" {
+  type      = string
+  sensitive = true
+}
+
+variable "postgres_host" {
+  type = string
+}
+
+variable "postgres_port" {
+  type = number
+}
+
+variable "service_token_secret_key" {
+  type        = string
+  description = "SERVICE_TOKEN_SECRET_KEY for the pool cron."
+  sensitive   = true
+}

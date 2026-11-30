@@ -5,5 +5,9 @@ terraform {
       source  = "hashicorp/aws"
       version = ">= 6.23.0, < 7.0.0"
     }
+    http = {
+      source  = "hashicorp/http"
+      version = "~> 3.3"
+    }
   }
 }
