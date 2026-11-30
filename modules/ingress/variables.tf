@@ -61,6 +61,12 @@ variable "loop_runtime_cloudfront_ingress_rule_id" {
   default     = null
 }
 
+variable "enable_voice_sessions" {
+  description = "Route hosted voice session creation and WebSocket connections to the API ECS ALB."
+  type        = bool
+  default     = false
+}
+
 variable "api_ecs_alb_arn" {
   description = "ARN of the API ECS ALB. CloudFront routes API and function traffic here through a VPC origin."
   type        = string

@@ -135,6 +135,23 @@ resource "aws_cloudfront_distribution" "dataplane" {
   }
 
   dynamic "ordered_cache_behavior" {
+    for_each = var.enable_voice_sessions ? toset([
+      "/v1/project/*/simulated_user/*/session",
+      "/v1/voice_session/*/connect",
+    ]) : toset([])
+    content {
+      path_pattern           = ordered_cache_behavior.value
+      allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+      cached_methods         = ["GET", "HEAD", "OPTIONS"]
+      target_origin_id       = local.cloudfront_ApiEcsOrigin
+      viewer_protocol_policy = "redirect-to-https"
+
+      cache_policy_id          = local.cloudfront_CachingDisabled
+      origin_request_policy_id = local.cloudfront_ecs_origin_request_policy_id
+    }
+  }
+
+  dynamic "ordered_cache_behavior" {
     for_each = toset(["/v1/proxy", "/v1/proxy/*"])
     content {
       path_pattern           = ordered_cache_behavior.value

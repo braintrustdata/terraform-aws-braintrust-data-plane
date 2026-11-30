@@ -13,7 +13,8 @@ module "braintrust-data-plane" {
 
   # This is primarily used for tagging and naming resources in your AWS account.
   # Do not change this after deployment. RDS and S3 resources can not be renamed.
-  deployment_name = "braintrust"
+  deployment_name              = "braintrust"
+  ai_gateway_usage_signing_key = null
 
   # Braintrust org to allow by name. For multi-org or ID-only access, use "*"
   # and set primary_org_name for service-token management.
@@ -69,7 +70,8 @@ module "braintrust-data-plane" {
   # }
 
   # The optional Loop runtime is disabled by default.
-  enable_loop_runtime = false
+  enable_voice_sessions = false
+  enable_loop_runtime   = false
   # Managed sandbox VPC only; accepts /16 through /21 and creates six /24 subnets.
   # loop_runtime_sandbox_vpc_cidr = "10.255.0.0/16"
 
@@ -100,6 +102,12 @@ module "braintrust-data-plane" {
   # Note: Don't include the minor version in your postgres_version if you want to use this.
   # If false, you will need to manually upgrade the minor version of the PostgreSQL engine.
   postgres_auto_minor_version_upgrade = true
+
+  # Additional or overriding RDS parameter group values, in RDS units.
+  # Static parameters need apply_method = "pending-reboot".
+  # postgres_parameters = {
+  #   max_wal_size = { value = "16384" }
+  # }
 
   # Multi-AZ RDS instance. Enabling increases cost but provides higher availability.
   # Recommended for critical production environments. Doubles the cost of the RDS instance.
@@ -229,6 +237,19 @@ module "braintrust-data-plane" {
 
   # Uncomment these to set extra environment variables for the services.
   # Only use this when instructed to by the Braintrust team.
+  # Non-secret env only. Put Secrets Manager ARNs in *_extra_secrets.
+  # ai_gateway_extra_secrets = [
+  #   {
+  #     name      = "NATIVE_INFERENCE_SECRET_KEY"
+  #     valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:native-inference-AbCdEf"
+  #   }
+  # ]
+  # braintrust_api_extra_secrets = [
+  #   {
+  #     name      = "LAUNCHDARKLY_SDK_KEY"
+  #     valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:launchdarkly-XyZ123"
+  #   }
+  # ]
   # brainstore_extra_env_vars = {}
   #
   # brainstore_extra_env_vars_writer = {}

@@ -155,9 +155,9 @@ cannot be tagged.
 
 When adding, removing, or renaming variables in the root module's `variables.tf`, update the example `main.tf` files to reflect the change. All examples under `examples/` should remain valid and representative.
 
-### Keep Managed BYOC quota targets above default capacity
+### Account for managed BYOC capacity quotas
 
-`managed-byoc/quota-config.json` sets the quotas requested during onboarding. When you change a Fargate service's default task CPU or max count, or add a Fargate service, recompute the default-scale total. That's each service's max count × task vCPU, with optional services such as Loop runtime turned on. Keep the Fargate On-Demand vCPU target (`L-3032A538`) above that total, with headroom for rolling deployments, which briefly double a service's tasks. Do the same for the EC2 vCPU target (`L-1216C47A`) when Brainstore instance defaults change.
+When you change a Fargate service's default task CPU or max count, or add a Fargate service, recompute the default-scale total. That's each service's max count × task vCPU, with optional services such as Loop runtime turned on. Call out the required Fargate On-Demand vCPU quota (`L-3032A538`) in the PR, with headroom for rolling deployments, which briefly double a service's tasks. Do the same for the EC2 vCPU quota (`L-1216C47A`) when Brainstore instance defaults change. Customer onboarding must check quotas against the selected deployment configuration.
 
 ### `DANGER_`-prefixed variables are production safety toggles
 
@@ -398,17 +398,20 @@ A method condition consumes a match evaluation as well as the path condition.
 A path pattern can contain up to 128 characters.
 These limits prevent arbitrary combinations of paths in one rule.
 
-Current counts from `modules/api-ecs/alb-path-routes.tf`, reviewed on October 28, 2026:
+Current counts from `modules/api-ecs/alb-path-routes.tf`, reviewed on November 20, 2026:
 
 | Mode | Customer listener rules | Internal listener rules | Total nondefault rules | Space under default quota |
 | --- | ---: | ---: | ---: | ---: |
-| Public, with or without Loop | 21 | 0 | 21 | 79 |
-| Private, Loop disabled | 20 | 20 | 40 | 60 |
-| Private, Loop enabled | 21 | 21 | 42 | 58 |
+| Public, voice disabled, with or without Loop | 23 | 0 | 23 | 77 |
+| Public, voice enabled, with or without Loop | 25 | 0 | 25 | 75 |
+| Private, voice and Loop disabled | 22 | 22 | 44 | 56 |
+| Private, voice enabled, Loop disabled | 24 | 24 | 48 | 52 |
+| Private, voice disabled, Loop enabled | 23 | 23 | 46 | 54 |
+| Private, voice and Loop enabled | 25 | 25 | 50 | 50 |
 
-Public mode has 21 shared service rules.
-Private mode excludes two public proxy rules and retains 19 shared service rules per listener.
-Each private listener also has one gateway rule and, with Loop enabled, one Loop rule.
+Public mode has 23 shared service rules, plus two when hosted voice sessions are enabled.
+Private mode excludes two public proxy rules and retains 21 shared service rules per listener.
+Each private listener also has one gateway rule, two optional voice rules, and, with Loop enabled, one Loop rule.
 Each gateway or Loop rule contains two path values, but counts as one rule.
 A new shared service route adds one public rule or two private rules across both listeners.
 These counts describe the module configuration, not a live AWS deployment or its approved quota.

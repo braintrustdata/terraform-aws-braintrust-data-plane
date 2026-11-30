@@ -44,7 +44,8 @@ module "braintrust-data-plane" {
   # brainstore_automation_writer_target_memory_utilization apply only to module-managed EC2, not EKS.
 
   # Loop runtime is not supported with external EKS deployments.
-  enable_loop_runtime = false
+  enable_voice_sessions = false
+  enable_loop_runtime   = false
   # Managed sandbox VPC only; accepts /16 through /21 and creates six /24 subnets.
   # loop_runtime_sandbox_vpc_cidr = "10.255.0.0/16"
 
@@ -103,6 +104,12 @@ module "braintrust-data-plane" {
   # Note: Don't include the minor version in your postgres_version if you want to use this.
   # If false, you will need to manually upgrade the minor version of the PostgreSQL engine.
   postgres_auto_minor_version_upgrade = true
+
+  # Additional or overriding RDS parameter group values, in RDS units.
+  # Static parameters need apply_method = "pending-reboot".
+  # postgres_parameters = {
+  #   max_wal_size = { value = "16384" }
+  # }
 
   # Multi-AZ RDS instance. Enabling increases cost but provides higher availability.
   # Recommended for critical production environments. Doubles the cost of the RDS instance.

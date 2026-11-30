@@ -103,6 +103,7 @@ locals {
 
   create_ingress                 = !var.use_deployment_mode_external_eks && !var.enable_private_dataplane
   api_url                        = var.enable_private_dataplane ? (var.braintrust_api_alb_custom_domain == null ? null : "https://${var.braintrust_api_alb_custom_domain}") : (local.create_ingress ? module.ingress[0].api_url : null)
+  voice_session_ws_base_url      = var.enable_voice_sessions ? replace(var.custom_domain != null ? "https://${var.custom_domain}" : local.api_url, "https://", "wss://") : null
   internal_api_url               = local.create_ecs_api ? (var.enable_private_dataplane ? module.api_ecs[0].internal_url : module.api_ecs[0].http_url) : null
   api_ecs_url_ssm_parameter_name = "/braintrust/${var.deployment_name}/ecs-api-url"
 
@@ -288,6 +289,7 @@ module "database" {
   postgres_max_storage_size           = var.postgres_max_storage_size
   postgres_storage_type               = var.postgres_storage_type
   postgres_version                    = var.postgres_version
+  postgres_parameters                 = var.postgres_parameters
   database_subnet_ids                 = local.database_subnet_ids
   existing_database_subnet_group_name = var.existing_database_subnet_group_name
   vpc_id                              = local.main_vpc_id
@@ -309,6 +311,7 @@ module "database" {
   auto_minor_version_upgrade         = var.postgres_auto_minor_version_upgrade
   backup_retention_period            = var.postgres_backup_retention_period
   backup_window                      = var.postgres_backup_window
+  apply_immediately                  = var.postgres_apply_immediately
   maintenance_window                 = var.postgres_maintenance_window
   DANGER_disable_deletion_protection = var.DANGER_disable_database_deletion_protection
 
@@ -518,15 +521,19 @@ module "gateway_ecs" {
   extra_env_vars = merge(var.ai_gateway_extra_env_vars, var.enable_private_dataplane ? {
     OVERRIDE_BRAINTRUST_API_URL = local.internal_api_url
   } : {})
+  extra_secrets                         = var.ai_gateway_extra_secrets
   custom_ca_bundle_secret_arn           = var.custom_ca_bundle_secret_arn
   custom_ca_bundle_kms_key_arn          = var.custom_ca_bundle_kms_key_arn
   custom_tags                           = local.all_custom_tags
+  brainstore_s3_bucket_arn              = module.storage.brainstore_bucket_arn
+  brainstore_s3_bucket_kms_key_arn      = var.existing_brainstore_s3_bucket_kms_key_arn
   brainstore_license_key_secret_arn     = local.brainstore_license_key_secret_arn
   brainstore_license_key_secret_version = local.brainstore_license_key_secret_version
   brainstore_license_key_kms_key_arn    = local.brainstore_license_key_kms_key_arn
   enable_execute_command                = var.ai_gateway_enable_execute_command
   org_name                              = var.braintrust_org_name
   allowed_org_ids                       = var.allowed_org_ids
+  usage_signing_key                     = var.ai_gateway_usage_signing_key
   braintrust_app_url                    = var.ai_gateway_braintrust_app_url
   braintrust_api_url                    = local.internal_api_url
   unsafe_url_request_mode               = var.unsafe_url_request_mode
@@ -677,9 +684,13 @@ module "api_ecs" {
   count  = local.create_ecs_api ? 1 : 0
 
   brainstore_deployment_id = module.brainstore_deployment[0].completion_id
+  database_migration_id    = module.services[0].database_migration_id
 
   deployment_name      = var.deployment_name
   api_version_override = local.api_version_tag
+
+  enable_voice_sessions     = var.enable_voice_sessions
+  voice_session_ws_base_url = local.voice_session_ws_base_url
 
   # Telemetry
   monitoring_telemetry                          = var.monitoring_telemetry
@@ -730,6 +741,7 @@ module "api_ecs" {
   braintrust_api_memory                                        = var.braintrust_api_memory
   braintrust_api_min_count                                     = var.braintrust_api_min_count
   braintrust_api_max_count                                     = var.braintrust_api_max_count
+  braintrust_api_deployment_maximum_percent                    = var.braintrust_api_deployment_maximum_percent
   braintrust_api_cpu_autoscaling                               = var.braintrust_api_cpu_autoscaling
   braintrust_api_memory_autoscaling                            = var.braintrust_api_memory_autoscaling
   braintrust_api_event_loop_utilization_autoscaling            = var.braintrust_api_event_loop_utilization_autoscaling
@@ -738,6 +750,7 @@ module "api_ecs" {
   braintrust_api_ingest_memory                                 = var.braintrust_api_ingest_memory
   braintrust_api_ingest_min_count                              = var.braintrust_api_ingest_min_count
   braintrust_api_ingest_max_count                              = var.braintrust_api_ingest_max_count
+  braintrust_api_ingest_deployment_maximum_percent             = var.braintrust_api_ingest_deployment_maximum_percent
   braintrust_api_ingest_cpu_autoscaling                        = var.braintrust_api_ingest_cpu_autoscaling
   braintrust_api_ingest_memory_autoscaling                     = var.braintrust_api_ingest_memory_autoscaling
   braintrust_api_ingest_event_loop_utilization_autoscaling     = var.braintrust_api_ingest_event_loop_utilization_autoscaling
@@ -746,6 +759,7 @@ module "api_ecs" {
   braintrust_api_background_memory                             = var.braintrust_api_background_memory
   braintrust_api_background_min_count                          = var.braintrust_api_background_min_count
   braintrust_api_background_max_count                          = var.braintrust_api_background_max_count
+  braintrust_api_background_deployment_maximum_percent         = var.braintrust_api_background_deployment_maximum_percent
   braintrust_api_background_cpu_autoscaling                    = var.braintrust_api_background_cpu_autoscaling
   braintrust_api_background_memory_autoscaling                 = var.braintrust_api_background_memory_autoscaling
   braintrust_api_background_event_loop_utilization_autoscaling = var.braintrust_api_background_event_loop_utilization_autoscaling
@@ -763,6 +777,7 @@ module "api_ecs" {
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
   } : {})
+  extra_secrets = var.braintrust_api_extra_secrets
 
   # Quarantine VPC
   use_quarantine_vpc = var.enable_quarantine_vpc
@@ -829,6 +844,7 @@ module "ingress" {
   gateway_alb_arn                     = module.gateway_alb[0].gateway_alb_arn
   gateway_alb_dns_name                = trimprefix(module.gateway_ecs[0].gateway_url, "http://")
   gateway_cloudfront_ingress_rule_id  = module.gateway_alb[0].gateway_cloudfront_vpc_origin_ingress_rule_id
+  enable_voice_sessions               = var.enable_voice_sessions
   api_ecs_alb_arn                     = module.api_ecs[0].alb_arn
   api_ecs_alb_domain                  = module.api_ecs[0].alb_domain
   api_ecs_alb_https_enabled           = module.api_ecs[0].alb_https_enabled

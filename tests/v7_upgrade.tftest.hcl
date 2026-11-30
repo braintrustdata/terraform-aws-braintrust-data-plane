@@ -163,10 +163,6 @@ run "applies_parent_with_defaults" {
     values = { arn = "arn:aws:iam::123456789012:role/mock-services-common-quarantine-invoke" }
   }
   override_resource {
-    target = module.services[0].aws_iam_policy.api_handler_lambda_policies
-    values = { arn = "arn:aws:iam::123456789012:policy/mock-services-api-handler-lambda" }
-  }
-  override_resource {
     target = module.services_common.aws_iam_policy.api_handler_policy
     values = { arn = "arn:aws:iam::123456789012:policy/mock-services-common-api-handler" }
   }

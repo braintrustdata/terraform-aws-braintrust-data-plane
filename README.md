@@ -7,6 +7,9 @@ For the latest guidance, always refer to the official Braintrust documentation:
 - [Upgrade your deployment](https://docs.braintrust.dev/admin/self-hosting/upgrade/routine)
 - [Data Plane 2.0 upgrade guide](https://docs.braintrust.dev/admin/self-hosting/upgrade/v2)
 
+For Braintrust-managed deployments, review the
+[AWS BYOC access model](managed-byoc/README.md).
+
 This module is used to create the VPC, databases, API and gateway ECS services, Brainstore, and associated resources for the self-hosted Braintrust data plane.
 
 ## Major versions
@@ -211,6 +214,52 @@ The gate checks service startup. It does not test authenticated inference or hea
 Caller-supplied network paths retain their own readiness requirements.
 Existing deployments retain their resource addresses. The change adds one ingress rule for the gateway on the API ALB.
 The separate gateway authorization map preserves the existing legacy rules and follows the separate Loop authorization maps in adjacent modules.
+
+`ai_gateway_usage_signing_key = { arn = "<KMS key ARN>" }` enables signed Gateway
+usage ingestion and grants the Gateway task `kms:Sign` for that key using RS256.
+Use an RSA KMS key with `SIGN_VERIFY` usage whose key policy permits the Gateway task role.
+The destination follows the data plane's API callback URL.
+Use Gateway and API versions that support signed usage ingestion, and configure
+`GATEWAY_USAGE_SIGNING_PUBLIC_KEY` on the receiving API through
+`braintrust_api_extra_env_vars` with the matching base64-encoded SPKI public key before enabling the signer.
+Leave this input `null` (the default) for organization-scoped private ingestion.
+
+## Hosted voice sessions
+
+Hosted voice sessions are disabled by default. Set `enable_voice_sessions = true`
+to enable them. Voice requires data plane release version 2.24.0 or later.
+
+Session creation (`POST /v1/project/*/simulated_user/*/session`) and WebSocket
+connections (`GET /v1/voice_session/*/connect`) use the existing background API
+pool alongside evals. Public deployments route these paths through CloudFront to
+the API ALB. Private deployments route
+them through both API ALB listeners. Existing client connectivity and network
+authorization still apply. This module does not configure hosted voice for
+external EKS.
+
+Only background workers receive `VOICE_SESSION_WS_BASE_URL`, derived from the
+public API domain (custom or generated CloudFront hostname), or the private API
+HTTPS domain, with the `wss://` scheme. `WEB_CONCURRENCY` remains configurable.
+The shared pool uses `braintrust_api_background_min_count` and
+`braintrust_api_background_max_count`. When voice is enabled, it also receives a
+120-second container stop timeout and a voice occupancy scaling target of 60%,
+alongside existing resource policies.
+
+Enabling voice accepts that routine scale-in and task rollouts can interrupt
+active calls. Active sessions do not use ECS task scale-in protection. The default
+300-second target deregistration delay is shorter than the 600-second call limit.
+The 120-second container stop timeout allows finalization but does not guarantee
+call completion.
+
+Enabling voice requires a Terraform apply and a compatible API image; a data-plane
+image update alone does not add these routes. The admission kill switch in
+[braintrustdata/braintrust#26004](https://github.com/braintrustdata/braintrust/pull/26004)
+is a separate API rollout and requires LaunchDarkly configuration. It does not
+enable infrastructure or change this module's default.
+
+Before enabling a deployment, verify session creation, WebSocket connection,
+recordings, and call finalization during a background-task rollout while evals
+continue to run. Live rollout and autoscaling validation are still required.
 
 ## Loop runtime
 

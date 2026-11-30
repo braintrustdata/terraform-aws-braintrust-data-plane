@@ -1,25 +1,48 @@
 {
   "allowed_changes": [
     {
-      "address": "module\\.ingress\\[0\\]\\.aws_cloudfront_distribution\\.dataplane",
+      "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_service\\.braintrust_api(_background|_ingest)?",
       "actions": ["update"],
-      "changed_attributes": ["origin"],
-      "reason": "v8 removes the CloudflareProxy and hosted-gateway GatewayOrigin origins. No cache behavior routes to either on an ECS-mode stack with the private gateway."
+      "changed_attributes": ["deployment_maximum_percent"],
+      "reason": "main #518 sets deployment_maximum_percent explicitly. The default, 200, matches the ECS default, so the running services don't change."
     },
     {
-      "address": "module\\.services\\[0\\]\\.aws_iam_policy\\.api_handler_lambda_policies",
-      "actions": ["delete"],
-      "reason": "v8 removes the APIHandler Lambda. This policy only granted it Lambda log, CatchupETL invoke and VPC permissions; API ECS doesn't use it."
+      "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\"POST:/(function/invoke|v1/function/\\*/invoke)\"\\]",
+      "actions": ["create"],
+      "reason": "main #517 routes function invocations to the background API pool."
     },
     {
-      "address": "module\\.services\\[0\\]\\.aws_iam_role_policy_attachment\\.api_handler_lambda_policies",
-      "actions": ["delete"],
-      "reason": "v8 removes the APIHandler Lambda, so the APIHandler-Lambdas policy is no longer attached to APIHandlerRole. The role stays for API ECS."
+      "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\".+\"\\]",
+      "actions": ["update"],
+      "changed_attributes": ["tags"],
+      "reason": "main #506 adds the module's tags to the API ALB listener rules."
     },
     {
-      "address": "module\\.services\\[0\\]\\.aws_iam_role_policy_attachment\\.vpc_access",
-      "actions": ["delete"],
-      "reason": "v8 removes the APIHandler Lambda, so APIHandlerRole no longer needs AWSLambdaVPCAccessExecutionRole. API ECS tasks get network access from ECS."
+      "address": "module\\.api_ecs\\[0\\]\\.terraform_data\\.database_migration",
+      "actions": ["create"],
+      "reason": "main #422 holds the API ECS services until the database migration invocation finishes."
+    },
+    {
+      "address": "module\\.database\\.aws_db_instance\\.main",
+      "actions": ["update"],
+      "changed_attributes": ["apply_immediately"],
+      "reason": "main #515 sets apply_immediately explicitly. The default, false, matches the provider default."
+    },
+    {
+      "address": "module\\.database\\.aws_db_parameter_group\\.main",
+      "actions": ["update"],
+      "changed_attributes": ["parameter"],
+      "reason": "main #524 sets apply_method on every default parameter. The values don't change, and immediate is already how RDS applies these dynamic parameters."
+    },
+    {
+      "address": "module\\.gateway_ecs\\[0\\]\\.aws_iam_role_policy\\.usage_event_wal_markers",
+      "actions": ["create"],
+      "reason": "main #522 lets the gateway read and write usage-event WAL markers."
+    },
+    {
+      "address": "module\\.gateway_ecs\\[0\\]\\.aws_iam_role_policy\\.usage_event_kms_access",
+      "actions": ["create"],
+      "reason": "main #527 lets the gateway use the usage-event KMS key through S3."
     }
   ]
 }

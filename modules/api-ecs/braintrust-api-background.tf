@@ -51,6 +51,7 @@ resource "aws_ecs_service" "braintrust_api_background" {
   enable_execute_command            = var.enable_execute_command
   health_check_grace_period_seconds = 60
   wait_for_steady_state             = true
+  deployment_maximum_percent        = var.braintrust_api_background_deployment_maximum_percent
 
   # This causes instant rollbacks on first deploy. Must be off.
   sigint_rollback = false
@@ -75,8 +76,10 @@ resource "aws_ecs_service" "braintrust_api_background" {
   # Path rules associate this target group with the ALB, which ECS requires
   # before CreateService will attach the service.
   # Also wait for task-exec secret IAM before rolling tasks that resolve secrets.
+  # Require migrate to finish before new API ECS tasks start (same contract as API Handler).
   depends_on = [
     terraform_data.brainstore_deployment,
+    terraform_data.database_migration,
     aws_lb_listener_rule.alb_path_routes,
     aws_iam_role_policy.task_execution_secrets,
   ]
@@ -132,6 +135,38 @@ resource "aws_appautoscaling_policy" "braintrust_api_background_memory_target" {
     target_value       = var.braintrust_api_background_memory_autoscaling.target_value
     scale_in_cooldown  = var.braintrust_api_background_memory_autoscaling.scale_in_cooldown
     scale_out_cooldown = var.braintrust_api_background_memory_autoscaling.scale_out_cooldown
+  }
+}
+
+resource "aws_appautoscaling_policy" "braintrust_api_background_voice_slots" {
+  count = var.enable_voice_sessions ? 1 : 0
+
+  name               = "${var.deployment_name}-braintrust-api-background-voice-slots"
+  policy_type        = "TargetTrackingScaling"
+  resource_id        = aws_appautoscaling_target.braintrust_api_background.resource_id
+  scalable_dimension = aws_appautoscaling_target.braintrust_api_background.scalable_dimension
+  service_namespace  = aws_appautoscaling_target.braintrust_api_background.service_namespace
+
+  target_tracking_scaling_policy_configuration {
+    customized_metric_specification {
+      metric_name = "VoiceSlotUtilizationPercent"
+      namespace   = "Braintrust/Api"
+      statistic   = "Average"
+
+      dimensions {
+        name  = "ServiceName"
+        value = local.braintrust_api_background_name
+      }
+
+      dimensions {
+        name  = "DeploymentName"
+        value = var.deployment_name
+      }
+    }
+
+    target_value       = 60
+    scale_in_cooldown  = 300
+    scale_out_cooldown = 60
   }
 }
 
