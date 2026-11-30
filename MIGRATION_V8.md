@@ -68,13 +68,16 @@ v8 no longer accepts these inputs. Delete them from your module block or the pla
 
 ## What changes on apply
 
-On a stack set up as above, the upgrade plan should only show:
+On a stack set up as above that already runs v7.4.0 or later, the upgrade plan should only show:
 
 - The `api_gateway` entry in the `monitoring_contract` output keeps its shape and `enabled = false`; `name` and `stage` become null.
 - The `CloudflareProxy` and `GatewayOrigin` origins are removed from the CloudFront distribution. Nothing routed to either on an ECS-mode stack with the private gateway.
 - The `<deployment>-APIHandler-Lambdas` IAM policy and the `AWSLambdaVPCAccessExecutionRole` attachment are removed from the `APIHandlerRole`. The role itself stays: API ECS tasks use it.
+- A new `terraform_data.database_migration` in the `api_ecs` module. The API ECS services now wait for database migrations to finish before they roll.
 
 No API ECS, gateway, Brainstore, database, or Redis resources are replaced.
+
+From v7.3.0, the plan also moves the Braintrust services from v2.23.0 to v2.24.0. That updates the API ECS and gateway task definitions and the Brainstore launch templates, so the API and gateway services roll and the Brainstore instances are replaced, as in any version upgrade. Budget the time and temporary capacity for that rollout.
 
 CloudFront `/v1/proxy` always routes to the private gateway, never to the API ECS load balancer.
 
