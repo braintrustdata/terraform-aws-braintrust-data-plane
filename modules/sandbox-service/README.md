@@ -62,7 +62,9 @@ three-AZ Secrets Manager endpoint charges.
 
 Hardware, subnet, Kubernetes-version and launch-template changes create a new
 worker pool. Each change gets a new pool name, including a change back to an
-earlier subnet or instance type, so a retained pool is not reused. The release
+earlier subnet or instance type, so a retained pool is not reused. The node
+group name also includes the release stack id, so a retry after a rolled-back
+create does not request the retained pool's name. The release
 stack retains replaced pools while the controller
 drains occupied sandboxes. Retention also protects worker pools on rollback. Image-only
 changes update the chart without replacing the hardware pool. Apply completion

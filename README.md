@@ -320,11 +320,15 @@ The caller controls routes and, when DNS Firewall management is disabled, must r
 
 Sandbox Service is an optional private EKS worker fleet. Loop Runtime stays on
 ECS. This module requires AWS provider 6.37.0 or later; run `terraform init -upgrade`
-when upgrading an older provider lock. Enable the service in one apply:
+when upgrading an older provider lock. Enable the service in one apply, and
+select a published Loop release whose metadata lists `license-secret` and
+`nodegroup-cleanup`. The default pin does not list them yet, so planning fails
+until `loop_runtime_version_override` selects one that does:
 
 ```hcl
-enable_loop_runtime    = true
-enable_sandbox_service = true
+enable_loop_runtime           = true
+enable_sandbox_service        = true
+loop_runtime_version_override = "<release-with-sandbox-bootstrap-capabilities>"
 ```
 
 Sandbox Service follows the same release version as Loop Runtime. The module's

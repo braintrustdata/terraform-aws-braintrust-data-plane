@@ -247,8 +247,14 @@ resource "aws_cloudformation_stack" "release" {
         DeletionPolicy      = "Retain"
         UpdateReplacePolicy = "Retain"
         Properties = {
-          ClusterName   = { Ref = "ClusterName" }
-          NodegroupName = { "Fn::Sub" = "sandbox-$${WorkerRevision}" }
+          ClusterName = { Ref = "ClusterName" }
+          # The stack id keeps a retry after a rolled-back create from requesting
+          # the name of the pool that DeletionPolicy Retain left behind.
+          NodegroupName = { "Fn::Join" = ["-", [
+            "sandbox",
+            { Ref = "WorkerRevision" },
+            { "Fn::Select" = [2, { "Fn::Split" = ["/", { Ref = "AWS::StackId" }] }] },
+          ]] }
           NodeRole      = { Ref = "NodeRoleArn" }
           Subnets       = { Ref = "SubnetIds" }
           AmiType       = "AL2023_x86_64_STANDARD"

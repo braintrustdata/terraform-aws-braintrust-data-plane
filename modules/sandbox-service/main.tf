@@ -293,6 +293,9 @@ resource "aws_eks_node_group" "system" {
     aws_vpc_security_group_ingress_rule.cluster_from_nodes,
     aws_vpc_security_group_ingress_rule.system_dns,
     aws_vpc_security_group_egress_rule.system_dns,
+    aws_vpc_security_group_egress_rule.nodes_to_cluster,
+    aws_vpc_security_group_egress_rule.system_public,
+    aws_vpc_security_group_egress_rule.additional_public,
   ]
 }
 

@@ -52,9 +52,13 @@ run "dedicated_subnets_and_allowlisted_connections" {
     condition = (
       aws_network_acl_rule.sandbox_runtime_ingress["1"].from_port == 9400 &&
       aws_network_acl_rule.sandbox_runtime_ingress["1"].cidr_block == "10.175.1.0/24" &&
+      aws_network_acl_rule.sandbox_runtime_ingress["1"].rule_number < aws_network_acl_rule.sandbox_private_ingress["0"].rule_number &&
       aws_network_acl_rule.sandbox_proxy_egress["1"].from_port == 4002 &&
+      aws_network_acl_rule.sandbox_proxy_egress["1"].rule_number < aws_network_acl_rule.sandbox_private_egress["0"].rule_number &&
       aws_network_acl_rule.sandbox_runtime_discovery_ingress["1"].from_port == 443 &&
+      aws_network_acl_rule.sandbox_runtime_discovery_ingress["1"].rule_number < aws_network_acl_rule.sandbox_private_ingress["0"].rule_number &&
       aws_network_acl_rule.sandbox_runtime_return_egress["1"].from_port == 32768 &&
+      aws_network_acl_rule.sandbox_runtime_return_egress["1"].rule_number < aws_network_acl_rule.sandbox_private_egress["0"].rule_number &&
       aws_network_acl_rule.sandbox_private_egress["0"].cidr_block == var.vpc_cidr &&
       aws_network_acl_rule.sandbox_private_egress["0"].rule_action == "deny" &&
       aws_network_acl_rule.sandbox_private_egress["0"].rule_number < aws_network_acl_rule.sandbox_public_https[0].rule_number &&
