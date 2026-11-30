@@ -10,7 +10,6 @@ locals {
     module.brainstore_deployment[*].completion_id,
     module.brainstore_pools[*].sync_completion_id,
   ))
-  brainstore_pools_api_env_vars = local.enable_brainstore_dedicated_compute ? module.brainstore_pools[0].api_env_vars : {}
 }
 
 module "brainstore_deployment" {

@@ -42,9 +42,12 @@ locals {
 
   # A pool sync reruns when its input changes, so the input carries the base
   # revisions, like TaskDefinitionArns on the CloudFormation custom resource.
-  # The handler ignores keys it doesn't read.
+  # The handler ignores keys it doesn't read. returnOnTimeout reports pools
+  # still rolling out as pending, and makes a later sync wait for them instead
+  # of skipping them as in sync.
   sync_input = {
     prewarmCapacity     = true
+    returnOnTimeout     = true
     baseTaskDefinitions = local.base_task_definitions
   }
 }
@@ -194,12 +197,12 @@ resource "terraform_data" "database_migration" {
 }
 
 # Same two-step pattern as modules/brainstore-deployment/wait.tf: the first
-# invocation may return with pools still rolling out, the retry waits for them
-# without redeploying and must finish. A sync error fails the invocation.
+# invocation may return with pools still rolling out, the retry resumes waiting
+# for them and must finish with none pending. A sync error fails the invocation.
 resource "aws_lambda_invocation" "pool_sync_rollout" {
   function_name = aws_lambda_function.pool_sync.function_name
   qualifier     = "$LATEST"
-  input         = jsonencode(merge(local.sync_input, { returnOnTimeout = true }))
+  input         = jsonencode(local.sync_input)
   lifecycle {
     postcondition {
       condition     = can(jsondecode(self.result).pending_pools)

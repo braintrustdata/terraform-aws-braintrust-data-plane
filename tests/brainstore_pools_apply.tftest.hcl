@@ -96,11 +96,10 @@ run "sync_input_carries_the_base_revisions" {
         l  = "bt-test-dedicated-pools-brainstore-reader-l:3"
         xl = "bt-test-dedicated-pools-brainstore-reader-xl:3"
       }
-      && jsondecode(aws_lambda_invocation.pool_sync_rollout.input).returnOnTimeout
-      && jsondecode(aws_lambda_invocation.pool_sync_retry.input).baseTaskDefinitions == jsondecode(aws_lambda_invocation.pool_sync_rollout.input).baseTaskDefinitions
-      && !contains(keys(jsondecode(aws_lambda_invocation.pool_sync_retry.input)), "returnOnTimeout")
+      && aws_lambda_invocation.pool_sync_retry.input == aws_lambda_invocation.pool_sync_rollout.input
+      && jsondecode(aws_lambda_invocation.pool_sync_retry.input).returnOnTimeout
     )
-    error_message = "Both sync invocations must carry the base revisions so a new revision reruns them; only the first returns on timeout."
+    error_message = "Both sync invocations must carry the base revisions so a new revision reruns them, and the retry must set returnOnTimeout so it waits for pending pools instead of skipping them."
   }
 
   assert {
