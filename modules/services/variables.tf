@@ -356,6 +356,18 @@ variable "enable_ecs_api" {
   default     = false
 }
 
+variable "enable_brainstore_dedicated_compute" {
+  type        = bool
+  description = "When true, BillingCron gets the pool env vars and can read the pool cluster metrics it bills from."
+  default     = false
+}
+
+variable "brainstore_pools_env_vars" {
+  type        = map(string)
+  description = "Pool cluster env vars for BillingCron, set with enable_brainstore_dedicated_compute."
+  default     = {}
+}
+
 variable "lambda_version_tag_override" {
   description = "Optional override for the lambda version tag. If not provided, will use locked versions from VERSIONS.json"
   type        = string

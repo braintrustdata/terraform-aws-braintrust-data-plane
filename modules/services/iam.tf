@@ -228,6 +228,22 @@ resource "aws_iam_role_policy_attachment" "billing_cron_vpc_access" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
+# Pool billing reads ECS Container Insights metrics for the pools cluster.
+resource "aws_iam_role_policy" "billing_cron_pool_metrics" {
+  count = var.enable_brainstore_dedicated_compute ? 1 : 0
+  name  = "${var.deployment_name}-BillingCronPoolMetrics"
+  role  = aws_iam_role.billing_cron.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      # GetMetricData doesn't support resource-level permissions.
+      Effect   = "Allow"
+      Action   = "cloudwatch:GetMetricData"
+      Resource = "*"
+    }]
+  })
+}
+
 resource "aws_iam_role" "catchup_etl" {
   name = "${var.deployment_name}-CatchupETLRole"
 

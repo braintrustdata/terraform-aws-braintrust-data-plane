@@ -83,3 +83,8 @@ output "ai_proxy_url_ssm_parameter_name" {
   description = "The name of the SSM parameter containing the AI proxy URL. Null when enable_ecs_api is true."
   value       = one(aws_ssm_parameter.ai_proxy_url[*].name)
 }
+
+output "database_migration_id" {
+  description = "Completion ID of the database migration for the current Lambda version."
+  value       = aws_lambda_invocation.invoke_database_migration.id
+}
