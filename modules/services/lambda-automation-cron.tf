@@ -48,8 +48,11 @@ resource "aws_lambda_function" "automation_cron" {
       BRAINSTORE_WRITER_URL                     = local.brainstore_writer_url
       BRAINSTORE_REALTIME_WAL_BUCKET            = local.brainstore_s3_bucket
       CODE_BUNDLE_BUCKET                        = local.code_bundle_bucket_id
-      FUNCTION_SECRET_KEY                       = var.function_tools_secret_key
+      FUNCTION_SECRET_KEY                       = local.function_secret_key_env
       CRON_OVERRIDE_SECRET_KEY                  = random_password.service_token_secret_key.result
+      },
+      var.service_token_secret_arn == null ? {} : {
+        SERVICE_TOKEN_SECRET_KEY = var.service_token_secret_arn
       },
       local.redis_extra_env_vars,
       var.extra_env_vars.AutomationCron,

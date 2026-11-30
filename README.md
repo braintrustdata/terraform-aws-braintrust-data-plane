@@ -387,6 +387,16 @@ The module does not create these AWS service endpoints inside supplied existing
 VPCs. With `create_vpc = false`, it can still create an S3 endpoint in a separate,
 module-managed quarantine VPC.
 
+API Handler, AI Proxy, automation cron, and billing cron read
+`FUNCTION_SECRET_KEY` and `SERVICE_TOKEN_SECRET_KEY` from Secrets Manager at
+runtime when those environment variables are secret ARNs. The Lambda subnets
+must reach `secretsmanager.<region>.amazonaws.com`. A module-managed VPC already
+has NAT, and the Secrets Manager endpoint is on by default. With
+`create_vpc = false`, the supplied subnets need either a NAT gateway or a
+Secrets Manager interface endpoint. This module does not add that endpoint to a
+VPC it does not create. ECS and Brainstore still receive the secret string and
+do not need this path for these keys.
+
 ### Quarantine LLM calls through PrivateLink
 
 PrivateLink connects quarantine LLM requests to the gateway through an internal NLB and interface endpoint.

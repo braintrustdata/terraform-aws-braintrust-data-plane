@@ -46,7 +46,7 @@ locals {
     QUARANTINE_PUB_PRIVATE_VPC_DEFAULT_SECURITY_GROUP = var.use_quarantine_vpc && var.quarantine_lambda_security_group_id != null ? var.quarantine_lambda_security_group_id : ""
     QUARANTINE_PUB_PRIVATE_VPC_ID                     = var.use_quarantine_vpc ? var.quarantine_vpc_id : ""
 
-    FUNCTION_SECRET_KEY = var.function_tools_secret_key
+    FUNCTION_SECRET_KEY = local.function_secret_key_env
 
     BRAINSTORE_ENABLED             = var.brainstore_enabled
     BRAINSTORE_DEFAULT             = var.brainstore_default
@@ -59,7 +59,7 @@ locals {
     TELEMETRY_DISABLE_AGGREGATION = var.disable_billing_telemetry_aggregation
     TELEMETRY_LOG_LEVEL           = var.billing_telemetry_log_level
 
-    SERVICE_TOKEN_SECRET_KEY = var.function_tools_secret_key
+    SERVICE_TOKEN_SECRET_KEY = local.service_token_secret_key_env
     CRON_OVERRIDE_SECRET_KEY = random_password.service_token_secret_key.result
     }, var.brainstore_enabled && var.brainstore_automation_writer_hostname != null && var.brainstore_automation_writer_hostname != "" ? {
     BRAINSTORE_AUTOMATION_WRITER_URL = "http://${var.brainstore_automation_writer_hostname}:${var.brainstore_port}"

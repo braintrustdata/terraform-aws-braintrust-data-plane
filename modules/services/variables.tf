@@ -480,8 +480,20 @@ variable "quarantine_lambda_security_group_id" {
 
 variable "function_tools_secret_key" {
   type        = string
-  description = "The function tools encryption key used for environment variables"
+  description = "Legacy function tools encryption key. Used in Lambda environment variables only when function_secret_arn and service_token_secret_arn are null."
   sensitive   = true
+}
+
+variable "function_secret_arn" {
+  type        = string
+  description = "Secrets Manager ARN whose SecretString is FUNCTION_SECRET_KEY. Lambdas fetch it at runtime. Null keeps function_tools_secret_key inline."
+  default     = null
+}
+
+variable "service_token_secret_arn" {
+  type        = string
+  description = "Secrets Manager ARN whose SecretString is SERVICE_TOKEN_SECRET_KEY. Lambdas fetch it at runtime. Null keeps function_tools_secret_key inline."
+  default     = null
 }
 
 variable "custom_tags" {

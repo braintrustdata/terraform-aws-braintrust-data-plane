@@ -483,6 +483,8 @@ module "services" {
   api_handler_role_arn                = module.services_common.api_handler_role_arn
   api_security_group_id               = module.services_common.api_security_group_id
   function_tools_secret_key           = module.services_common.function_tools_secret_key
+  function_secret_arn                 = module.services_common.function_tools_secret_arn
+  service_token_secret_arn            = module.services_common.function_tools_secret_arn
   quarantine_invoke_role_arn          = module.services_common.quarantine_invoke_role_arn
   quarantine_function_role_arn        = module.services_common.quarantine_function_role_arn
   quarantine_lambda_security_group_id = module.services_common.quarantine_lambda_security_group_id
