@@ -1,4 +1,13 @@
 locals {
+  # Lambdas receive these values in FUNCTION_SECRET_KEY and SERVICE_TOKEN_SECRET_KEY.
+  # An ARN is fetched with GetSecretValue on first use in the sandbox. A null ARN
+  # keeps the legacy inline secret string.
+  function_secret_key_env        = var.function_secret_arn != null ? var.function_secret_arn : var.function_tools_secret_key
+  service_token_secret_key_env   = var.service_token_secret_arn != null ? var.service_token_secret_arn : var.function_tools_secret_key
+  api_encryption_secret_arns     = distinct(compact([var.function_secret_arn, var.service_token_secret_arn]))
+  cron_encryption_secret_arns    = distinct(compact([var.function_secret_arn, var.service_token_secret_arn]))
+  billing_encryption_secret_arns = var.service_token_secret_arn == null ? [] : [var.service_token_secret_arn]
+
   # Lambdas can only be deployed from s3 buckets in the same region. These are
   # the regions where we currently host our lambda code.
   # Contact support if you need a new region to be supported.
