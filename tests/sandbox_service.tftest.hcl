@@ -149,13 +149,13 @@ run "private_cluster_and_safe_worker_release" {
   }
   assert {
     condition = (
-      yamldecode(aws_cloudformation_stack.release.template_body).Resources.Workers.DeletionPolicy == "Delete" &&
+      yamldecode(aws_cloudformation_stack.release.template_body).Resources.Workers.DeletionPolicy == "Retain" &&
       yamldecode(aws_cloudformation_stack.release.template_body).Resources.Workers.UpdateReplacePolicy == "Retain" &&
       yamldecode(aws_cloudformation_stack.release.template_body).Resources.Workers.Properties.NodegroupName["Fn::Sub"] == "sandbox-$${WorkerRevision}" &&
       yamldecode(aws_cloudformation_stack.release.template_body).Resources.Release.Properties.NodeGroupName["Fn::GetAtt"] == ["Workers", "NodegroupName"] &&
       yamldecode(aws_cloudformation_stack.release.template_body).Outputs.NodeGroupName.Value["Fn::GetAtt"] == ["Workers", "NodegroupName"]
     )
-    error_message = "Worker replacement must retain occupied pools while stack deletion removes the current pool."
+    error_message = "CloudFormation must retain worker pools for the installer to delete after draining."
   }
   assert {
     condition = (

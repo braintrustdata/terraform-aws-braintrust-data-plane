@@ -62,7 +62,7 @@ three-AZ Secrets Manager endpoint charges.
 
 Hardware, subnet, Kubernetes-version and launch-template changes create a new
 worker pool. The release stack retains replaced pools while the controller
-drains occupied sandboxes. A failed creation rolls back its new pool. Image-only
+drains occupied sandboxes. Retention also protects worker pools on rollback. Image-only
 changes update the chart without replacing the hardware pool. Apply completion
 confirms chart installation, not completed worker retirement.
 
@@ -88,6 +88,7 @@ sandbox environments without recovering prior files or processes.
 For subsequent fleet removal, drain the service before disabling it. Deletion
 requests a drain and fails while workers remain occupied. Inspect the chart's
 `sandbox-rollout` status before retrying. The installer removes empty retained
-node groups and waits for their deletion before uninstalling the chart. The
-release stack deletes the current pool. Keep node roles, network rules and checkpoint
+node groups and waits for their deletion before uninstalling the chart. Once
+the chart confirms the drain, the installer deletes the current pool and waits
+for EKS to finish. Keep node roles, network rules and checkpoint
 storage available until draining and any required recovery are complete.

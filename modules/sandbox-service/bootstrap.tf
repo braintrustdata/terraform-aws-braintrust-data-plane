@@ -194,8 +194,8 @@ resource "aws_lambda_function_event_invoke_config" "release" {
 
 # CloudFormation retains replaced worker pools while the chart drains their
 # sandboxes. A Terraform node-group replacement would delete an occupied pool.
-# Delete the current pool on stack removal or failed creation; retention only
-# applies to replaced pools, which the installer cleans up after draining.
+# Retain the current pool too so only the installer deletes it after draining,
+# even when the release stack is removed or rolled back.
 # The same stack owns the release so retained pools carry its exact StackId.
 resource "aws_cloudformation_stack" "release" {
   name = local.stack_name
@@ -244,7 +244,7 @@ resource "aws_cloudformation_stack" "release" {
     Resources = {
       Workers = {
         Type                = "AWS::EKS::Nodegroup"
-        DeletionPolicy      = "Delete"
+        DeletionPolicy      = "Retain"
         UpdateReplacePolicy = "Retain"
         Properties = {
           ClusterName   = { Ref = "ClusterName" }
