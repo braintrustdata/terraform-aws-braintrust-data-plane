@@ -172,8 +172,7 @@ locals {
     GATEWAY_URL = module.gateway_ecs[0].gateway_url
   } : {}
 
-  # Internal-only. Validation requires the ECS API, so the pool env vars never
-  # go on the APIHandler or AIProxy Lambdas.
+  # Internal-only. Validation requires the ECS API.
   enable_brainstore_dedicated_compute = local.enable_ecs_api && var.enable_brainstore_dedicated_compute
   brainstore_version = (
     var.brainstore_version_override != null

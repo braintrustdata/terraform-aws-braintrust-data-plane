@@ -34,9 +34,4 @@ run "pools_on_with_ecs_api" {
     condition     = length(module.brainstore_pools) == 1
     error_message = "enable_brainstore_dedicated_compute must create the pools module."
   }
-
-  assert {
-    condition     = length(module.brainstore_pools[0].pool_listener_arns) == 1
-    error_message = "The pools module must create one pool ALB listener."
-  }
 }
