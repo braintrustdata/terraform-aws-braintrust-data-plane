@@ -570,6 +570,7 @@ module "gateway_ecs" {
   extra_env_vars = merge(var.ai_gateway_extra_env_vars, var.enable_private_dataplane ? {
     OVERRIDE_BRAINTRUST_API_URL = local.internal_api_url
   } : {})
+  extra_secrets                         = var.ai_gateway_extra_secrets
   custom_ca_bundle_secret_arn           = var.custom_ca_bundle_secret_arn
   custom_ca_bundle_kms_key_arn          = var.custom_ca_bundle_kms_key_arn
   custom_tags                           = local.all_custom_tags
@@ -732,6 +733,7 @@ module "api_ecs" {
   count  = local.create_ecs_api ? 1 : 0
 
   brainstore_deployment_id = module.brainstore_deployment[0].completion_id
+  database_migration_id    = module.services[0].database_migration_id
 
   deployment_name      = var.deployment_name
   api_version_override = local.api_version_tag
@@ -824,6 +826,7 @@ module "api_ecs" {
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
   } : {})
+  extra_secrets = var.braintrust_api_extra_secrets
 
   # Quarantine VPC
   use_quarantine_vpc = var.enable_quarantine_vpc
