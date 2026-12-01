@@ -54,9 +54,9 @@ run "serves_sandbox_egress_gateway" {
 
   assert {
     condition = (
-      aws_vpc_security_group_ingress_rule.task_from_sandbox_egress_gateway["sg-22222222222222222"].referenced_security_group_id == "sg-22222222222222222"
-      && aws_vpc_security_group_ingress_rule.task_from_sandbox_egress_gateway["sg-22222222222222222"].from_port == 4002
-      && aws_vpc_security_group_ingress_rule.task_from_sandbox_egress_gateway["sg-22222222222222222"].to_port == 4002
+      aws_vpc_security_group_ingress_rule.task_from_sandbox_egress_gateway["Loop Sandbox Egress Gateway"].referenced_security_group_id == "sg-22222222222222222"
+      && aws_vpc_security_group_ingress_rule.task_from_sandbox_egress_gateway["Loop Sandbox Egress Gateway"].from_port == 4002
+      && aws_vpc_security_group_ingress_rule.task_from_sandbox_egress_gateway["Loop Sandbox Egress Gateway"].to_port == 4002
     )
     error_message = "Only authorized egress gateway security groups may reach the tasks on port 4002."
   }

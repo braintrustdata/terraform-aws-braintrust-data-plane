@@ -723,8 +723,12 @@ module "loop_runtime_ecs" {
   } : {}
 
   sandbox_egress_gateway_target_group_arn = var.enable_sandbox_service ? module.sandbox_service[0].egress_gateway_target_group_arn : module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_target_group_arn
-  sandbox_egress_gateway_authorized_security_groups = {
-    "Loop Sandbox Egress Gateway" = var.enable_sandbox_service ? module.sandbox_service[0].egress_gateway_security_group_id : module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_security_group_id
+  # Distinct keys make a backend switch destroy the old port 4002 rule before
+  # the security group it referenced. The MicroVM key matches existing state.
+  sandbox_egress_gateway_authorized_security_groups = var.enable_sandbox_service ? {
+    "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_security_group_id
+    } : {
+    "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_security_group_id
   }
 
   sandbox_service = var.enable_sandbox_service ? {

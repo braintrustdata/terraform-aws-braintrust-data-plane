@@ -185,7 +185,7 @@ variable "sandbox_egress_gateway_target_group_arn" {
 
 variable "sandbox_egress_gateway_authorized_security_groups" {
   type        = map(string)
-  description = "Security groups allowed to reach the tasks on port 4002."
+  description = "Security groups allowed to reach the tasks on port 4002, keyed by a stable caller name. Use a new key when the group changes so Terraform removes the old rule before deleting that group."
   default     = {}
 }
 

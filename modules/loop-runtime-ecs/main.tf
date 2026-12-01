@@ -387,19 +387,21 @@ resource "aws_security_group_rule" "task_ingress_from_alb" {
   security_group_id        = aws_security_group.task.id
 }
 
-# Identity follows the security group id. Switching backends then destroys the
-# old rule, which still references the retiring group, before that group can be
-# deleted. An in-place change of referenced_security_group_id has no such edge
-# and the group delete fails with DependencyViolation.
+# Each map key is one rule. The caller uses a different key per security group
+# so a backend switch destroys the old rule, which still references the
+# retiring group, before that group can be deleted. An in-place change of
+# referenced_security_group_id has no such edge and the delete fails with
+# DependencyViolation. The key must be known during planning; a security group
+# id is not, because the replacement group does not exist yet.
 resource "aws_vpc_security_group_ingress_rule" "task_from_sandbox_egress_gateway" {
-  for_each = { for name, security_group_id in var.sandbox_egress_gateway_authorized_security_groups : security_group_id => name }
+  for_each = var.sandbox_egress_gateway_authorized_security_groups
 
   security_group_id            = aws_security_group.task.id
-  referenced_security_group_id = each.key
+  referenced_security_group_id = each.value
   from_port                    = local.egress_gateway_port
   to_port                      = local.egress_gateway_port
   ip_protocol                  = "tcp"
-  description                  = "Allow sandbox egress traffic from ${each.value}."
+  description                  = "Allow sandbox egress traffic from ${each.key}."
   tags                         = local.common_tags
 }
 
