@@ -36,8 +36,8 @@ module "dataplane" {
   primary_org_name    = "test-org"
   enable_loop_runtime = true
 
-  function_secret_keys_secret_arn      = aws_secretsmanager_secret_version.keyrings["function"].secret_id
-  service_token_secret_keys_secret_arn = aws_secretsmanager_secret_version.keyrings["service-token"].secret_id
+  function_secret_keys      = { secret_arn = aws_secretsmanager_secret_version.keyrings["function"].secret_id }
+  service_token_secret_keys = { secret_arn = aws_secretsmanager_secret_version.keyrings["service-token"].secret_id }
   existing_brainstore_license_key_secret = {
     arn         = aws_secretsmanager_secret_version.license.secret_id
     kms_key_arn = aws_kms_key.license.arn

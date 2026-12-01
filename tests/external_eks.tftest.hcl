@@ -58,8 +58,8 @@ run "external_eks_plans" {
     error_message = "External EKS must not create an EC2 rollout controller."
   }
   variables {
-    function_secret_keys_secret_arn      = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-keyring"
-    service_token_secret_keys_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:service-keyring"
+    function_secret_keys      = { secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-keyring" }
+    service_token_secret_keys = { secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:service-keyring" }
   }
 
   assert {
