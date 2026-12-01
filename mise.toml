@@ -28,6 +28,7 @@ uv run scripts/check-iam-ownership-tags --self-test
 uv run scripts/build-sandbox-installer --check
 uv run scripts/check-iam-dependencies
 uv run scripts/check-iam-dependencies --self-test
+uv run scripts/check-permission-manifest --self-test
 uv run scripts/check-external-mode-plan --self-test
 # Runs the external mode test and reads its plan JSON. Assertions can't list a plan's resources.
 uv run scripts/check-external-mode-plan

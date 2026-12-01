@@ -105,6 +105,9 @@ jobs:
   manifest:
     name: manifest
     runs-on: ubuntu-latest
+    # Checkout reads the repository. upload-artifact uses the runner's own artifact service token, not github.token.
+    permissions:
+      contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
