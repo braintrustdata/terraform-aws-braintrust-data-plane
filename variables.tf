@@ -862,8 +862,8 @@ variable "enable_sandbox_service" {
 
 variable "sandbox_service_instance_types" {
   type        = list(string)
-  default     = ["c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge", "c8id.4xlarge", "c8id.2xlarge"]
-  description = "Sandbox worker instance types with local NVMe and nested virtualization. Availability depends on region and AZ."
+  default     = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
+  description = "Sandbox worker instance types with local NVMe and nested virtualization, in EKS launch priority order. Availability depends on region and AZ."
 }
 
 variable "sandbox_service_vcpu_count" {

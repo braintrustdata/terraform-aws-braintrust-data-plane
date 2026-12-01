@@ -41,8 +41,8 @@ variable "authorized_security_groups" {
 
 variable "instance_types" {
   type        = list(string)
-  description = "Worker instance types with local NVMe storage and nested virtualization support."
-  default     = ["c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge", "c8id.4xlarge", "c8id.2xlarge"]
+  description = "Worker instance types with local NVMe storage and nested virtualization support, in EKS launch priority order."
+  default     = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
 
   validation {
     condition     = length(var.instance_types) > 0 && length(distinct(var.instance_types)) == length(var.instance_types) && alltrue([for value in var.instance_types : can(regex("^c8id\\.(2|4|8|12|16|24|32|48|96)xlarge$", value))])

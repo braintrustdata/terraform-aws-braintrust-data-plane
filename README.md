@@ -371,7 +371,8 @@ for images, AWS APIs and release artifacts. The module leaves these controls
 unchanged in existing VPCs.
 
 The default workers use `c8id` instances with nested virtualization and local
-NVMe storage. This adds EKS, EC2 and interface endpoint costs. Filesystem
+NVMe storage. EKS tries the configured types in order, and the default starts
+with `c8id.2xlarge`; the larger sizes are capacity fallbacks. This adds EKS, EC2 and interface endpoint costs. Filesystem
 checkpoints use a dedicated private S3 bucket owned by deployment storage. The
 bucket is created with the deployment and remains when the service is disabled;
 its contents prevent full deployment deletion until explicitly removed.
