@@ -20,7 +20,7 @@ locals {
 
 resource "aws_security_group" "egress_gateway" {
   name        = "${var.deployment_name}-sandbox-egress"
-  description = "Sandbox Service access to Loop's private forward proxy"
+  description = "Sandbox Service access to the Loop private forward proxy"
   vpc_id      = var.vpc_id
   tags        = local.common_tags
 }

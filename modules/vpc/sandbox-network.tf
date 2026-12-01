@@ -9,6 +9,9 @@ locals {
     "2" = var.private_subnet_2_cidr
     "3" = var.private_subnet_3_cidr
   } : {}
+  # 19 custom rules per direction. The default NACL quota is 20 and includes
+  # the implicit deny, so a loopback deny does not fit. 127.0.0.0/8 is never
+  # forwarded onto the subnet.
   sandbox_private_destinations = var.create_sandbox_subnets ? {
     "0" = var.vpc_cidr
     "1" = "10.0.0.0/8"
@@ -16,7 +19,6 @@ locals {
     "3" = "192.168.0.0/16"
     "4" = "169.254.0.0/16"
     "5" = "100.64.0.0/10"
-    "6" = "127.0.0.0/8"
   } : {}
 }
 

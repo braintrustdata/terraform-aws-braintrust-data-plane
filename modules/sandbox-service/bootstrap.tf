@@ -161,7 +161,7 @@ resource "aws_lambda_function" "release" {
   handler                        = "handler.handler"
   architectures                  = ["x86_64"]
   memory_size                    = 256
-  timeout                        = 600
+  timeout                        = 900
   reserved_concurrent_executions = 1
   environment {
     variables = {
@@ -290,7 +290,7 @@ resource "aws_cloudformation_stack" "release" {
         Type = "Custom::SandboxServiceRelease"
         Properties = {
           ServiceToken   = { Ref = "ReleaseFunctionArn" }
-          ServiceTimeout = 660
+          ServiceTimeout = 960
           ClusterName    = { Ref = "ClusterName" }
           # Ref returns cluster/name; the installer needs only the group name.
           NodeGroupName           = { "Fn::GetAtt" = ["Workers", "NodegroupName"] }
