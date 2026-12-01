@@ -15,8 +15,9 @@ Run after terraform init, or pass a saved `terraform graph -type=plan` DOT file.
 This reads the dependency graph only; it never plans or applies AWS resources.
 
 It also checks the Scheduler cutover. Each schedule waits for its own invocation
-role's invoke policy and for no function, migration or Brainstore waiter, and no
-EventBridge rule, target or scheduled-rule Lambda permission is left.
+role's invoke policy and for no function, migration or Brainstore waiter, and each
+EventBridge rule that v8.0 keeps waits for its own schedule, so Terraform disables
+the rule only after the schedule exists.
 """
 
 import argparse
@@ -189,20 +190,45 @@ SCHEDULE_MUST_NOT_WAIT_FOR = re.compile(
     r"|module\.services\.var\.brainstore_deployment_id \(expand\)$"
 )
 
-# modules/services holds no EventBridge rule or target any more, and the four
-# Lambda permissions for events.amazonaws.com that each scheduled job had before
-# Scheduler are gone too.
-REMOVED_EVENTBRIDGE_NODES = re.compile(
-    r"module\.services\.(aws_cloudwatch_event_(rule|target)\.\w+"
-    r"|aws_lambda_permission\.(allow_automation_cron_eventbridge|allow_billing_cron_eventbridge|allow_eventbridge|allow_quarantine_pruner_eventbridge)) \(expand\)$"
-)
+# v8.0 keeps the four v7 EventBridge rules, disabled once their schedule exists.
+# Each rule is named <job>_schedule and waits for the aws_scheduler_schedule named
+# <job>, so a failed Scheduler create leaves the job on its enabled rule. All four
+# are required, the pruner's included: the graph lists a resource's (expand) node
+# even when its count is zero, so a pruner rule that was deleted or renamed would
+# otherwise pass. The release after v8.0 deletes the rules and restores the check
+# that none are left.
+EVENTBRIDGE_RULE = re.compile(r"module\.services\.aws_cloudwatch_event_rule\.(\w+)_schedule \(expand\)$")
+REQUIRED_EVENTBRIDGE_RULE_JOBS = {"automation_cron", "billing_cron", "catchup_etl", "quarantine_pruner"}
 
 
-def check_graph(dot):
+def parse_graph(dot):
     graph = defaultdict(list)
     for source, target in re.findall(r'"([^"\n]+)" -> "([^"\n]+)"', dot):
         graph[source].append(target)
     nodes = set(graph) | {dependency for dependencies in graph.values() for dependency in dependencies}
+    return graph, nodes
+
+
+def check_eventbridge_rules(graph, nodes):
+    """The errors for any EventBridge rule that doesn't wait for its own schedule."""
+    errors = []
+    # An empty match would make the loop below pass without checking anything.
+    rules = {match.group(1): name for name in sorted(nodes) if (match := EVENTBRIDGE_RULE.search(name))}
+    if not rules:
+        errors.append("The graph has no EventBridge rule for the schedules to disable, so the pattern matches nothing.")
+    for job in sorted(REQUIRED_EVENTBRIDGE_RULE_JOBS - rules.keys()):
+        errors.append(f"The graph has no EventBridge rule for {job}, but v8.0 keeps it.")
+    for job, rule in rules.items():
+        schedules = [name for name in nodes if name.endswith(f"module.services.aws_scheduler_schedule.{job} (expand)")]
+        if len(schedules) != 1:
+            errors.append(f"{rule} must wait for one schedule named {job}, but the graph has {len(schedules)}.")
+        elif not dependency_path(graph, rule, schedules[0]):
+            errors.append(f"{rule} must wait for {schedules[0]}, so the rule is disabled only after its schedule exists.")
+    return errors
+
+
+def check_graph(dot):
+    graph, nodes = parse_graph(dot)
 
     def node(suffix):
         matches = [name for name in nodes if name.endswith(suffix + " (expand)")]
@@ -271,15 +297,13 @@ def check_graph(dot):
         if reached:
             errors.append("A schedule must not wait for a function, migration or waiter:\n  " + "\n  -> ".join(paths[reached[0]]))
 
-    leftovers = sorted(name for name in nodes if REMOVED_EVENTBRIDGE_NODES.search(name))
-    if leftovers:
-        errors.append(f"The EventBridge rules, targets and permissions must be gone, but the graph has {leftovers}.")
+    errors.extend(check_eventbridge_rules(graph, nodes))
 
     if errors:
         raise ValueError("\n\n".join(errors))
 
 
-def self_test():
+def output_rule_self_test():
     """Check the output rule against small synthetic graphs, so it can't silently rot."""
     policy = "[root] module.iam.aws_iam_role_policy.{} (expand)"
     output = "[root] module.iam.output.{} (expand)"
@@ -310,9 +334,67 @@ def self_test():
     return len(cases), failures
 
 
+EVENTBRIDGE_JOBS = ["automation_cron", "billing_cron", "catchup_etl", "quarantine_pruner"]
+
+
+def synthetic_rule_graph(jobs=EVENTBRIDGE_JOBS, skipped_edges=(), cross_wired=(), missing_schedules=()):
+    """A DOT graph with a rule and a schedule per job. Each rule waits for its own schedule, except:
+
+    - skipped_edges: the rule waits for something that isn't a schedule.
+    - cross_wired: the rule waits for another job's schedule instead of its own.
+    - missing_schedules: the job has no schedule node at all.
+
+    parse_graph only records nodes that appear in an edge, so each schedule gets an edge of its own.
+    """
+    lines = []
+    for job in jobs:
+        rule = f'"[root] module.services.aws_cloudwatch_event_rule.{job}_schedule (expand)"'
+        if job not in missing_schedules:
+            lines.append(f'"[root] module.services.aws_scheduler_schedule.{job} (expand)" -> "[root] provider"')
+        if job in skipped_edges or job in missing_schedules:
+            lines.append(f'{rule} -> "[root] provider"')
+        elif job in cross_wired:
+            other = next(other for other in jobs if other != job)
+            lines.append(f'{rule} -> "[root] module.services.aws_scheduler_schedule.{other} (expand)"')
+        else:
+            lines.append(f'{rule} -> "[root] module.services.aws_scheduler_schedule.{job} (expand)"')
+    return "\n".join(lines)
+
+
+def self_test():
+    """Run the rule check against small synthetic graphs, so the checker itself can't silently rot."""
+    path_error = "so the rule is disabled only after its schedule exists"
+    cases = {
+        "every rule waits for its schedule": (synthetic_rule_graph(), []),
+        "a rule that no longer waits for its schedule": (
+            synthetic_rule_graph(skipped_edges=["billing_cron"]),
+            [f"billing_cron_schedule (expand) must wait for [root] module.services.aws_scheduler_schedule.billing_cron (expand), {path_error}"],
+        ),
+        "a pruner rule that no longer waits for its schedule": (
+            synthetic_rule_graph(skipped_edges=["quarantine_pruner"]),
+            [f"quarantine_pruner_schedule (expand) must wait for [root] module.services.aws_scheduler_schedule.quarantine_pruner (expand), {path_error}"],
+        ),
+        "a rule that waits for another job's schedule": (
+            synthetic_rule_graph(cross_wired=["billing_cron"]),
+            [f"billing_cron_schedule (expand) must wait for [root] module.services.aws_scheduler_schedule.billing_cron (expand), {path_error}"],
+        ),
+        "a job with no schedule": (synthetic_rule_graph(missing_schedules=["billing_cron"]), ["but the graph has 0"]),
+        "a deleted pruner rule": (synthetic_rule_graph(jobs=EVENTBRIDGE_JOBS[:3]), ["no EventBridge rule for quarantine_pruner"]),
+        "no rules at all": ("", ["the pattern matches nothing"]),
+    }
+    failures = []
+    for name, (dot, expected) in cases.items():
+        errors = check_eventbridge_rules(*parse_graph(dot))
+        found = [fragment for fragment in expected if any(fragment in error for error in errors)]
+        if found != expected or (expected and len(errors) < len(expected)) or (not expected and errors):
+            failures.append(f"{name}: expected {expected or 'no errors'}, got {errors or 'no errors'}")
+    output_total, output_failures = output_rule_self_test()
+    return len(cases) + output_total, failures + output_failures
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--self-test", action="store_true", help="Check the output rule against synthetic graphs instead of the repository.")
+    parser.add_argument("--self-test", action="store_true", help="Check the output and rule checks against synthetic graphs instead of the repository.")
     parser.add_argument("--graph-file", type=Path, help="Read an existing Terraform DOT graph instead of invoking Terraform.")
     parser.add_argument("--directory", type=Path, default=Path(__file__).resolve().parent.parent)
     args = parser.parse_args()
@@ -329,7 +411,7 @@ def main():
         check_graph(dot)
     except ValueError as error:
         parser.exit(1, f"{error}\n")
-    print("IAM dependencies pass. Each role output waits only for its own policies, directly or through anything else in modules/iam, and each schedule waits for its invocation role but no function, migration or waiter.")
+    print("IAM dependencies pass. Each role output waits only for its own policies, directly or through anything else in modules/iam, each schedule waits for its invocation role but no function, migration or waiter, and each EventBridge rule waits for its schedule.")
 
 
 if __name__ == "__main__":

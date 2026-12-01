@@ -85,3 +85,37 @@ resource "aws_scheduler_schedule" "quarantine_pruner" {
     }
   }
 }
+
+# The v7 rule stays for v8.0 and is disabled once its schedule exists, so a
+# failed Scheduler create leaves this job running on the rule. The depends_on
+# orders the disable after the schedule, which no value reference expresses.
+# The release after v8.0 deletes the rule, its target and its permission.
+resource "aws_cloudwatch_event_rule" "quarantine_pruner_schedule" {
+  count = var.enable_quarantine_pruner ? 1 : 0
+
+  name                = "${var.deployment_name}-quarantine-pruner-schedule"
+  description         = "Trigger quarantine pruner Lambda function."
+  schedule_expression = "rate(1 hour)"
+  state               = "DISABLED"
+  tags                = local.common_tags
+
+  depends_on = [aws_scheduler_schedule.quarantine_pruner]
+}
+
+resource "aws_cloudwatch_event_target" "quarantine_pruner_target" {
+  count = var.enable_quarantine_pruner ? 1 : 0
+
+  rule      = aws_cloudwatch_event_rule.quarantine_pruner_schedule[0].name
+  target_id = "QuarantinePrunerLambdaTarget"
+  arn       = aws_lambda_function.quarantine_pruner[0].arn
+}
+
+resource "aws_lambda_permission" "allow_quarantine_pruner_eventbridge" {
+  count = var.enable_quarantine_pruner ? 1 : 0
+
+  statement_id  = "AllowEventBridgeInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.quarantine_pruner[0].function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.quarantine_pruner_schedule[0].arn
+}

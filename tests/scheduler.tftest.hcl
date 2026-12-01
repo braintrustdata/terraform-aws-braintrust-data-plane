@@ -2,11 +2,12 @@
 # cover the schedules in modules/services and the invocation roles in
 # modules/iam.
 #
-# A plan can't prove that the old EventBridge rules, targets and Lambda
-# permissions are gone. scripts/check-iam-dependencies checks that on the graph,
-# and the upgrade test (v7_upgrade.tftest.hcl) proves the destroys against the
-# parent. Mocks can't prove that Scheduler substitutes the context attributes
-# or accepts a new role, so the sandbox covers those.
+# The v7 EventBridge rules, targets and Lambda permissions stay for v8.0, and
+# each rule is disabled once its schedule exists. A plan can't prove that order.
+# scripts/check-iam-dependencies checks it on the graph, and the upgrade test
+# (v7_upgrade.tftest.hcl) proves the rules are updated and nothing is destroyed.
+# Mocks can't prove that Scheduler substitutes the context attributes or accepts
+# a new role, so the sandbox covers those.
 
 mock_provider "aws" {
   source = "./tests/mocks/aws"
@@ -256,6 +257,119 @@ run "omits_the_pruner_schedule_unless_the_pruner_is_enabled" {
   assert {
     condition     = length(aws_scheduler_schedule.quarantine_pruner) == 0 && length(aws_lambda_function.quarantine_pruner) == 0
     error_message = "The pruner schedule must exist only with the pruner."
+  }
+}
+
+run "disables_rules_after_their_schedules" {
+  command = plan
+  module { source = "./modules/services" }
+
+  variables {
+    enable_quarantine_pruner = true
+  }
+
+  # This module test creates the rules, so it can only check their state. The
+  # upgrade test shows the v7 rules updating in place, and
+  # scripts/check-iam-dependencies proves that each rule waits for its schedule.
+  assert {
+    condition = alltrue([
+      for rule in [
+        aws_cloudwatch_event_rule.automation_cron_schedule,
+        aws_cloudwatch_event_rule.billing_cron_schedule,
+        aws_cloudwatch_event_rule.catchup_etl_schedule,
+        aws_cloudwatch_event_rule.quarantine_pruner_schedule[0],
+      ] : rule.state == "DISABLED"
+    ])
+    error_message = "Every EventBridge rule must be disabled, because its schedule runs the job."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_rule.automation_cron_schedule.name == aws_scheduler_schedule.automation_cron.name
+      && aws_cloudwatch_event_rule.billing_cron_schedule.name == aws_scheduler_schedule.billing_cron.name
+      && aws_cloudwatch_event_rule.catchup_etl_schedule.name == aws_scheduler_schedule.catchup_etl.name
+      && aws_cloudwatch_event_rule.quarantine_pruner_schedule[0].name == aws_scheduler_schedule.quarantine_pruner[0].name
+    )
+    error_message = "Each rule must keep the v7 name, which its schedule reuses, so the rule updates in place."
+  }
+}
+
+run "keeps_rule_targets_and_permissions_on_managed_stacks" {
+  command = plan
+  module { source = "./modules/services" }
+
+  variables {
+    enable_quarantine_pruner = true
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_rule.automation_cron_schedule.schedule_expression == "rate(10 minutes)"
+      && aws_cloudwatch_event_rule.billing_cron_schedule.schedule_expression == "rate(5 minutes)"
+      && aws_cloudwatch_event_rule.catchup_etl_schedule.schedule_expression == "rate(10 minutes)"
+      && aws_cloudwatch_event_rule.quarantine_pruner_schedule[0].schedule_expression == "rate(1 hour)"
+    )
+    error_message = "Each rule must keep its v7 rate."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_target.automation_cron_target.target_id == "AutomationCronLambdaTarget"
+      && aws_cloudwatch_event_target.billing_cron_target.target_id == "BillingCronLambdaTarget"
+      && aws_cloudwatch_event_target.catchup_etl_target.target_id == "BraintrustCatchupETLFunction"
+      && aws_cloudwatch_event_target.quarantine_pruner_target[0].target_id == "QuarantinePrunerLambdaTarget"
+    )
+    error_message = "Each target must keep its v7 target ID, or the plan would replace it."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_target.automation_cron_target.rule == "bt-test-automation-cron-schedule"
+      && aws_cloudwatch_event_target.billing_cron_target.rule == "bt-test-billing-cron-schedule"
+      && aws_cloudwatch_event_target.catchup_etl_target.rule == "bt-test-catchup-etl-schedule"
+      && aws_cloudwatch_event_target.quarantine_pruner_target[0].rule == "bt-test-quarantine-pruner-schedule"
+    )
+    error_message = "Each target must stay on its own rule."
+  }
+
+  assert {
+    condition = alltrue([
+      for permission in [
+        aws_lambda_permission.allow_automation_cron_eventbridge,
+        aws_lambda_permission.allow_billing_cron_eventbridge,
+        aws_lambda_permission.allow_eventbridge,
+        aws_lambda_permission.allow_quarantine_pruner_eventbridge[0],
+        ] : (
+        permission.statement_id == "AllowEventBridgeInvoke"
+        && permission.action == "lambda:InvokeFunction"
+        && permission.principal == "events.amazonaws.com"
+      )
+    ])
+    error_message = "Each Lambda permission must keep its v7 statement ID, action and principal, or the plan would replace it."
+  }
+
+  assert {
+    condition = (
+      aws_lambda_permission.allow_automation_cron_eventbridge.function_name == "bt-test-AutomationCron"
+      && aws_lambda_permission.allow_billing_cron_eventbridge.function_name == "bt-test-BillingCron"
+      && aws_lambda_permission.allow_eventbridge.function_name == "bt-test-CatchupETL"
+      && aws_lambda_permission.allow_quarantine_pruner_eventbridge[0].function_name == "bt-test-QuarantinePrunerFunction"
+    )
+    error_message = "Each Lambda permission must stay on its own function."
+  }
+}
+
+run "omits_the_pruner_rule_target_and_permission_unless_the_pruner_is_enabled" {
+  command = plan
+  module { source = "./modules/services" }
+
+  assert {
+    condition = (
+      length(aws_cloudwatch_event_rule.quarantine_pruner_schedule) == 0
+      && length(aws_cloudwatch_event_target.quarantine_pruner_target) == 0
+      && length(aws_lambda_permission.allow_quarantine_pruner_eventbridge) == 0
+    )
+    error_message = "The pruner rule, target and permission must exist only with the pruner."
   }
 }
 

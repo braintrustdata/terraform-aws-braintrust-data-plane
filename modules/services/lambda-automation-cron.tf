@@ -99,3 +99,31 @@ resource "aws_scheduler_schedule" "automation_cron" {
     }
   }
 }
+
+# The v7 rule stays for v8.0 and is disabled once its schedule exists, so a
+# failed Scheduler create leaves this job running on the rule. The depends_on
+# orders the disable after the schedule, which no value reference expresses.
+# The release after v8.0 deletes the rule, its target and its permission.
+resource "aws_cloudwatch_event_rule" "automation_cron_schedule" {
+  name                = "${var.deployment_name}-automation-cron-schedule"
+  description         = "Trigger automation cron Lambda function."
+  schedule_expression = "rate(10 minutes)"
+  state               = "DISABLED"
+  tags                = local.common_tags
+
+  depends_on = [aws_scheduler_schedule.automation_cron]
+}
+
+resource "aws_cloudwatch_event_target" "automation_cron_target" {
+  rule      = aws_cloudwatch_event_rule.automation_cron_schedule.name
+  target_id = "AutomationCronLambdaTarget"
+  arn       = aws_lambda_function.automation_cron.arn
+}
+
+resource "aws_lambda_permission" "allow_automation_cron_eventbridge" {
+  statement_id  = "AllowEventBridgeInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.automation_cron.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.automation_cron_schedule.arn
+}
