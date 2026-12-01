@@ -66,10 +66,11 @@ module "braintrust-data-plane" {
   # Managed sandbox VPC only; accepts /16 through /21 and creates six /24 subnets.
   # loop_runtime_sandbox_vpc_cidr = "10.255.0.0/16"
 
-  # With external EKS, there are additional configurations that must be applied after the EKS cluster has been created outside of this module.
   # Enable EKS Pod Identity for the Braintrust IAM roles. The API role needs a
-  # trust on external EKS. Set existing_eks_cluster_arn and eks_namespace below
-  # to limit the trust to your cluster and namespace.
+  # trust on external EKS, so keep this on the first apply.
+  # After the EKS cluster exists, set existing_eks_cluster_arn and eks_namespace
+  # below in a separate apply to limit the trust to your cluster and namespace.
+  # IRSA needs the cluster to exist before the first plan.
   enable_eks_pod_identity = true
   #enable_eks_irsa = true
   #existing_eks_cluster_arn = "<your EKS cluster ARN>"
