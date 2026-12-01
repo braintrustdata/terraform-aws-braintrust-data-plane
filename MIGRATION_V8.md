@@ -103,7 +103,7 @@ CloudFront `/v1/proxy` always routes to the private gateway, never to the API EC
 
 These are in-place updates. None of them replaces a resource, republishes a Lambda function, reruns the migration or rolls Brainstore.
 
-- **Every module policy statement gets a Sid,** and existing Sids are renamed to the effect-first pattern (for example `S3Access` becomes `AllowReadWriteBuckets`). The plan shows `policy` updates on the module's inline and managed policies (`PutRolePolicy`, or a new default version for a managed policy) and `assume_role_policy` updates on its roles (`UpdateAssumeRolePolicy`). With Loop, quarantine, remote support or Flow Logs on, their roles, bucket policy and VPC endpoint policies update the same way.
+- **Every module policy statement gets a Sid,** and existing Sids are renamed to the effect-first pattern (for example `S3Access` becomes `AllowReadWriteBuckets`). The plan shows `policy` updates on the module's inline and managed policies (`PutRolePolicy`, or a new default version for a managed policy) and `assume_role_policy` updates on its roles (`UpdateAssumeRolePolicy`). A stack whose main VPC the module creates also gets a policy update on that VPC's S3 gateway endpoint, because its unrestricted statement gains the `AllowAllS3` Sid. With Loop, quarantine, remote support or Flow Logs on, their roles, bucket policy and VPC endpoint policies update the same way.
 - **The KMS key policy is rewritten once** (`PutKeyPolicy` on `module.kms[0].aws_kms_key.braintrust`). Only the nine Sids change. The account root statement keeps `kms:*` under its new Sid, `AllowAccountIAMPermissions`, so nobody loses access. If a statement in `additional_kms_key_policies` already uses one of the new Sids, rename yours first.
 - **The shared API role stops trusting `lambda.amazonaws.com`.** v8 has no APIHandler or AIProxy Lambda, so the plan removes that trust statement. API ECS tasks keep their ECS tasks trust.
 - **The API ALB's HTTP listener gets the module's tags.** The deploying principal needs `elasticloadbalancing:AddTags` on listener ARNs.
@@ -111,7 +111,11 @@ These are in-place updates. None of them replaces a resource, republishes a Lamb
 
 ### External EKS needs an API role trust
 
-The API role no longer trusts Lambda on external EKS, so an external-EKS stack now fails at plan time unless it sets one of these: `enable_eks_pod_identity = true`, `enable_eks_irsa = true` with `existing_eks_cluster_arn`, or `override_api_iam_role_trust_policy`. Set the one that matches how your pods get credentials. With Pod Identity, also set `existing_eks_cluster_arn` and `eks_namespace` so the trust is limited to your cluster and namespace.
+The API role no longer trusts Lambda on external EKS, so an external-EKS stack now fails at plan time unless it sets one of these: `enable_eks_pod_identity = true`, `enable_eks_irsa = true` with `existing_eks_cluster_arn`, or `override_api_iam_role_trust_policy`. Set the one that matches how your pods get credentials.
+
+With Pod Identity, you can also set `existing_eks_cluster_arn` and `eks_namespace` to limit the trust to your cluster and namespace. Both values condition the Brainstore role's trust as well as the API role's, and only one namespace is supported, so API and Brainstore pods must run in that namespace. A wrong value doesn't fail the apply. Pods lose their credentials at the next refresh instead.
+
+Don't add these in the upgrade apply. Upgrade to v8 with your current trust inputs first, confirm the stack is healthy, then set the cluster and namespace in a separate apply.
 
 ### IAM moves into `modules/iam`
 
