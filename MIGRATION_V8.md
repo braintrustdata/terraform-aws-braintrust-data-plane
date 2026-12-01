@@ -195,7 +195,7 @@ We won't ship a v7.x patch that reverses the moves.
 
 If an apply fails partway, fix the cause and apply v8 again. Don't pin v7. Before you upgrade, back up your state and confirm that the state backend has versioning turned on.
 
-Restoring a v7 state backup doesn't get you back either. The v8 apply creates the Brainstore license secret, `${deployment_name}/brainstore/license-key`, and newer task definition and launch template versions. A restored v7 state doesn't know about them, so they stay in AWS outside state. Cleaning that up needs separately reviewed manual work. Don't treat a state restore as a rollback procedure.
+Restoring a v7 state backup doesn't get you back either. The v8 apply creates newer task definition and launch template versions. A restored v7 state doesn't know about them, so they stay in AWS outside state. Cleaning that up needs separately reviewed manual work. Don't treat a state restore as a rollback procedure.
 
 You can still move Loop back to its Lambda sandboxes on v8, using the steps in [Migrate from Lambda MicroVMs](#migrate-from-lambda-microvms):
 
