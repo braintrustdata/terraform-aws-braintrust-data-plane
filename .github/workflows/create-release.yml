@@ -20,8 +20,10 @@
 # Before you publish the draft, check that:
 #
 # 1. the draft has both permission-manifest.json and permission-manifest-versions.json attached.
-# 1. if the release changes module.kms[0].aws_kms_key.braintrust or aws_kms_alias.braintrust, or the set of protected
-#    attributes, the release notes tell stacks with the KMS freeze on to run the off/on re-baseline, and why.
+# 1. if the release changes module.kms[0].aws_kms_key.braintrust or aws_kms_alias.braintrust, the release notes tell
+#    stacks with the KMS freeze on to run the off/on re-baseline, and why.
+# 1. if the release adds an attribute to local.kms_key_freeze_protected in modules/kms/main.tf, the release notes say that
+#    frozen stacks protect the new attribute only after the off/on re-baseline. Their plans don't fail before that.
 # 1. the release notes are correct.
 
 name: Create Release
