@@ -48,6 +48,11 @@ The checks fail on:
     - a manifest that differs between two runs
     - a placeholder that no document uses, or an `aws_iam_policy_document` that sets
       `source_policy_documents`, `override_policy_documents` or `policy_id`
+    - an `aws_iam_policy_document` statement with two `condition` blocks that share a
+      `test` and a `variable`
+
+--self-test checks the document renderer against synthetic data sources. It needs
+neither Terraform nor the generation files.
 
 Run `terraform init -backend=false -test-directory=tests/permission-manifest` first.
 `mise run manifest` does both.
@@ -538,7 +543,17 @@ def render_policy_document(where: str, data_source: dict, errors: list[str]) -> 
         if block.get("condition"):
             condition: dict[str, dict[str, list[str]]] = {}
             for entry in block["condition"]:
-                condition.setdefault(entry["test"], {})[entry["variable"]] = entry["values"]
+                variables = condition.setdefault(entry["test"], {})
+                if entry["variable"] in variables:
+                    # The AWS provider concatenates the values of repeated condition blocks, so one merged block means the
+                    # same thing. This renderer keeps one value list for each test and variable and doesn't merge them.
+                    errors.append(
+                        f"{where} reads {data_source['address']}, which repeats the condition {entry['test']} on {entry['variable']}. "
+                        "The AWS provider concatenates the values of repeated condition blocks, but this renderer doesn't, "
+                        "so the rendered document would lose values. Merge them into one condition block, which means the same thing."
+                    )
+                    return None
+                variables[entry["variable"]] = entry["values"]
             statement["Condition"] = condition
         statements.append(statement)
     return {"Version": data_source["values"].get("version") or DEFAULT_POLICY_VERSION, "Statement": statements}
@@ -833,6 +848,39 @@ def differences(first: dict, second: dict) -> list[str]:
     return found or ["The manifests differ outside the profiles."]
 
 
+def self_test() -> list[str]:
+    """Check the document renderer against synthetic data sources. Returns the failures."""
+
+    def data_source(*conditions: tuple[str, str, list[str]]) -> dict:
+        block = {"effect": "Allow", "sid": "Example", "actions": ["s3:GetObject"], "resources": ["*"]}
+        block["condition"] = [{"test": test, "variable": variable, "values": values} for test, variable, values in conditions]
+        return {"address": "data.aws_iam_policy_document.example", "values": {"statement": [block]}}
+
+    failures = []
+
+    errors: list[str] = []
+    if render_policy_document("example", data_source(("StringEquals", "aws:SourceArn", ["a"]), ("StringEquals", "aws:SourceArn", ["b"])), errors) is not None:
+        failures.append("rejects duplicate condition test and variable: the document rendered")
+    if len(errors) != 1 or "repeats the condition StringEquals on aws:SourceArn" not in errors[0]:
+        failures.append(f"rejects duplicate condition test and variable: expected one error naming the repeat, got {errors or 'no errors'}")
+
+    errors = []
+    document = render_policy_document(
+        "example",
+        data_source(
+            ("StringEquals", "aws:SourceArn", ["a"]),
+            ("StringEquals", "aws:SourceAccount", ["b"]),
+            ("StringLike", "aws:SourceArn", ["c"]),
+        ),
+        errors,
+    )
+    expected = {"StringEquals": {"aws:SourceArn": ["a"], "aws:SourceAccount": ["b"]}, "StringLike": {"aws:SourceArn": ["c"]}}
+    if errors or document is None or document["Statement"][0]["Condition"] != expected:
+        failures.append(f"keeps conditions that differ in test or variable: got {errors or document}")
+
+    return failures
+
+
 def dump(value: dict) -> str:
     return json.dumps(value, indent=2, sort_keys=True) + "\n"
 
@@ -846,7 +894,15 @@ def main() -> None:
         help="Read saved `terraform test -json -verbose` output instead of running the test. "
         "The determinism check needs a second run, so it is skipped.",
     )
+    parser.add_argument("--self-test", action="store_true", help="Check the document renderer against synthetic data sources instead of running Terraform.")
     arguments = parser.parse_args()
+
+    if arguments.self_test:
+        failures = self_test()
+        if failures:
+            parser.exit(1, "\n".join(failures) + "\n")
+        print("Permission manifest self-test passes.")
+        return
 
     errors: list[str] = []
     if arguments.test_json:
