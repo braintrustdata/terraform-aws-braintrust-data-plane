@@ -114,7 +114,7 @@ The gateway Terraform files also split into `security-groups.tf` and `cloudwatch
 
 ### Scheduled jobs move to EventBridge Scheduler
 
-**This is a breaking change.** v8 replaces the four scheduled EventBridge rules with EventBridge Scheduler schedules, on every stack. There's no state move from a rule to a schedule, so the apply destroys the rules and creates the schedules. We did it this way so the module no longer writes a Lambda resource-based permission for each scheduled job. Scheduler invokes each function through an execution role instead, and that role is the whole authorization path.
+**This is a breaking change.** v8 replaces the four scheduled EventBridge rules with EventBridge Scheduler schedules, on every stack. There's no state move from a rule to a schedule, so the apply creates the schedules and then disables each rule in place. The module is moving away from writing a Lambda resource-based permission for each scheduled job. Scheduler invokes each function through an execution role instead, and that role is the whole authorization path. The rules, their targets and their Lambda permissions stay for v8.0, disabled, so a failed Scheduler create leaves that job running on its rule. The release after v8.0 deletes them.
 
 Read the [Scheduler cutover runbook](#scheduler-cutover-runbook) before you apply. It has the preflight checks, the checks to run afterwards and what to watch.
 
@@ -136,10 +136,11 @@ The plan shows these changes from the Scheduler cutover:
   - the schedules, `module.services[0].aws_scheduler_schedule.automation_cron`, `billing_cron`, `catchup_etl` and, with the pruner on, `quarantine_pruner[0]`
   - the four invocation roles, `module.iam.aws_iam_role.automation_cron_schedule[0]`, `billing_cron_schedule[0]`, `catchup_etl_schedule[0]` and `quarantine_pruner_schedule[0]`, which is there only with the pruner on
   - each role's inline invoke policy, `module.iam.aws_iam_role_policy.<job>_schedule[0]`
-- Destroys:
-  - the rules `module.services[0].aws_cloudwatch_event_rule.automation_cron_schedule`, `billing_cron_schedule`, `catchup_etl_schedule` and `quarantine_pruner_schedule[0]`
-  - their targets, `aws_cloudwatch_event_target.automation_cron_target`, `billing_cron_target`, `catchup_etl_target` and `quarantine_pruner_target[0]`
-  - the four `aws_lambda_permission` resources for `events.amazonaws.com`, `allow_automation_cron_eventbridge`, `allow_billing_cron_eventbridge`, `allow_eventbridge` and `allow_quarantine_pruner_eventbridge[0]`
+- In-place updates:
+  - the rules `module.services[0].aws_cloudwatch_event_rule.automation_cron_schedule`, `billing_cron_schedule`, `catchup_etl_schedule` and `quarantine_pruner_schedule[0]`, with `state` changing to `DISABLED`. Terraform updates each rule only after its schedule exists.
+- No destroys. The rules' targets (`aws_cloudwatch_event_target.automation_cron_target`, `billing_cron_target`, `catchup_etl_target` and `quarantine_pruner_target[0]`) and the four `aws_lambda_permission` resources for `events.amazonaws.com` don't change.
+
+**The rules stay for v8.0.** The four rules, their targets and their Lambda permissions keep their v7 addresses, and the rules are disabled. They stay disabled for v8.0, and the release after v8.0 deletes them. We keep them for one release because deleting them in the same apply that creates the schedules has no ordering. If a Scheduler create failed, every job whose rule was already gone would stop. With the rules kept, a failed create leaves that job on its enabled rule. Upgrade through v8.0, because a stack that skips it gets the original single-apply swap, with the rules deleted and no order between the delete and the create.
 
 The four invocation roles are the only roles that v8 adds. Their default names are `<deployment_name>-AutomationCronScheduleRole`, `<deployment_name>-BillingCronScheduleRole`, `<deployment_name>-CatchupETLScheduleRole` and `<deployment_name>-QuarantinePrunerScheduleRole`. Each trusts `scheduler.amazonaws.com`, but only when the request comes from your account and from the `<deployment_name>-scheduled-jobs` group. Each allows `lambda:InvokeFunction` on its one function and nothing else.
 
@@ -154,7 +155,7 @@ The four invocation roles are the only roles that v8 adds. Their default names a
 
 `version`, `detail-type` (`Scheduled Event`), `source` (`aws.events`), `time`, `account`, `region` and `detail` (`{}`) keep their v7 shape. We checked the four handlers, and none of them reads `detail`, `source`, `time` or `resources`. They pass the event to their request logger and nothing more.
 
-**The timing.** The module creates the schedules near the start of the apply, and the rules are destroyed in the same apply. The rate restarts when a schedule is created, so for each job one of these can happen:
+**The timing.** The module creates the schedules near the start of the apply, and then disables each rule once its schedule exists. The rate restarts when a schedule is created, so for each job one of these can happen:
 
 - An extra run is possible. An event the rule already submitted can still be in Lambda's asynchronous queue when the schedule's first run lands, and the rule and the schedule can overlap for a moment.
 - A gap is possible, of up to just under two intervals between runs. The last rule run could have been almost a full interval before the cutover, and the first schedule run could land almost a full interval after it.
@@ -175,7 +176,7 @@ We traced all four jobs, and running one twice is safe:
 - The principal that applies Terraform needs Scheduler and `iam:PassRole` permissions it didn't need before. The runbook lists them.
 - A permissions boundary on the invocation roles can block the call. `permissions_boundary_arn` applies to the new roles like every other role the module creates.
 
-**Managed-BYOC accounts need BYOC v2 first.** The deploy role for a managed-BYOC account gets its Scheduler permissions from BYOC v2 ([#407](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane/pull/407)). That has to be live on the account before you apply v8. If it isn't, the apply can destroy some or all of the rules before the Scheduler calls fail. Any job whose rule is gone stops until a v8 apply succeeds.
+**Managed-BYOC accounts need BYOC v2 first.** The deploy role for a managed-BYOC account gets its Scheduler permissions from BYOC v2 ([#407](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane/pull/407)). That has to be live on the account before you apply v8. If it isn't, the Scheduler calls fail. Terraform doesn't update the rule of a job whose schedule wasn't created, so that job keeps running on its enabled rule until a v8 apply succeeds.
 
 ### Braintrust service versions
 
@@ -264,14 +265,16 @@ This is the checklist for the [Scheduler change](#scheduled-jobs-move-to-eventbr
 ### Before you apply
 
 1. On managed-BYOC accounts, confirm BYOC v2 is live, so the deploy role has the Scheduler permissions in step 2.
-1. On every stack, confirm the principal that applies Terraform has these permissions:
+1. On every stack, confirm the principal that applies Terraform has these permissions. Without them, the apply fails at the Scheduler calls. Each job whose schedule wasn't created keeps running on its EventBridge rule, which stays enabled until a fixed v8 apply creates the schedule.
    - `scheduler:CreateScheduleGroup`, `scheduler:GetScheduleGroup`, `scheduler:DeleteScheduleGroup`, `scheduler:TagResource`, `scheduler:UntagResource` and `scheduler:ListTagsForResource`. The schedule group carries your custom tags, so removing one later needs `UntagResource`.
    - `scheduler:CreateSchedule`, `scheduler:GetSchedule`, `scheduler:UpdateSchedule` and `scheduler:DeleteSchedule`
    - `iam:PassRole` on the four `<deployment_name>-*ScheduleRole` roles, with `iam:PassedToService` set to `scheduler.amazonaws.com`
-1. If you set `permissions_boundary_arn`, confirm the boundary allows `lambda:InvokeFunction` on the four cron functions. If it doesn't, the apply succeeds, but every delivery fails, Scheduler retries for 24 hours and then the events are dropped.
+   - The EventBridge rule permissions you already have: `events:PutRule`, `events:DescribeRule`, `events:PutTargets`, `events:ListTargetsByRule`, `events:TagResource`, `events:UntagResource` and `events:ListTagsForResource` on `rule/<deployment_name>-*-schedule`. Keep them, because v8.0 updates the rules. The release after v8.0 also needs `events:RemoveTargets` and `events:DeleteRule` to delete them.
+1. Confirm that nothing above the invocation roles blocks `lambda:InvokeFunction` on the cron functions. That means your `permissions_boundary_arn`, if you set one, and any service control policy or resource control policy on the account. Once its schedule exists, each rule is disabled, so a schedule that can't invoke stops that job. The schedules are created and every delivery fails. Scheduler retries each event for up to 24 hours under the retry policy, if the error is retryable, and then drops it. This isn't established for `AccessDenied`. The [boundary simulation](#check-the-permissions-boundary) below covers the boundary.
+1. Note each cron function's Lambda `Errors` over the last day, as a baseline for the checks after the apply. Some jobs already error on new or idle stacks. AutomationCron times out on fresh sandboxes, so a nonzero error count alone isn't a cutover failure.
 1. Confirm the stack is on v7.3.0 or later and a v7 `terraform plan` is clean. [Rollback](#rollback) covers the state backup.
 
-You can check the permissions in step 2 with a simulation, which is read-only. Replace the placeholders with your account ID and deployment name, and `<principal_arn>` with the ARN of the role Terraform runs as. That's the role ARN (`arn:aws:iam::<account_id>:role/<name>`), not the assumed-role session ARN that `aws sts get-caller-identity` prints, which the simulator rejects.
+You can check the Scheduler and `iam:PassRole` permissions in step 2 with a simulation, which is read-only. Replace the placeholders with your account ID and deployment name, and `<principal_arn>` with the ARN of the role Terraform runs as. That's the role ARN (`arn:aws:iam::<account_id>:role/<name>`), not the assumed-role session ARN that `aws sts get-caller-identity` prints, which the simulator rejects.
 
 ```bash
 aws iam simulate-principal-policy \
@@ -296,10 +299,43 @@ aws iam simulate-principal-policy \
 
 Each command prints nothing when everything is allowed. Leave out the pruner role if `enable_quarantine_pruner` is `false`. A simulation may not reflect every organization policy, such as a service control policy, so a clean result doesn't guarantee the apply will work.
 
+#### Check the permissions boundary
+
+For the boundary in step 3, simulate each invocation role's policy against it. These are read-only calls, and the checker needs `iam:SimulateCustomPolicy`, `iam:GetPolicy` and `iam:GetPolicyVersion`.
+
+**Note** - The commands here and the `import` examples below call the module `module.braintrust`. Use your own module address in its place. The examples in this repository call the module `braintrust-data-plane`, so their address is `module.braintrust-data-plane`.
+
+First, save a v8 plan. Run it at the v8 module version, and don't apply it:
+
+```bash
+terraform plan -out=v8.tfplan
+```
+
+Then extract the planned inline policy from that plan, and fetch the boundary's default version:
+
+```bash
+terraform show -json v8.tfplan | jq -r '.resource_changes[] | select(.address=="module.braintrust.module.iam.aws_iam_role_policy.billing_cron_schedule[0]") | .change.after.policy' > billing-cron-schedule-policy.json
+version=$(aws iam get-policy --policy-arn arn:aws:iam::123456789012:policy/spiderman-boundary --query Policy.DefaultVersionId --output text)
+aws iam get-policy-version --policy-arn arn:aws:iam::123456789012:policy/spiderman-boundary --version-id "$version" --query PolicyVersion.Document --output json > boundary-policy.json
+```
+
+Then simulate:
+
+```bash
+aws iam simulate-custom-policy \
+  --policy-input-list file://billing-cron-schedule-policy.json \
+  --permissions-boundary-policy-input-list file://boundary-policy.json \
+  --action-names lambda:InvokeFunction \
+  --resource-arns arn:aws:lambda:us-east-1:123456789012:function:spiderman-BillingCron
+```
+
+Every job must return `"EvalDecision": "allowed"`. Repeat for AutomationCron, CatchupETL and, with the pruner on, QuarantinePrunerFunction. The simulator doesn't evaluate service control policies or resource control policies, so check those with whoever owns the organization's policies. A boundary whose statements have principal or request conditions (for example `aws:PrincipalTag` or `aws:SourceAccount`) evaluates those conditions without context, and can report the wrong decision. Supply the values with `--context-entries`, or check again after the apply with `aws iam simulate-principal-policy` against the real invocation role.
+
 ### After you apply
 
 1. Run `aws scheduler list-schedules --group-name <deployment_name>-scheduled-jobs`. It lists the schedules.
-1. Run `aws events list-rules --name-prefix <deployment_name>-`. It no longer lists the four cron rules.
+1. Run `aws events list-rules --name-prefix <deployment_name>-`. It lists the four cron rules (three without the pruner) with `State: DISABLED`.
+1. Compare each cron function's Lambda `Errors` with the baseline you noted before the apply. A rise is a cutover signal. A count that matches the baseline isn't.
 1. Confirm that each cron function really ran **after the apply finished**. A schedule can exist and still deliver nothing, for example when a boundary blocks the invoke. Runs from before the cutover don't count: the old rules triggered them, and one can still arrive from Lambda's queue. Note the time the apply finished, wait two intervals for each job (two hours for the pruner), then check that the function's Lambda `Invocations` metric is above zero **starting from that time**, or that its log group, such as `/braintrust/spiderman/spiderman-BillingCron` for a deployment named `spiderman`, has entries after it. Over the same window, Scheduler `InvocationAttemptCount` for the group should be above zero and `TargetErrorCount` should be zero.
 
 For example, this prints the invocations of the BillingCron function since the apply finished. Set `APPLY_DONE` to that time in UTC.
@@ -319,22 +355,61 @@ Scheduler publishes its metrics at account level and with a `ScheduleGroup` dime
 | Signal | What to look for |
 | --- | --- |
 | Lambda `Invocations` per cron function | Resumes within two intervals after the apply finishes |
-| Lambda `Errors`, `AsyncEventsDropped`, `AsyncEventAge` | No rise after the cutover |
+| Lambda `Invocations` per cron function against its cadence | About one per interval (two per 10 minutes for BillingCron, one per 10 minutes for AutomationCron and CatchupETL, one per hour for the pruner). Twice the cadence for more than an interval means the rule and the schedule are both firing. |
+| `AWS/Events` `TriggeredRules` per cron rule (`RuleName` dimension) | Drops to zero after the apply, because the rules are disabled. A rule that keeps triggering is still enabled, so its schedule wasn't created. |
+| Lambda `Errors`, `AsyncEventsDropped`, `AsyncEventAge` | No rise after the cutover. Compare `Errors` with the baseline from the preflight. |
 | Scheduler `InvocationAttemptCount` | Above zero for the group, which shows Scheduler is delivering |
 | Scheduler `TargetErrorCount`, `TargetErrorThrottledCount`, `InvocationThrottleCount`, `InvocationDroppedCount` | Zero |
 | Downstream, such as the billing telemetry flush and Brainstore automation queue depth | Stay in their normal ranges |
 
-A broken invocation role, or a boundary that blocks the call, has a recognizable signature. Lambda `Invocations` drops to zero while Scheduler `TargetErrorCount` rises. Scheduler keeps retrying each event for up to 24 hours and then drops it, and with no dead-letter queue the dropped events show up only in `InvocationDroppedCount`. If you fix the cause after several hours, the queued retries can arrive close together, which adds load on Postgres. The jobs are still safe to run twice. Scheduler counts a delivery as a success once Lambda accepts the event, so a failure inside the function is a separate Lambda signal.
+A broken invocation role, or a boundary that blocks the call, has a recognizable signature. Lambda `Invocations` drops to zero while Scheduler `TargetErrorCount` rises. Scheduler retries each event for up to 24 hours under the retry policy, if the error is retryable, and then drops it. This isn't established for `AccessDenied`. With no dead-letter queue, the dropped events show up only in `InvocationDroppedCount`. If you fix the cause after several hours, the queued retries can arrive close together, which adds load on Postgres. The jobs are still safe to run twice. Scheduler counts a delivery as a success once Lambda accepts the event, so a failure inside the function is a separate Lambda signal.
 
 ### If the apply fails part way
 
-Fix the cause and apply v8 again, as the [Rollback](#rollback) section says. A job whose rule is already destroyed and whose schedule isn't created yet stays stopped until a v8 apply succeeds. A failure in the Brainstore waiter partway through doesn't stop the schedules from being created, because they don't wait for it.
+Fix the cause and apply v8 again, as the [Rollback](#rollback) section says. Never re-pin v7: a v7 plan on v8 state destroys the schedules and leaves the AutomationCron, BillingCron and CatchupETL rules disabled, so those jobs stop. After a failed Scheduler create, some rules can still be enabled while others are disabled. Each enabled rule belongs to a job whose schedule doesn't exist yet, so that job is still running. The fixed apply creates the remaining schedules and disables those rules. A failure in the Brainstore waiter partway through doesn't stop the schedules from being created, because they don't wait for it.
 
 On a brand-new stack the schedules can exist before their functions do, because they don't wait for the database migration or the waiter. A delivery that arrives before the function exists fails. A function only exists after the migration finishes, so a run can't happen before the migration. Whether Scheduler retries a delivery to a function that doesn't exist yet isn't established.
 
+#### Interrupted apply
+
+If the Terraform process dies mid-apply, for example when a CI runner is killed, objects AWS already created can be missing from state. That can happen after `CreateScheduleGroup`, `CreateSchedule` or `CreateRole`. A clean API failure doesn't cause this, because Terraform saves state for those. Every re-apply then fails with "already exists" (`ConflictException` or `EntityAlreadyExists`) on that object. Until you import it, the schedule (if it was created) and the still-enabled rule both run, which is safe. Import only the objects the error names, with temporary `import` blocks in your root configuration. You never need to import an inline role policy. `PutRolePolicy` overwrites an inline policy and never fails with "already exists", so a lost inline policy needs no import, and the re-apply recreates it in place. If a killed runner left the state lock held, confirm that no apply is still running, then run `terraform force-unlock <lock-id>`.
+
+**Note** - These examples call the module `module.braintrust`. Use your own module address in its place. The examples in this repository call the module `braintrust-data-plane`, so their address is `module.braintrust-data-plane`.
+
+For a deployment named `spiderman` and the billing job, the blocks look like this:
+
+```hcl
+import {
+  to = module.braintrust.module.services[0].aws_scheduler_schedule_group.scheduled_jobs
+  id = "spiderman-scheduled-jobs"
+}
+
+import {
+  to = module.braintrust.module.services[0].aws_scheduler_schedule.billing_cron
+  id = "spiderman-scheduled-jobs/spiderman-billing-cron-schedule"
+}
+
+import {
+  to = module.braintrust.module.iam.aws_iam_role.billing_cron_schedule[0]
+  id = "spiderman-BillingCronScheduleRole"
+}
+```
+
+The other jobs follow the same pattern: `automation_cron`, `catchup_etl`, and `quarantine_pruner[0]` for the schedule. The role keys are `automation_cron_schedule`, `catchup_etl_schedule` and `quarantine_pruner_schedule`, with role names `<deployment_name>-AutomationCronScheduleRole` and so on. Schedule import IDs are `<group>/<schedule name>`. Review the plan, apply, then remove the `import` blocks.
+
+#### A schedule that can't invoke
+
+If a job's schedule exists but every delivery fails, its rule is already disabled and the job has stopped. The signature is Lambda `Invocations` at zero with Scheduler `TargetErrorCount` rising. Typical causes are a boundary, a service control policy, or a broken invocation role. Re-enable that job's rule while you fix the cause:
+
+```bash
+aws events enable-rule --name spiderman-billing-cron-schedule
+```
+
+The rule still has its target and Lambda permission in v8.0, so the job resumes. Both may fire, which is safe. Don't re-apply the module until the invocation is fixed, because the apply disables the rule again. If the fix is a module input, apply it. That apply disables the rule again, so recheck `Invocations` and `TargetErrorCount` right away, and re-enable the rule if deliveries still fail. This works only in v8.0, because the release after v8.0 deletes the rules. It's a manual AWS write, so it needs the same change approval as any other write on that account.
+
 ## Rollback
 
-**Rolling back to v7 after the v8 apply isn't supported.** v7 has no `moved` blocks for the `module.iam` addresses. A v7 plan on v8 state destroys the moved IAM at the new addresses and creates it again at the old ones. It also destroys the schedules, the schedule group and the four invocation roles, and creates the EventBridge rules, targets and Lambda permissions again.
+**Rolling back to v7 after the v8 apply isn't supported.** v7 has no `moved` blocks for the `module.iam` addresses. A v7 plan on v8 state destroys the moved IAM at the new addresses and creates it again at the old ones. It also destroys the schedules, the schedule group and the four invocation roles. The EventBridge rules, targets and Lambda permissions stay in v8.0, so that plan doesn't create them again. It doesn't re-enable them either. In AWS provider v6.74.0, `aws_cloudwatch_event_rule` suppresses a `state` diff when the old value is set and the configuration is empty, and v7 sets no `state` on the AutomationCron, BillingCron and CatchupETL rules. So after that plan their schedules are gone and those three rules are still `DISABLED`, and the jobs stop silently until you apply v8 again or run `aws events enable-rule --name <deployment_name>-<job>-schedule` for each one (`automation-cron`, `billing-cron` and `catchup-etl`). Only the pruner rule comes back, because v7 sets `state = "ENABLED"` on it.
 
 The create runs while the role still exists, because the destroy of the new address hasn't finished. AWS rejects a second role with the same name, so the apply will likely fail partway with `EntityAlreadyExists` and need a second apply once the destroys complete. The recreated roles also have new unique IDs. Until the second apply succeeds, you can expect:
 
@@ -352,7 +427,7 @@ We won't ship a v7.x patch that reverses the moves.
 
 If an apply fails partway, fix the cause and apply v8 again. Don't pin v7. Before you upgrade, back up your state and confirm that the state backend has versioning turned on. The [Scheduler cutover runbook](#scheduler-cutover-runbook) covers what a partial apply means for the scheduled jobs.
 
-Restoring a v7 state backup doesn't get you back either. The v8 apply creates newer task definition and launch template versions. A restored v7 state doesn't know about them, so they stay in AWS outside state. It also leaves the schedules, the schedule group and the invocation roles in AWS but outside state. They keep firing next to the recreated rules, so every scheduled job runs twice. Cleaning that up needs separately reviewed manual work. Don't treat a state restore as a rollback procedure.
+Restoring a v7 state backup doesn't get you back either. The v8 apply creates newer task definition and launch template versions. A restored v7 state doesn't know about them, so they stay in AWS outside state. It also leaves the schedules, the schedule group and the invocation roles in AWS but outside state. The AutomationCron, BillingCron and CatchupETL rules stay disabled, because v7 sets no `state` on them, so each of those jobs runs once, on its schedule. The pruner rule is enabled again, because v7 sets `state = "ENABLED"`, so the pruner runs twice, on its rule and on its schedule. The rules aren't recreated. Cleaning that up needs separately reviewed manual work. Don't treat a state restore as a rollback procedure.
 
 You can still move Loop back to its Lambda sandboxes on v8, using the steps in [Migrate from Lambda MicroVMs](#migrate-from-lambda-microvms):
 

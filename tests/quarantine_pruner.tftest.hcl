@@ -69,7 +69,10 @@ run "disabled_by_default" {
   assert {
     condition = (
       length(aws_lambda_function.quarantine_pruner) == 0 &&
-      length(aws_scheduler_schedule.quarantine_pruner) == 0
+      length(aws_scheduler_schedule.quarantine_pruner) == 0 &&
+      length(aws_cloudwatch_event_rule.quarantine_pruner_schedule) == 0 &&
+      length(aws_cloudwatch_event_target.quarantine_pruner_target) == 0 &&
+      length(aws_lambda_permission.allow_quarantine_pruner_eventbridge) == 0
     )
     error_message = "the pruner should create nothing unless enable_quarantine_pruner is set"
   }
@@ -114,6 +117,11 @@ run "enabled_defaults_to_off" {
   }
 
   assert {
+    condition     = aws_cloudwatch_event_rule.quarantine_pruner_schedule[0].state == "DISABLED"
+    error_message = "the v7 rule should be disabled, because its schedule runs the pruner"
+  }
+
+  assert {
     condition     = aws_lambda_function.quarantine_pruner[0].environment[0].variables["QUARANTINE_PUB_PRIVATE_VPC_ID"] == "vpc-quarantine"
     error_message = "the pruner should only consider functions in the quarantine VPC"
   }
@@ -144,6 +152,11 @@ run "enabled_defaults_to_off" {
   assert {
     condition     = aws_scheduler_schedule.quarantine_pruner[0].schedule_expression == "rate(1 hour)"
     error_message = "the pruner should run hourly"
+  }
+
+  assert {
+    condition     = aws_cloudwatch_event_rule.quarantine_pruner_schedule[0].schedule_expression == "rate(1 hour)"
+    error_message = "the disabled v7 rule should keep its hourly rate"
   }
 
   assert {
