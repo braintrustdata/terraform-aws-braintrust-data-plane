@@ -28,12 +28,12 @@ resource "aws_launch_template" "host" {
     }
   }
 
-  # Hop limit 2 lets bridge-mode containers reach IMDS. The Datadog agent
-  # reads EC2 tags there. The host role only has ECS and SSM access.
+  # Hop limit 1 keeps bridge-mode containers off IMDS and the host role. The
+  # Datadog agent uses host networking, so it still reads EC2 tags there.
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
-    http_put_response_hop_limit = 2
+    http_put_response_hop_limit = 1
     instance_metadata_tags      = "enabled"
   }
 
@@ -84,6 +84,9 @@ resource "aws_autoscaling_group" "host" {
   vpc_zone_identifier   = var.private_subnet_ids
   health_check_type     = "EC2"
   protect_from_scale_in = true
+  # Once the capacity provider is gone, nothing lifts scale-in protection, so
+  # deleting the ASG would wait on the protected hosts.
+  force_delete = true
 
   launch_template {
     id      = aws_launch_template.host.id

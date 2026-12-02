@@ -42,7 +42,7 @@ variable "permissions_boundary_arn" {
 
 variable "additional_policy_arns" {
   type        = list(string)
-  description = "Additional IAM policy ARNs to attach to the host and task roles, the same ones the Brainstore EC2 role gets."
+  description = "Additional IAM policy ARNs to attach to the task role, the same ones the Brainstore EC2 role gets."
   default     = []
 }
 
@@ -185,6 +185,7 @@ variable "extra_env_vars" {
       "BRAINSTORE_WAL_URI",
       "BRAINSTORE_REDIS_URI",
       "BRAINSTORE_XACT_MANAGER_URI",
+      "BRAINTRUST_CUSTOM_CA_BUNDLE",
     ]))) == 0
     error_message = "Do not set secret-shaped keys in extra_env_vars. Use extra_secrets."
   }

@@ -39,7 +39,7 @@ resource "aws_ecs_task_definition" "datadog_agent" {
 
   family                   = "${local.name}-datadog-agent"
   requires_compatibilities = ["EC2"]
-  network_mode             = "bridge"
+  network_mode             = "host"
   pid_mode                 = "host"
   execution_role_arn       = aws_iam_role.task_execution.arn
   task_role_arn            = aws_iam_role.datadog_agent_task[0].arn

@@ -39,12 +39,6 @@ resource "aws_iam_role_policy_attachment" "host_ssm" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
-resource "aws_iam_role_policy_attachment" "host_additional_policy" {
-  count      = length(var.additional_policy_arns)
-  role       = aws_iam_role.host.name
-  policy_arn = var.additional_policy_arns[count.index]
-}
-
 resource "aws_iam_instance_profile" "host" {
   name = "${local.name}-host"
   role = aws_iam_role.host.name

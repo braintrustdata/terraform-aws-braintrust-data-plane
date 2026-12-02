@@ -68,6 +68,7 @@ fi
 cat <<EOF >> /etc/ecs/ecs.config
 ECS_CLUSTER=${cluster_name}
 ECS_RESERVED_MEMORY=$ECS_RESERVED_MEMORY_MIB
+ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=true
 EOF
 
 systemctl enable ecs

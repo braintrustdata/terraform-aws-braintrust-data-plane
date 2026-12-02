@@ -61,6 +61,14 @@ run "reader_fleet" {
 
   assert {
     condition = (
+      aws_launch_template.host.metadata_options[0].http_put_response_hop_limit == 1 &&
+      aws_autoscaling_group.host.force_delete
+    )
+    error_message = "Bridge-mode containers must not reach IMDS, and the ASG must delete despite scale-in protection."
+  }
+
+  assert {
+    condition = (
       aws_lb.brainstore.internal &&
       aws_lb.brainstore.load_balancer_type == "application" &&
       aws_lb_target_group.brainstore.load_balancing_algorithm_type == "least_outstanding_requests" &&
@@ -112,6 +120,7 @@ run "datadog_agent_daemon" {
   assert {
     condition = (
       aws_ecs_service.datadog_agent[0].scheduling_strategy == "DAEMON" &&
+      aws_ecs_task_definition.datadog_agent[0].network_mode == "host" &&
       jsondecode(aws_ecs_task_definition.datadog_agent[0].container_definitions)[0].secrets[0].name == "DD_API_KEY"
     )
     error_message = "Internal observability must run the Datadog agent daemon with its API key as a secret."
@@ -131,6 +140,21 @@ run "rejects_secret_in_extra_env_vars" {
 
   variables {
     extra_env_vars = { LAUNCHDARKLY_SDK_KEY = "sdk-key" }
+  }
+
+  expect_failures = [
+    var.extra_env_vars,
+  ]
+}
+
+run "rejects_ca_bundle_in_extra_env_vars" {
+  command = plan
+  module {
+    source = "./modules/brainstore-ecs"
+  }
+
+  variables {
+    extra_env_vars = { BRAINTRUST_CUSTOM_CA_BUNDLE = "pem" }
   }
 
   expect_failures = [
