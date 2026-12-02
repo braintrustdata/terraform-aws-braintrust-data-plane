@@ -1,0 +1,54 @@
+#!/usr/bin/env -S uv run --script
+"""Verify that mocked Express provisioning leaves the application flag absent."""
+
+import base64
+import gzip
+import json
+from pathlib import Path
+import subprocess
+
+
+result = subprocess.run(
+    [
+        "terraform", "test", "-json", "-verbose",
+        "-filter=tests/brainstore_s3_express_render.tftest.hcl",
+    ],
+    cwd=Path(__file__).resolve().parent.parent,
+    text=True,
+    capture_output=True,
+)
+events = [json.loads(line) for line in result.stdout.splitlines()]
+if result.returncode:
+    raise SystemExit(
+        "\n".join(event["@message"] for event in events if event["type"] == "diagnostic")
+        or result.stderr
+    )
+
+state, = (event["test_state"] for event in events if event["type"] == "test_state")
+modules = {module["address"]: module for module in state["root_module"]["child_modules"]}
+flag = "BRAINSTORE_S3_EXPRESS_BUCKET"
+api_tasks = [
+    resource for resource in modules["module.api_ecs[0]"]["resources"]
+    if resource["type"] == "aws_ecs_task_definition"
+]
+assert {task["name"] for task in api_tasks} == {
+    "braintrust_api", "braintrust_api_ingest", "braintrust_api_background",
+}
+for task in api_tasks:
+    containers = json.loads(task["values"]["container_definitions"])
+    assert not any(
+        entry["name"] == flag for container in containers for entry in container.get("environment", [])
+    ), task["address"]
+
+launch_templates = [
+    resource for resource in modules["module.brainstore[0]"]["resources"]
+    if resource["type"] == "aws_launch_template"
+]
+assert {template["name"] for template in launch_templates} == {
+    "brainstore", "brainstore_writer", "brainstore_fast_reader",
+}
+for template in launch_templates:
+    user_data = gzip.decompress(base64.b64decode(template["values"]["user_data"])).decode()
+    assert flag not in user_data, template["address"]
+
+print("S3 Express provisioning left the bucket flag absent in all three API tasks and Brainstore launch templates.")

@@ -38,6 +38,8 @@ plane may serve multiple teams. Unrelated workloads belong in other accounts.
 Upgrading the data-plane module does not update the bootstrap's permissions.
 Coordinate bootstrap permission changes with Braintrust; they require customer
 review and approval and are not adopted automatically during verification.
+Before setting `brainstore_s3_express_zone_id`, install a bootstrap revision
+that grants Brainstore S3 Express provisioning and runtime session access.
 
 ## Roles and access
 
