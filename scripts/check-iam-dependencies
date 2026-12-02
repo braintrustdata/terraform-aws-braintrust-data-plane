@@ -81,6 +81,31 @@ def dependency_path(graph, start, target):
     return None
 
 
+def policies_reached_inside_iam(graph, start, policy_nodes):
+    """The policy nodes start reaches without leaving modules/iam.
+
+    A policy is recorded but not walked through, so a policy's own
+    dependencies (the Brainstore fleets behind the waiter policy, say) don't
+    count. A module.iam variable leads out of the module, so it isn't walked
+    either. That leaves the paths an output could use to wait on another role's
+    policy through a local, a terraform_data or another resource in modules/iam.
+    """
+    reached = set()
+    pending = deque([start])
+    visited = {start}
+    while pending:
+        node = pending.popleft()
+        for dependency in graph[node]:
+            if dependency in visited:
+                continue
+            visited.add(dependency)
+            if dependency in policy_nodes:
+                reached.add(dependency)
+            elif "module.iam." in dependency and "module.iam.var." not in dependency:
+                pending.append(dependency)
+    return reached
+
+
 def check_graph(dot):
     graph = defaultdict(list)
     for source, target in re.findall(r'"([^"\n]+)" -> "([^"\n]+)"', dot):
@@ -102,11 +127,11 @@ def check_graph(dot):
     for output, policies in OUTPUT_POLICIES.items():
         output_node = node(f"module.iam.output.{output}")
         allowed = {node(f"module.iam.{policy}") for policy in policies}
-        direct_policies = {name for name in graph[output_node] if name in policy_nodes}
-        if direct_policies != allowed:
+        reached = policies_reached_inside_iam(graph, output_node, policy_nodes)
+        if reached != allowed:
             errors.append(
-                f"{output} must wait for exactly its own policies.\n"
-                f"  expected: {sorted(allowed)}\n  found:    {sorted(direct_policies)}"
+                f"{output} must wait for exactly its own policies, directly or through anything else in modules/iam.\n"
+                f"  expected: {sorted(allowed)}\n  found:    {sorted(reached)}"
             )
 
     for consumer, policies in CONSUMER_POLICIES.items():
@@ -146,11 +171,49 @@ def check_graph(dot):
         raise ValueError("\n\n".join(errors))
 
 
+def self_test():
+    """Check the output rule against small synthetic graphs, so it can't silently rot."""
+    policy = "[root] module.iam.aws_iam_role_policy.{} (expand)"
+    output = "[root] module.iam.output.{} (expand)"
+    own, other = policy.format("own_secrets"), policy.format("other_role_secrets")
+    nodes = {own, other}
+    cases = {
+        "an output that waits only for its own policy": ([(output.format("a"), own)], {own}),
+        "an output that waits for another role's policy through a local": (
+            [(output.format("a"), own), (output.format("a"), "[root] module.iam.local.shared_readiness (expand)"),
+             ("[root] module.iam.local.shared_readiness (expand)", other)],
+            {own, other},
+        ),
+        "an output whose own policy waits for another policy": ([(output.format("a"), own), (own, other)], {own}),
+        "an output that reaches another policy only through a module variable": (
+            [(output.format("a"), own), (output.format("a"), "[root] module.iam.var.something (expand)"),
+             ("[root] module.iam.var.something (expand)", other)],
+            {own},
+        ),
+    }
+    failures = []
+    for name, (edges, expected) in cases.items():
+        graph = defaultdict(list)
+        for source, target in edges:
+            graph[source].append(target)
+        reached = policies_reached_inside_iam(graph, output.format("a"), nodes)
+        if reached != expected:
+            failures.append(f"{name}: expected {sorted(expected)}, got {sorted(reached)}")
+    return len(cases), failures
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--self-test", action="store_true", help="Check the output rule against synthetic graphs instead of the repository.")
     parser.add_argument("--graph-file", type=Path, help="Read an existing Terraform DOT graph instead of invoking Terraform.")
     parser.add_argument("--directory", type=Path, default=Path(__file__).resolve().parent.parent)
     args = parser.parse_args()
+    if args.self_test:
+        total, failures = self_test()
+        if failures:
+            parser.exit(1, "\n".join(failures) + "\n")
+        print(f"IAM dependency self-test passes. {total} cases behave as expected.")
+        return
     dot = args.graph_file.read_text() if args.graph_file else subprocess.check_output(
         ["terraform", "graph", "-type=plan"], cwd=args.directory, text=True
     )
@@ -158,7 +221,7 @@ def main():
         check_graph(dot)
     except ValueError as error:
         parser.exit(1, f"{error}\n")
-    print("IAM dependencies pass. Each role output waits only for its own policies.")
+    print("IAM dependencies pass. Each role output waits only for its own policies, directly or through anything else in modules/iam.")
 
 
 if __name__ == "__main__":
