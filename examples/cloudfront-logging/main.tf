@@ -28,6 +28,17 @@ module "braintrust-data-plane" {
   sandbox_service_existing_private_subnet_3_id = null
 
 
+  # Optional Secrets Manager secrets containing the JSON keyrings for
+  # FUNCTION_SECRET_KEY and SERVICE_TOKEN_SECRET_KEY. Omit to keep legacy keys.
+  # Encrypt these secrets with the deployment's KMS key. After secret updates,
+  # apply Terraform, redeploy ECS tasks, and refresh Brainstore instances.
+  # function_secret_keys = {
+  #   secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:braintrust-function-keys-AbCdEf"
+  # }
+  # service_token_secret_keys = {
+  #   secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:braintrust-service-token-keys-AbCdEf"
+  # }
+
   # For new deployments, manage_s3_public_access_block = false delegates bucket
   # public-access protection to AWS defaults and customer controls (see README).
   # Optional networking inputs, including create_secrets_manager_vpc_endpoint,
