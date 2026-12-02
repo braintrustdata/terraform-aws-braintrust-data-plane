@@ -172,6 +172,18 @@ locals {
     GATEWAY_URL = module.gateway_ecs[0].gateway_url
   } : {}
 
+  # Internal-only. Validation requires the ECS API, so the burst reader URL
+  # never goes on the APIHandler or AIProxy Lambdas.
+  enable_brainstore_burst_readers = local.enable_ecs_api && var.enable_brainstore_burst_readers
+  brainstore_version = (
+    var.brainstore_version_override != null
+    ? var.brainstore_version_override
+    : jsondecode(file("${path.module}/modules/brainstore-ec2/VERSIONS.json"))["brainstore"]
+  )
+  brainstore_burst_reader_api_env_vars = local.enable_brainstore_burst_readers ? {
+    BRAINSTORE_BURST_READER_URL = module.brainstore_burst_readers[0].url
+  } : {}
+
   # Loop requires API ECS and Brainstore. Public mode routes CloudFront traffic
   # directly to Loop. Private mode routes the API ALB directly to Loop tasks.
   create_loop_runtime = local.create_ecs_api && var.enable_loop_runtime
@@ -397,7 +409,7 @@ module "services" {
   source = "./modules/services"
   count  = !var.use_deployment_mode_external_eks ? 1 : 0
 
-  brainstore_deployment_id = module.brainstore_deployment[0].completion_id
+  brainstore_deployment_id = local.brainstore_deployment_id
   gateway_url              = local.enable_ai_gateway ? module.gateway_ecs[0].gateway_url : null
 
   deployment_name             = var.deployment_name
@@ -736,7 +748,7 @@ module "api_ecs" {
   source = "./modules/api-ecs"
   count  = local.create_ecs_api ? 1 : 0
 
-  brainstore_deployment_id = module.brainstore_deployment[0].completion_id
+  brainstore_deployment_id = local.brainstore_deployment_id
   database_migration_id    = module.services[0].database_migration_id
 
   deployment_name      = var.deployment_name
@@ -828,7 +840,7 @@ module "api_ecs" {
   unsafe_url_request_mode                                      = var.unsafe_url_request_mode
   url_security_dns_servers                                     = var.url_security_dns_servers
   url_security_allow_cidrs                                     = var.url_security_allow_cidrs
-  extra_env_vars = merge(var.braintrust_api_extra_env_vars, local.gateway_env_vars, local.loop_runtime_lambda_env_vars, var.enable_private_dataplane ? {
+  extra_env_vars = merge(var.braintrust_api_extra_env_vars, local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, var.enable_private_dataplane ? {
     QUARANTINE_API_ACCESS_ENABLED = tostring(local.create_private_quarantine_api_access)
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
@@ -1042,4 +1054,63 @@ module "brainstore" {
   cache_file_size_reader     = var.brainstore_cache_file_size_reader
   cache_file_size_writer     = var.brainstore_cache_file_size_writer
   locks_s3_path              = var.brainstore_locks_s3_path
+}
+
+module "brainstore_burst_readers" {
+  source = "./modules/brainstore-ecs"
+  count  = local.enable_brainstore_burst_readers ? 1 : 0
+
+  deployment_name          = var.deployment_name
+  fleet_name               = "burst"
+  role                     = "reader"
+  kms_key_arn              = local.kms_key_arn
+  permissions_boundary_arn = var.permissions_boundary_arn
+  additional_policy_arns   = var.brainstore_additional_policy_arns
+  enable_ssm               = var.enable_brainstore_ec2_ssm
+
+  vpc_id             = local.main_vpc_id
+  private_subnet_ids = local.main_vpc_private_subnet_ids
+  authorized_security_groups = {
+    "API" = module.services_common.api_security_group_id
+  }
+  brainstore_instance_security_group_id = module.services_common.brainstore_instance_security_group_id
+
+  instance_type        = var.brainstore_burst_reader_instance_type
+  min_count            = var.brainstore_burst_reader_min_count
+  max_count            = var.brainstore_burst_reader_max_count
+  alb_idle_timeout     = var.brainstore_burst_reader_alb_idle_timeout
+  deregistration_delay = var.brainstore_burst_reader_deregistration_delay
+
+  brainstore_version             = local.brainstore_version
+  braintrust_api_url             = local.internal_api_url
+  monitoring_telemetry           = var.monitoring_telemetry
+  skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
+  extra_env_vars                 = var.brainstore_burst_reader_extra_env_vars
+  extra_secrets                  = var.brainstore_burst_reader_extra_secrets
+
+  brainstore_s3_bucket_arn         = module.storage.brainstore_bucket_arn
+  brainstore_s3_bucket_kms_key_arn = var.existing_brainstore_s3_bucket_kms_key_arn
+  lambda_responses_s3_bucket_arn   = module.storage.lambda_responses_bucket_arn
+  code_bundle_s3_bucket_arn        = module.storage.code_bundle_bucket_arn
+  locks_s3_path                    = var.brainstore_locks_s3_path
+  brainstore_enable_export         = var.brainstore_enable_export
+  s3_export_assume_role_arns       = var.s3_export_assume_role_arns
+
+  database_url_secret_arn      = local.database_url_secret_arn
+  redis_url_secret_arn         = module.redis.redis_url_secret_arn
+  redis_url_secret_version_id  = module.redis.redis_url_secret_version_id
+  service_token_secret_arn     = local.service_token_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.service_token_keyring_secret_arn
+  license_key_secret_arn       = local.brainstore_license_key_secret_arn
+  license_key_secret_version   = local.brainstore_license_key_secret_version
+  license_key_kms_key_arn      = local.brainstore_license_key_kms_key_arn
+  custom_ca_bundle_secret_arn  = var.custom_ca_bundle_secret_arn
+  custom_ca_bundle_kms_key_arn = var.custom_ca_bundle_kms_key_arn
+
+  internal_observability_enabled                = local.create_internal_observability_secret
+  internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
+  internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
+  internal_observability_env_name               = var.internal_observability_env_name
+  internal_observability_region                 = var.internal_observability_region
+
+  custom_tags = local.all_custom_tags
 }
