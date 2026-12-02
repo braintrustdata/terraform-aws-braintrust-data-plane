@@ -38,6 +38,9 @@ locals {
     for s in var.extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
   ]
 
+  # Same default as the Brainstore EC2 readers: the Datadog agent forwards only metrics.
+  default_otlp_env_vars = var.internal_observability_enabled ? { BRAINSTORE_OTLP_TELEMETRY = "metrics" } : {}
+
   # Plain environment, matching the Brainstore EC2 readers (modules/brainstore-ec2
   # user data). Secrets are injected through the container `secrets` below.
   env_vars = merge(
@@ -63,6 +66,7 @@ locals {
       BRAINSTORE_ASYNC_SCORING_OBJECTS   = var.skip_pg_for_brainstore_objects
       BRAINSTORE_LOG_AUTOMATIONS_OBJECTS = var.skip_pg_for_brainstore_objects
     } : {},
+    local.default_otlp_env_vars,
     var.extra_env_vars,
     var.internal_observability_enabled ? module.datadog_agent_telemetry.otlp_env_vars : {},
   )
@@ -74,6 +78,7 @@ locals {
       { name = "BRAINSTORE_WAL_URI", valueFrom = var.database_url_secret_arn },
       { name = "BRAINSTORE_REDIS_URI", valueFrom = local.redis_url_secret_value_from },
       { name = "BRAINSTORE_XACT_MANAGER_URI", valueFrom = local.redis_url_secret_value_from },
+      { name = "FUNCTION_SECRET_KEY", valueFrom = var.function_secret_arn },
       { name = "SERVICE_TOKEN_SECRET_KEY", valueFrom = var.service_token_secret_arn },
     ],
     var.custom_ca_bundle_secret_arn == null ? [] : [
@@ -106,7 +111,7 @@ data "aws_ec2_instance_type" "host" {
 module "datadog_agent_telemetry" {
   source = "../datadog-agent-telemetry"
 
-  env_vars  = var.internal_observability_enabled ? merge({ BRAINSTORE_CONTROL_PLANE_TELEMETRY = var.monitoring_telemetry }, var.extra_env_vars) : {}
+  env_vars  = var.internal_observability_enabled ? merge({ BRAINSTORE_CONTROL_PLANE_TELEMETRY = var.monitoring_telemetry }, local.default_otlp_env_vars, var.extra_env_vars) : {}
   otlp_host = "172.17.0.1"
 }
 

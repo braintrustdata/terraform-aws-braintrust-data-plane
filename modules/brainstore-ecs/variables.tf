@@ -213,6 +213,7 @@ variable "extra_secrets" {
       "BRAINSTORE_WAL_URI",
       "BRAINSTORE_REDIS_URI",
       "BRAINSTORE_XACT_MANAGER_URI",
+      "FUNCTION_SECRET_KEY",
       "SERVICE_TOKEN_SECRET_KEY",
       "BRAINTRUST_CUSTOM_CA_BUNDLE",
     ]))) == 0
@@ -271,6 +272,11 @@ variable "redis_url_secret_arn" {
 variable "redis_url_secret_version_id" {
   type        = string
   description = "Version ID of the Redis URL secret. Pinned in the task definition."
+}
+
+variable "function_secret_arn" {
+  type        = string
+  description = "Secrets Manager ARN for FUNCTION_SECRET_KEY: the function keyring, else the function tools secret."
 }
 
 variable "service_token_secret_arn" {

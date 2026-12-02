@@ -74,6 +74,7 @@ resource "aws_iam_role_policy" "task_execution_secrets" {
           [
             var.database_url_secret_arn,
             var.redis_url_secret_arn,
+            var.function_secret_arn,
             var.service_token_secret_arn,
             var.license_key_secret_arn,
           ],

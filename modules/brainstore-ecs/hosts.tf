@@ -93,6 +93,18 @@ resource "aws_autoscaling_group" "host" {
     version = aws_launch_template.host.latest_version
   }
 
+  # A new launch template version (e.g. a new ECS AMI) replaces running hosts.
+  # Managed draining moves their tasks to new hosts first.
+  instance_refresh {
+    strategy = "Rolling"
+    preferences {
+      min_healthy_percentage       = 100
+      max_healthy_percentage       = 200
+      scale_in_protected_instances = "Refresh"
+      skip_matching                = true
+    }
+  }
+
   tag {
     key                 = "Name"
     value               = local.name

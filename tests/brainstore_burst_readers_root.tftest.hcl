@@ -39,3 +39,27 @@ run "burst_readers_on_with_ecs_api" {
     error_message = "The ECS API must get only BRAINSTORE_BURST_READER_URL."
   }
 }
+
+run "burst_readers_in_existing_vpc" {
+  command = plan
+
+  variables {
+    enable_brainstore_burst_readers = true
+    create_vpc                      = false
+    existing_vpc_id                 = "vpc-12345678"
+    existing_private_subnet_1_id    = "subnet-11111111"
+    existing_private_subnet_2_id    = "subnet-22222222"
+    existing_private_subnet_3_id    = "subnet-33333333"
+    existing_public_subnet_1_id     = "subnet-44444444"
+  }
+
+  assert {
+    condition = (
+      length(module.brainstore_burst_readers) == 1 &&
+      length(module.main_vpc) == 0 &&
+      local.main_vpc_id == "vpc-12345678" &&
+      local.main_vpc_private_subnet_ids == ["subnet-11111111", "subnet-22222222", "subnet-33333333"]
+    )
+    error_message = "In an existing VPC, the burst reader fleet must use the supplied VPC and private subnets."
+  }
+}

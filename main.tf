@@ -1099,6 +1099,7 @@ module "brainstore_burst_readers" {
   database_url_secret_arn      = local.database_url_secret_arn
   redis_url_secret_arn         = module.redis.redis_url_secret_arn
   redis_url_secret_version_id  = module.redis.redis_url_secret_version_id
+  function_secret_arn          = local.function_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.function_keyring_secret_arn
   service_token_secret_arn     = local.service_token_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.service_token_keyring_secret_arn
   license_key_secret_arn       = local.brainstore_license_key_secret_arn
   license_key_secret_version   = local.brainstore_license_key_secret_version
