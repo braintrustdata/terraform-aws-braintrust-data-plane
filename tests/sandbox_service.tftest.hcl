@@ -228,12 +228,13 @@ run "private_cluster_and_safe_worker_release" {
   }
   assert {
     condition = (
-      jsondecode(aws_lambda_invocation.release.input).helm_values.workerNodeSelector["braintrust.io/workload"] == aws_eks_node_group.workers.labels["braintrust.io/workload"] &&
+      !contains(keys(jsondecode(aws_lambda_invocation.release.input).helm_values), "workerNodeSelector") &&
+      aws_eks_node_group.workers.labels["braintrust.io/workload"] == "sandbox-service" &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.filesystemRetention &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.checkpointStore == output.checkpoint_store &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.workerNodeReaderGroup == "braintrust:sandbox-worker-node-readers" &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.prewarmTemplates[0].policy.networking.type == "disabled" &&
-      aws_lambda_function.tls.handler == "handler.tls_handler" &&
+      aws_lambda_function.tls.handler == "installer.tls_handler" &&
       output.endpoint == "https://nodes.bt-test.sandbox.internal:9400"
     )
     error_message = "The installed chart must target the current pool and provision restricted sandboxes with automatic TLS."

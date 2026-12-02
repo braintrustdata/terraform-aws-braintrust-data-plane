@@ -66,11 +66,14 @@ available in the selected region and availability zones. This deployment adds EK
 three-AZ Secrets Manager endpoint charges.
 
 Subnet and instance-type changes replace the worker pool. Terraform creates the
-new pool, updates the chart, then deletes the old pool. Sandboxes still running on
-the old pool stop. They restart from their last filesystem checkpoint without
-process state. Launch-template and Kubernetes-version changes roll the pool in
-place. EKS evicts each occupied worker after its drain timeout. Image-only
-changes update the chart without touching nodes.
+new pool, updates the chart, then deletes the old pool. EKS forces termination of
+each old node after five minutes, so sandboxes still running there stop. They
+restart from their last filesystem checkpoint without process state.
+Launch-template and Kubernetes-version changes roll the pool in place. The chart's
+worker PodDisruptionBudget allows no evictions, so the node group forces the
+update; EKS terminates each occupied worker after its 15-minute drain timeout.
+Image-only changes update the chart without touching nodes. Autoscaler scale-in
+does not honor the budget either and stops a worker after 15 minutes.
 
 Filesystem retention uses a dedicated encrypted private S3 bucket and a worker
 Pod Identity scoped to its checkpoint prefix. Workers receive no API or
@@ -91,8 +94,11 @@ uses native ECS secret injection into an initialization container; the Loop task
 role has no Secrets Manager access. Selecting a different backend creates fresh
 sandbox environments without recovering prior files or processes.
 
-For subsequent fleet removal, drain the service before disabling it. Terraform
-invokes the installer to uninstall the chart, then deletes the worker pool, which
-stops any remaining sandboxes. The private DNS zone is deleted with its records, including
+Disabling the service runs the installer's delete step before Terraform removes
+the pool or cluster. The installer sets the chart's worker replicas to zero to
+request a drain, waits for the worker controller, then uninstalls the chart. The
+chart's `check-drained` pre-delete hook refuses while workers remain occupied.
+In that case the apply fails before anything is deleted; inspect the
+`sandbox-rollout` ConfigMap and retry once the drain completes. The private DNS zone is deleted with its records, including
 any external-dns entries the chart did not remove. Keep node roles, network rules and checkpoint
 storage available until draining and any required recovery are complete.

@@ -46,7 +46,6 @@ locals {
       policy               = { networking = { type = "disabled" }, credentials = [] }
       default_workdir      = "/home/exo/workspace"
     }]
-    workerNodeSelector = { "braintrust.io/workload" = "sandbox-service" }
     externalDns = {
       enabled  = true
       provider = "aws"

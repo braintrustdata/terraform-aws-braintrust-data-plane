@@ -38,13 +38,15 @@ class FakeKube:
     def __init__(self):
         self.objects = {}
         self.requests = []
+        self.worker_replicas = 1
 
     def request(self, path, method="GET", body=None, missing=False):
         self.requests.append((method, path))
         if method == "GET":
             if path.endswith("/statefulsets/sandbox-service"):
-                return {"metadata": {"generation": 1}, "spec": {"replicas": 1},
-                        "status": {"observedGeneration": 1, "replicas": 1, "updatedReplicas": 1, "readyReplicas": 1}}
+                count = self.worker_replicas
+                return {"metadata": {"generation": 1}, "spec": {"replicas": count},
+                        "status": {"observedGeneration": 1, "replicas": count, "updatedReplicas": count, "readyReplicas": count}}
             return self.objects.get(path)
         if method == "POST":
             name = body["metadata"]["name"]
@@ -192,6 +194,7 @@ class ReleaseTests(unittest.TestCase):
         self.secrets = tls_secrets
         self.kube = FakeKube()
         self.helm_calls = []
+        self.helm_results = {}
 
     def event(self, action=None):
         event = {
@@ -219,16 +222,19 @@ class ReleaseTests(unittest.TestCase):
                                     "certificateAuthority": {"data": base64.b64encode(b"ca").decode()}}}
 
         class Result:
-            returncode = 0
-            stderr = ""
+            def __init__(self, returncode=0, stderr=""):
+                self.returncode = returncode
+                self.stderr = stderr
 
         def fake_helm(binary, kubeconfig, *args):
             self.helm_calls.append(args)
             config = json.loads(Path(kubeconfig).read_text())
             self.assertEqual(config["users"][0]["user"]["token"], "test-token")
-            if args[0] == "upgrade":
+            if args[0] == "upgrade" and "--values" in args:
                 self.values = json.loads(Path(args[args.index("--values") + 1]).read_text())
-            return Result()
+            if args[0] == "upgrade" and "replicas=0" in args:
+                self.kube.worker_replicas = self.drained_replicas
+            return Result(*self.helm_results.get(args[0], (0, "")))
 
         with patch.object(installer, "Kube", return_value=self.kube), \
                 patch.object(installer, "helm_binary", return_value=Path("/bin/true")), \
@@ -271,11 +277,34 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "license"):
             self.run_release(self.event())
 
-    def test_delete_uninstalls_the_chart(self):
+    def test_delete_drains_then_uninstalls(self):
+        self.drained_replicas = 0
         self.assertEqual(self.run_release(self.event("delete")), {})
-        self.assertEqual(self.helm_calls[0][:2], ("uninstall", "sandbox-service"))
-        self.assertIn("--ignore-not-found", self.helm_calls[0])
+        self.assertEqual([call[0] for call in self.helm_calls], ["status", "upgrade", "uninstall"])
+        drain = self.helm_calls[1]
+        self.assertIn("--reuse-values", drain)
+        self.assertEqual(drain[drain.index("--set") + 1], "replicas=0")
+        self.assertNotIn("--atomic", drain)
         self.assertEqual([request for request in self.kube.requests if request[0] != "GET"], [])
+
+    def test_delete_without_a_release_does_nothing(self):
+        self.helm_results["status"] = (1, "Error: release: not found")
+        self.assertEqual(self.run_release(self.event("delete")), {})
+        self.assertEqual([call[0] for call in self.helm_calls], ["status"])
+
+    def test_delete_fails_clearly_while_workers_drain(self):
+        self.drained_replicas = 1
+        with patch.object(installer.time, "sleep"), \
+                patch.object(installer.time, "monotonic", side_effect=[0, 0, 10_000]), \
+                self.assertRaisesRegex(RuntimeError, "still draining"):
+            self.run_release(self.event("delete"))
+        self.assertNotIn("uninstall", [call[0] for call in self.helm_calls])
+
+    def test_delete_reports_a_refused_pre_delete_hook_as_draining(self):
+        self.drained_replicas = 0
+        self.helm_results["uninstall"] = (1, 'Error: pre-delete hooks failed: job "sandbox-check-drained" failed')
+        with self.assertRaisesRegex(RuntimeError, "still draining"):
+            self.run_release(self.event("delete"))
 
 
 class TokenTests(unittest.TestCase):

@@ -188,6 +188,7 @@ resource "aws_eks_node_group" "workers" {
     id      = aws_launch_template.workers.id
     version = aws_launch_template.workers.latest_version
   }
+  # The published chart selects and tolerates this label and taint.
   labels = { "braintrust.io/workload" = "sandbox-service" }
   taint {
     key    = "braintrust.io/sandbox"
@@ -202,8 +203,10 @@ resource "aws_eks_node_group" "workers" {
   update_config {
     max_unavailable = 1
   }
-  # Launch template and Kubernetes version changes roll in place. EKS evicts
-  # occupied workers after its drain timeout instead of failing the update.
+  # Launch template and Kubernetes version changes roll in place. The chart's
+  # worker PodDisruptionBudget allows no evictions, so without force every
+  # update would fail with PodEvictionFailure. EKS forces termination after
+  # its 15-minute drain; deleting a replaced pool forces it after 5 minutes.
   force_update_version = true
   node_repair_config {
     enabled = false

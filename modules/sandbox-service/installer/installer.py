@@ -328,6 +328,41 @@ def release_values(config):
     return values
 
 
+DRAINING_ERROR = (
+    "Sandbox Service workers are still draining active sandboxes. Terraform has not deleted the "
+    "cluster. Retry the apply once the sandbox-rollout ConfigMap in the {namespace} namespace "
+    "reports the drain complete."
+)
+
+
+def uninstall(event, kube, binary, kubeconfig, directory):
+    """Request a drain, then uninstall. The chart's pre-delete hook refuses while workers are busy."""
+    namespace = event["namespace"]
+    if helm(binary, kubeconfig(), "status", RELEASE_NAME, "--namespace", namespace).returncode:
+        print("Sandbox Service is not installed", flush=True)
+        return {}
+    deadline = time.monotonic() + event["helm_timeout_seconds"]
+    print("Requesting a worker drain", flush=True)
+    chart = directory / "sandbox-service.tgz"
+    chart.write_bytes(download(event["chart_url"], chart_sha256(event["chart_url"])))
+    result = helm(binary, kubeconfig(), "upgrade", RELEASE_NAME, str(chart), "--namespace", namespace,
+                  "--reuse-values", "--set", "replicas=0", "--history-max", "5")
+    if result.returncode:
+        raise RuntimeError(f"Sandbox Service drain request failed (exit {result.returncode}): {result.stderr[-2000:]}")
+    try:
+        wait_for_workers(kube, namespace, 0, deadline)
+    except RuntimeError:
+        raise RuntimeError(DRAINING_ERROR.format(namespace=namespace)) from None
+    print("Uninstalling Sandbox Service", flush=True)
+    result = helm(binary, kubeconfig(), "uninstall", RELEASE_NAME, "--namespace", namespace,
+                  "--wait", "--timeout", f"{max(60, int(deadline - time.monotonic()))}s")
+    if result.returncode:
+        if "check-drained" in result.stderr or "pre-delete" in result.stderr:
+            raise RuntimeError(DRAINING_ERROR.format(namespace=namespace))
+        raise RuntimeError(f"Sandbox Service uninstall failed (exit {result.returncode}): {result.stderr[-2000:]}")
+    return {}
+
+
 def release_handler(event, context, secrets=None, eks=None, token_source=None):
     os.umask(0o077)
     region = os.environ.get("AWS_REGION", "")
@@ -350,12 +385,7 @@ def release_handler(event, context, secrets=None, eks=None, token_source=None):
             }))
 
         if action(event) == "delete":
-            print("Uninstalling Sandbox Service", flush=True)
-            result = helm(binary, kubeconfig(), "uninstall", RELEASE_NAME, "--namespace", namespace,
-                          "--wait", "--timeout", f"{event['helm_timeout_seconds']}s", "--ignore-not-found")
-            if result.returncode:
-                raise RuntimeError(f"Sandbox Service uninstall failed (exit {result.returncode}): {result.stderr[-2000:]}")
-            return {}
+            return uninstall(event, kube, binary, kubeconfig, directory)
 
         secrets = secrets or Secrets()
         print("Configuring namespace and credentials", flush=True)
