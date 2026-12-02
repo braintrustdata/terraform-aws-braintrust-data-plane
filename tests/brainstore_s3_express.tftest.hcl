@@ -28,17 +28,23 @@ run "s3_express_provisioned_without_application_cutover" {
   command = plan
 
   variables {
-    brainstore_s3_express_zone_id = "usw2-az3"
+    brainstore_s3_express_zone_id             = "usw2-az3"
+    brainstore_s3_express_realtime_wal_prefix = "custom/wal"
   }
 
   assert {
-    condition     = aws_s3_directory_bucket.brainstore_s3_express[0].bucket == "bt-test-brainstore--usw2-az3--x-s3" && length(aws_iam_role_policy.brainstore_s3_express) == 2
+    condition     = aws_s3_directory_bucket.brainstore_s3_express[0].bucket == "bt-test-brainstore-${data.aws_caller_identity.current.account_id}--usw2-az3--x-s3" && length(aws_iam_role_policy.brainstore_s3_express) == 2
     error_message = "The opt-in must provision the zonal directory bucket and both service role grants."
   }
 
   assert {
     condition     = aws_vpc_endpoint.brainstore_s3_express[0].vpc_endpoint_type == "Gateway" && length(aws_vpc_endpoint.brainstore_s3_express[0].route_table_ids) == 1
     error_message = "The managed VPC endpoint must use the existing private route table."
+  }
+
+  assert {
+    condition     = one(one(aws_s3_bucket_lifecycle_configuration.brainstore_active_write_markers[0].rule).filter).prefix == "custom/wal/active-writes/"
+    error_message = "Marker expiration must use the selected WAL prefix."
   }
 
   assert {

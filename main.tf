@@ -400,7 +400,7 @@ locals {
 
 resource "aws_s3_directory_bucket" "brainstore_s3_express" {
   count  = local.create_brainstore_s3_express_bucket ? 1 : 0
-  bucket = "${var.deployment_name}-brainstore--${var.brainstore_s3_express_zone_id}--x-s3"
+  bucket = "${var.deployment_name}-brainstore-${data.aws_caller_identity.current.account_id}--${var.brainstore_s3_express_zone_id}--x-s3"
   tags   = merge(local.all_custom_tags, { BraintrustDeploymentName = var.deployment_name })
 
   location {
@@ -416,7 +416,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "brainstore_active_write_marker
     id     = "expire-abandoned-markers"
     status = "Enabled"
     filter {
-      prefix = "brainstore/wal/active-writes/"
+      prefix = "${var.brainstore_s3_express_realtime_wal_prefix}/active-writes/"
     }
     expiration {
       days = 1
@@ -467,7 +467,7 @@ resource "aws_s3control_directory_bucket_access_point_scope" "loop_runtime_activ
 
   scope {
     permissions = ["GetObject", "PutObject", "DeleteObject"]
-    prefixes    = ["brainstore/wal/active-writes/*/usage_events:*/*"]
+    prefixes    = ["${var.brainstore_s3_express_realtime_wal_prefix}/active-writes/*/usage_events:*/*"]
   }
 }
 

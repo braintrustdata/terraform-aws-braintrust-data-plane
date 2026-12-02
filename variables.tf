@@ -2285,6 +2285,17 @@ variable "brainstore_s3_express_zone_id" {
   }
 }
 
+variable "brainstore_s3_express_realtime_wal_prefix" {
+  type        = string
+  description = "Realtime WAL key prefix used by the API and Brainstore. Used for the Express marker lifecycle rule and the optional Loop access point scope."
+  default     = "brainstore/wal"
+
+  validation {
+    condition     = can(regex("^[^/]+(/[^/]+)*$", var.brainstore_s3_express_realtime_wal_prefix))
+    error_message = "The realtime WAL prefix must not contain leading, trailing, or consecutive slashes."
+  }
+}
+
 variable "brainstore_s3_express_route_table_ids" {
   type        = set(string)
   description = "Private route table IDs for S3 Express clients in an existing VPC. The module uses its private route table when it creates the VPC."
