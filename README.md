@@ -56,7 +56,9 @@ The [external IAM example](examples/braintrust-data-plane-external-iam) shows th
 
 Each GitHub Release has two files attached, `permission-manifest.json` and `permission-manifest-versions.json`. The manifest holds the policy documents that `modules/iam` and the other modules that write IAM generate, in a fixed set of coverage profiles rather than every feature combination, so your security team can review them and diff one release against the next. The versions file records which Terraform and provider versions generated it.
 
-The documents use placeholders in place of deployment values. The manifest's `placeholders` list names every one it uses. Any other value in a document is a literal that the generator's test inputs use, such as an `existing-brainstore-bucket` name or a `policy/service-additional` ARN. It isn't a real resource, so don't treat it as one.
+The documents use placeholders in place of deployment values. The manifest's `placeholders` list names every one it uses. Any other value in a document is a literal, and most literals are real resources the module hardcodes, so read them. Examples are the remote-support role's trust principals, `arn:aws:s3:::amazoncloudwatch-agent/*`, the `braintrust-assets-<region>` bucket, `AWSServiceRoleForAutoScaling` and the AWS managed policy ARNs. A few literals come from the Loop and remote-support test profiles, such as `key/test` or `secret:database`. Those are test inputs, not real resources.
+
+The manifest doesn't cover everything that grants access to your account. It leaves out permission boundaries, the deployer's own permissions, the `managed-byoc` policies, policies you supply (trust overrides and `additional_kms_key_policies`), and Lambda resource policies such as the three EventBridge `aws_lambda_permission` resources. Review those separately.
 
 | Placeholder | Meaning |
 | --- | --- |
