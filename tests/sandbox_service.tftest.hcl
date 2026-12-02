@@ -5,10 +5,7 @@ mock_provider "http" {
       response_body = <<-YAML
       # Public release metadata subset used by the Sandbox Service lookup tests.
       # Artifact source: https://braintrust-cf-us-east-1.s3.amazonaws.com/braintrust-v2.24.0.yaml
-      # Required installer capabilities are mocked independently of these pins.
       Outputs:
-        SandboxServiceBootstrapCapabilities:
-          Value: license-secret,terraform-invoke
         SandboxServiceChartUrl:
           Value: https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/062fbf5e1090e1f624eda6d6f9dfe7af05921e3d90a6405d330feb7866775ad2/sandbox-service-0.1.0.tgz
         SandboxServiceHelmValues:
@@ -27,13 +24,6 @@ mock_provider "http" {
                   }]
                 }
               - {}
-      Resources:
-        SandboxServiceReleaseFunction:
-          Properties:
-            CodeUri: s3://braintrust-cf-us-east-1/e6f89a1994f5cb53a5ee7e0f7c5eea27
-        SandboxServiceRelease:
-          Properties:
-            ProviderVersion: cf3f36db527625591bfc987f7f5fd35e0c8b1e0ce5c6ae17d57ba9e9124c3a19
       YAML
     }
   }
@@ -73,7 +63,7 @@ mock_provider "aws" {
   }
   mock_resource "aws_lambda_invocation" {
     defaults = {
-      result = "{\"ServerTlsSecretArn\":\"arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-server\",\"ClientTlsSecretArn\":\"arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client\"}"
+      result = "{\"server_tls_secret_arn\":\"arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-server\",\"client_tls_secret_arn\":\"arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client\",\"tls_revision\":\"test-revision\"}"
     }
   }
   mock_resource "aws_eks_node_group" {
@@ -107,14 +97,26 @@ run "private_cluster_and_safe_worker_release" {
   assert {
     condition = (
       data.http.release.url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/braintrust-${var.version_tag}.yaml" &&
-      aws_lambda_function.tls.s3_key == "e6f89a1994f5cb53a5ee7e0f7c5eea27" &&
-      aws_lambda_function.release.s3_key == aws_lambda_function.tls.s3_key &&
-      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.ProviderVersion == "cf3f36db527625591bfc987f7f5fd35e0c8b1e0ce5c6ae17d57ba9e9124c3a19" &&
-      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.ChartUrl == "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/062fbf5e1090e1f624eda6d6f9dfe7af05921e3d90a6405d330feb7866775ad2/sandbox-service-0.1.0.tgz" &&
-      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).image == "public.ecr.aws/braintrust/sandbox-service:053f8aef2ad66bb17ef868e35e0c3f9263e05c93" &&
+      jsondecode(aws_lambda_invocation.release.input).chart_url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/062fbf5e1090e1f624eda6d6f9dfe7af05921e3d90a6405d330feb7866775ad2/sandbox-service-0.1.0.tgz" &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.image == "public.ecr.aws/braintrust/sandbox-service:053f8aef2ad66bb17ef868e35e0c3f9263e05c93" &&
       output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime@sha256:6d7c649f35f335377d48fadd9b251e4ad4987d03427cc9ea730b87024c0811b5"
     )
-    error_message = "The chart, worker image, guest and both bootstrap functions must come from the selected published release."
+    error_message = "The chart, worker image and guest must come from the selected published release."
+  }
+  assert {
+    condition = (
+      aws_lambda_function.tls.filename == data.archive_file.installer.output_path &&
+      aws_lambda_function.release.source_code_hash == data.archive_file.installer.output_base64sha256 &&
+      aws_lambda_function.tls.handler == "installer.tls_handler" &&
+      aws_lambda_function.release.handler == "installer.release_handler" &&
+      aws_lambda_function.tls.runtime == "python3.13" &&
+      jsondecode(aws_lambda_invocation.tls.input).installer_sha256 == data.archive_file.installer.output_sha256 &&
+      jsondecode(aws_lambda_invocation.release.input).installer_sha256 == data.archive_file.installer.output_sha256 &&
+      jsondecode(aws_lambda_invocation.release.input).helm.sha256 == local.installer_versions.helm_sha256 &&
+      length(jsondecode(aws_lambda_invocation.tls.input).crypto_wheels) == 2 &&
+      jsondecode(aws_lambda_invocation.release.input).helm_timeout_seconds < aws_lambda_function.release.timeout
+    )
+    error_message = "Both functions must run the in-module installer, re-run when it changes, and finish Helm within the Lambda timeout."
   }
 
   assert {
@@ -154,7 +156,8 @@ run "private_cluster_and_safe_worker_release" {
       aws_eks_node_group.workers.labels["braintrust.io/workload"] == "sandbox-service" &&
       aws_lambda_invocation.release.lifecycle_scope == "CRUD" &&
       aws_lambda_invocation.tls.lifecycle_scope == "CRUD" &&
-      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.NodeGroupName == aws_eks_node_group.workers.node_group_name &&
+      jsondecode(aws_lambda_invocation.release.input).node_group_name == aws_eks_node_group.workers.node_group_name &&
+      jsondecode(aws_lambda_invocation.release.input).tls_revision == "test-revision" &&
       output.client_tls_secret_arn == "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
     )
     error_message = "Terraform must own the tainted worker pool and invoke the installer for its whole lifecycle."
@@ -168,11 +171,11 @@ run "private_cluster_and_safe_worker_release" {
   }
   assert {
     condition = (
-      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.LicenseKeySecretArn == var.brainstore_license_key_secret_arn &&
-      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.LicenseKeySecretVersion == var.brainstore_license_key_secret_version &&
-      !contains(keys(jsondecode(aws_lambda_invocation.release.input).ResourceProperties), "LicenseKey") &&
-      one([for env in jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).env : env if env.name == "BRAINSTORE_LICENSE_KEY"]).valueFrom.secretKeyRef.name == "sandbox-telemetry" &&
-      one([for env in jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).env : env if env.name == "BRAINTRUST_ENV"]).value == "customer"
+      jsondecode(aws_lambda_invocation.release.input).license_key_secret_arn == var.brainstore_license_key_secret_arn &&
+      jsondecode(aws_lambda_invocation.release.input).license_key_secret_version == var.brainstore_license_key_secret_version &&
+      !contains(keys(jsondecode(aws_lambda_invocation.release.input)), "license_key") &&
+      one([for env in jsondecode(aws_lambda_invocation.release.input).helm_values.env : env if env.name == "BRAINSTORE_LICENSE_KEY"]).valueFrom.secretKeyRef.name == "sandbox-telemetry" &&
+      one([for env in jsondecode(aws_lambda_invocation.release.input).helm_values.env : env if env.name == "BRAINTRUST_ENV"]).value == "customer"
     )
     error_message = "Worker telemetry must use the deployment license through a Kubernetes Secret and never pass its value through Terraform."
   }
@@ -225,11 +228,11 @@ run "private_cluster_and_safe_worker_release" {
   }
   assert {
     condition = (
-      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).workerNodeSelector["braintrust.io/workload"] == aws_eks_node_group.workers.labels["braintrust.io/workload"] &&
-      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).filesystemRetention &&
-      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).checkpointStore == output.checkpoint_store &&
-      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).workerNodeReaderGroup == "braintrust:sandbox-worker-node-readers" &&
-      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).prewarmTemplates[0].policy.networking.type == "disabled" &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.workerNodeSelector["braintrust.io/workload"] == aws_eks_node_group.workers.labels["braintrust.io/workload"] &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.filesystemRetention &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.checkpointStore == output.checkpoint_store &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.workerNodeReaderGroup == "braintrust:sandbox-worker-node-readers" &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.prewarmTemplates[0].policy.networking.type == "disabled" &&
       aws_lambda_function.tls.handler == "handler.tls_handler" &&
       output.endpoint == "https://nodes.bt-test.sandbox.internal:9400"
     )
@@ -346,35 +349,23 @@ run "release_override_updates_the_whole_artifact_bundle" {
       status_code   = 200
       response_body = <<-YAML
         Outputs:
-          SandboxServiceBootstrapCapabilities:
-            Value: license-secret,terraform-invoke
           SandboxServiceChartUrl:
-            Value: https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/custom/chart.tgz
+            Value: https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/chart.tgz
           SandboxServiceHelmValues:
             Value:
               Fn::Sub: '{"image":"public.ecr.aws/braintrust/sandbox-service:custom","prewarmTemplates":[{"image":"public.ecr.aws/braintrust/codex-runtime:custom"}]}'
-        Resources:
-          SandboxServiceReleaseFunction:
-            Properties:
-              CodeUri: s3://braintrust-cf-us-east-1/custom-bootstrap
-          SandboxServiceRelease:
-            Properties:
-              ProviderVersion: custom-provider
       YAML
     }
   }
   assert {
     condition = (
       data.http.release.url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/braintrust-v2.24.0-custom.yaml" &&
-      aws_lambda_function.tls.s3_key == "custom-bootstrap" &&
-      aws_lambda_function.release.s3_key == "custom-bootstrap" &&
-      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.ProviderVersion == "custom-provider" &&
-      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.ChartUrl == "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/custom/chart.tgz" &&
-      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).image == "public.ecr.aws/braintrust/sandbox-service:custom" &&
+      jsondecode(aws_lambda_invocation.release.input).chart_url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/chart.tgz" &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.image == "public.ecr.aws/braintrust/sandbox-service:custom" &&
       output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime:custom" &&
-      output.chart_object_arn == "arn:aws:s3:::braintrust-cf-us-east-1/sandbox-service/custom/chart.tgz"
+      output.chart_object_arn == "arn:aws:s3:::braintrust-cf-us-east-1/sandbox-service/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/chart.tgz"
     )
-    error_message = "A release override must update the worker, guest, chart, bootstrap and endpoint-policy object together."
+    error_message = "A release override must update the worker, guest, chart and endpoint-policy object together."
   }
 }
 
@@ -390,7 +381,7 @@ run "rejects_release_without_sandbox_artifacts" {
   expect_failures = [data.http.release]
 }
 
-run "rejects_installer_without_required_capabilities" {
+run "rejects_chart_without_digest" {
   command = plan
   module {
     source = "./modules/sandbox-service"
@@ -402,17 +393,10 @@ run "rejects_installer_without_required_capabilities" {
       response_body = <<-YAML
         Outputs:
           SandboxServiceChartUrl:
-            Value: https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/old/chart.tgz
+            Value: https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/latest/chart.tgz
           SandboxServiceHelmValues:
             Value:
               Fn::Sub: '{"image":"public.ecr.aws/braintrust/sandbox-service:old","prewarmTemplates":[{"image":"public.ecr.aws/braintrust/codex-runtime:old"}]}'
-        Resources:
-          SandboxServiceReleaseFunction:
-            Properties:
-              CodeUri: s3://braintrust-cf-us-east-1/old-bootstrap
-          SandboxServiceRelease:
-            Properties:
-              ProviderVersion: old-provider
         YAML
     }
   }

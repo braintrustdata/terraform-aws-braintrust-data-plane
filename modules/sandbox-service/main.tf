@@ -12,18 +12,17 @@ locals {
   # (including unquoted numeric parameters) before decoding the published JSON.
   release_helm_values = jsondecode(replace(local.release_helm_template, "/\\$\\{[^}]+\\}/", "null"))
   release_chart       = regex("^https://([^.]+)\\.s3[^/]*/(.+)$", local.release_template.Outputs.SandboxServiceChartUrl.Value)
-  release_bootstrap   = regex("^s3://([^/]+)/(.+)$", local.release_template.Resources.SandboxServiceReleaseFunction.Properties.CodeUri)
   versions = {
-    sandbox-service  = local.release_helm_values.image
-    sandbox-image    = local.release_helm_values.prewarmTemplates[0].image
-    chart-key        = local.release_chart[1]
-    bootstrap-key    = local.release_bootstrap[1]
-    bootstrap-sha256 = local.release_template.Resources.SandboxServiceRelease.Properties.ProviderVersion
+    sandbox-service = local.release_helm_values.image
+    sandbox-image   = local.release_helm_values.prewarmTemplates[0].image
+    chart-key       = local.release_chart[1]
   }
-  cluster_name    = "${var.deployment_name}-sandbox"
-  namespace       = "braintrust-sandbox"
-  hostname        = "nodes.${var.deployment_name}.sandbox.internal"
-  artifact_bucket = "braintrust-cf-${data.aws_region.current.region}"
+  # Installer tooling pins, matching the GKE module's VERSIONS.json convention.
+  installer_versions = jsondecode(file("${path.module}/installer/VERSIONS.json"))
+  cluster_name       = "${var.deployment_name}-sandbox"
+  namespace          = "braintrust-sandbox"
+  hostname           = "nodes.${var.deployment_name}.sandbox.internal"
+  artifact_bucket    = "braintrust-cf-${data.aws_region.current.region}"
   helm_values = {
     hostname              = local.hostname
     image                 = local.versions["sandbox-service"]
@@ -84,14 +83,6 @@ data "http" "release" {
 
   lifecycle {
     postcondition {
-      condition = try(
-        contains(split(",", yamldecode(self.response_body).Outputs.SandboxServiceBootstrapCapabilities.Value), "license-secret") &&
-        contains(split(",", yamldecode(self.response_body).Outputs.SandboxServiceBootstrapCapabilities.Value), "terraform-invoke"),
-        false,
-      )
-      error_message = "Release ${var.version_tag} must include Sandbox Service license-secret delivery and direct Terraform invocation. Select a compatible Loop Runtime release."
-    }
-    postcondition {
       condition     = self.status_code < 400
       error_message = "Failed to fetch Sandbox Service release ${var.version_tag} at ${self.url}: HTTP ${self.status_code}."
     }
@@ -99,8 +90,7 @@ data "http" "release" {
       condition = (
         can(yamldecode(self.response_body).Outputs.SandboxServiceChartUrl.Value) &&
         can(yamldecode(self.response_body).Outputs.SandboxServiceHelmValues.Value) &&
-        can(yamldecode(self.response_body).Resources.SandboxServiceReleaseFunction.Properties.CodeUri) &&
-        can(yamldecode(self.response_body).Resources.SandboxServiceRelease.Properties.ProviderVersion)
+        can(regex("/sandbox-service/[0-9a-f]{64}/[^/]+\\.tgz$", yamldecode(self.response_body).Outputs.SandboxServiceChartUrl.Value))
       )
       error_message = "Release ${var.version_tag} does not publish the required Sandbox Service artifacts."
     }

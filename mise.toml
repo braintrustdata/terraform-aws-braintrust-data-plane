@@ -23,9 +23,13 @@ uv run scripts/check-iam-ownership-tags --self-test
 """
 
 [tasks.test]
-description = "Run script checks and mocked Terraform plan smoke tests (no AWS credentials required)"
+description = "Run script checks, mocked Terraform plan smoke tests and installer unit tests (no AWS credentials required)"
 depends = ["check-scripts"]
-run = "terraform test"
+run = [
+  "terraform test",
+  # The Lambda runtime provides boto3; tests also need the TLS library it downloads.
+  "uv run --python 3.13 --with boto3 --with cryptography python -m unittest discover -s modules/sandbox-service/installer",
+]
 
 [tasks.validate]
 description = "Validate the Terraform module and example code"

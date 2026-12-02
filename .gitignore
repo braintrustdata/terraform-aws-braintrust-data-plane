@@ -53,3 +53,7 @@ braintrust-sandbox/*
 scripts/logs*
 scripts/.venv/
 .vscode/*
+
+# Sandbox Service installer package built at plan time
+modules/sandbox-service/.build/
+__pycache__/

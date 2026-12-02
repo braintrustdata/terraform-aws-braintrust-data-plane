@@ -1,0 +1,14 @@
+{
+  "helm_url": "https://get.helm.sh/helm-v3.22.1-linux-amd64.tar.gz",
+  "helm_sha256": "896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea",
+  "crypto_wheels": [
+    {
+      "url": "https://files.pythonhosted.org/packages/cp311/c/cryptography/cryptography-50.0.1-cp311-abi3-manylinux_2_34_x86_64.whl",
+      "sha256": ""
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/cp313/c/cffi/cffi-2.1.1-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      "sha256": ""
+    }
+  ]
+}

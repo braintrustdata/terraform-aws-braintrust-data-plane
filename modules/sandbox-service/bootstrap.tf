@@ -117,16 +117,26 @@ resource "aws_cloudwatch_log_group" "release" {
   tags              = local.common_tags
 }
 
+# The installer source lives in this module, like the GKE module's bootstrap.
+# Both functions share one package; separate roles keep TLS writes out of the
+# in-VPC Helm installer.
+data "archive_file" "installer" {
+  type        = "zip"
+  source_file = "${path.module}/installer/installer.py"
+  output_path = "${path.module}/.build/sandbox-installer.zip"
+}
+
 resource "aws_lambda_function" "tls" {
-  function_name                  = "${var.deployment_name}-sandbox-tls"
-  s3_bucket                      = local.release_bootstrap[0]
-  s3_key                         = local.versions["bootstrap-key"]
-  role                           = aws_iam_role.tls.arn
+  function_name    = "${var.deployment_name}-sandbox-tls"
+  filename         = data.archive_file.installer.output_path
+  source_code_hash = data.archive_file.installer.output_base64sha256
+  role             = aws_iam_role.tls.arn
+  # The cffi wheel pinned in installer/VERSIONS.json targets this runtime.
   runtime                        = "python3.13"
-  handler                        = "handler.tls_handler"
+  handler                        = "installer.tls_handler"
   architectures                  = ["x86_64"]
   memory_size                    = 256
-  timeout                        = 60
+  timeout                        = 120
   reserved_concurrent_executions = 1
   logging_config {
     log_format = "Text"
@@ -138,13 +148,13 @@ resource "aws_lambda_function" "tls" {
 
 resource "aws_lambda_function" "release" {
   function_name                  = "${var.deployment_name}-sandbox-release"
-  s3_bucket                      = local.release_bootstrap[0]
-  s3_key                         = local.versions["bootstrap-key"]
+  filename                       = data.archive_file.installer.output_path
+  source_code_hash               = data.archive_file.installer.output_base64sha256
   role                           = aws_iam_role.release.arn
   runtime                        = "python3.13"
-  handler                        = "handler.handler"
+  handler                        = "installer.release_handler"
   architectures                  = ["x86_64"]
-  memory_size                    = 256
+  memory_size                    = 512
   timeout                        = 900
   reserved_concurrent_executions = 1
   environment {
@@ -222,17 +232,19 @@ resource "aws_eks_node_group" "workers" {
 }
 
 # Terraform invokes the installer directly on create, update and destroy.
-# The installer must accept this event shape; see the release capability check.
+# Results hold only ARNs and a certificate revision; keys stay in Secrets Manager.
+# The source hash re-runs both steps when the installer changes.
 resource "aws_lambda_invocation" "tls" {
   function_name   = aws_lambda_function.tls.function_name
   lifecycle_scope = "CRUD"
   input = jsonencode({
-    ResourceProperties = {
-      Hostname           = local.hostname
-      SeedSecretArn      = aws_secretsmanager_secret.tls_seed.arn
-      ServerTlsSecretArn = aws_secretsmanager_secret.server_tls.arn
-      ClientTlsSecretArn = aws_secretsmanager_secret.client_tls.arn
-      ProviderVersion    = local.versions["bootstrap-sha256"]
+    hostname         = local.hostname
+    installer_sha256 = data.archive_file.installer.output_sha256
+    crypto_wheels    = local.installer_versions.crypto_wheels
+    secrets = {
+      seed   = aws_secretsmanager_secret.tls_seed.arn
+      server = aws_secretsmanager_secret.server_tls.arn
+      client = aws_secretsmanager_secret.client_tls.arn
     }
   })
 }
@@ -241,17 +253,19 @@ resource "aws_lambda_invocation" "release" {
   function_name   = aws_lambda_function.release.function_name
   lifecycle_scope = "CRUD"
   input = jsonencode({
-    ResourceProperties = {
-      ClusterName             = aws_eks_cluster.sandbox.name
-      NodeGroupName           = aws_eks_node_group.workers.node_group_name
-      ChartUrl                = local.release_template.Outputs.SandboxServiceChartUrl.Value
-      HelmValues              = jsonencode(local.helm_values)
-      ServerTlsSecretArn      = jsondecode(aws_lambda_invocation.tls.result).ServerTlsSecretArn
-      ClientTlsSecretArn      = jsondecode(aws_lambda_invocation.tls.result).ClientTlsSecretArn
-      LicenseKeySecretArn     = var.brainstore_license_key_secret_arn
-      LicenseKeySecretVersion = var.brainstore_license_key_secret_version
-      ProviderVersion         = local.versions["bootstrap-sha256"]
-    }
+    cluster_name               = aws_eks_cluster.sandbox.name
+    namespace                  = local.namespace
+    node_group_name            = aws_eks_node_group.workers.node_group_name
+    installer_sha256           = data.archive_file.installer.output_sha256
+    chart_url                  = local.release_template.Outputs.SandboxServiceChartUrl.Value
+    helm                       = { url = local.installer_versions.helm_url, sha256 = local.installer_versions.helm_sha256 }
+    helm_timeout_seconds       = 780
+    helm_values                = local.helm_values
+    server_tls_secret_arn      = jsondecode(aws_lambda_invocation.tls.result).server_tls_secret_arn
+    client_tls_secret_arn      = jsondecode(aws_lambda_invocation.tls.result).client_tls_secret_arn
+    tls_revision               = jsondecode(aws_lambda_invocation.tls.result).tls_revision
+    license_key_secret_arn     = var.brainstore_license_key_secret_arn
+    license_key_secret_version = var.brainstore_license_key_secret_version
   })
   depends_on = [
     aws_eks_access_policy_association.release,

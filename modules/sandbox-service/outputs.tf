@@ -5,7 +5,9 @@ output "endpoint" {
 
 output "client_tls_secret_arn" {
   description = "Client TLS bundle ARN, available after the release has been installed."
-  value       = jsondecode(aws_lambda_invocation.tls.result).ClientTlsSecretArn
+  value       = jsondecode(aws_lambda_invocation.tls.result).client_tls_secret_arn
+  # Loop must not read the bundle before the chart that trusts it is installed.
+  depends_on = [aws_lambda_invocation.release]
 }
 
 output "worker_security_group_id" {

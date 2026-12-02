@@ -19,10 +19,7 @@ override_data {
     response_body = <<-YAML
       # Public release metadata subset used by the Sandbox Service lookup tests.
       # Artifact source: https://braintrust-cf-us-east-1.s3.amazonaws.com/braintrust-v2.24.0.yaml
-      # Required installer capabilities are mocked independently of these pins.
       Outputs:
-        SandboxServiceBootstrapCapabilities:
-          Value: license-secret,terraform-invoke
         SandboxServiceChartUrl:
           Value: https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/062fbf5e1090e1f624eda6d6f9dfe7af05921e3d90a6405d330feb7866775ad2/sandbox-service-0.1.0.tgz
         SandboxServiceHelmValues:
@@ -41,13 +38,6 @@ override_data {
                   }]
                 }
               - {}
-      Resources:
-        SandboxServiceReleaseFunction:
-          Properties:
-            CodeUri: s3://braintrust-cf-us-east-1/e6f89a1994f5cb53a5ee7e0f7c5eea27
-        SandboxServiceRelease:
-          Properties:
-            ProviderVersion: cf3f36db527625591bfc987f7f5fd35e0c8b1e0ce5c6ae17d57ba9e9124c3a19
       YAML
   }
 }

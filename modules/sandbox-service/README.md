@@ -8,20 +8,27 @@ subnets are rejected. Existing subnet routes, ACLs and VPC DNS settings are left
 under the caller's control.
 
 Terraform owns the cluster, system node group, launch templates, security groups,
-IAM roles, Pod Identity associations, private DNS zone, bootstrap Lambdas, TLS
+IAM roles, Pod Identity associations, private DNS zone, installer Lambdas, TLS
 secret containers and a private Secrets Manager endpoint. Deployment storage owns
 the filesystem checkpoint bucket independently of this fleet. Workers use local
 NVMe storage and nested virtualization. System nodes
 run cluster DNS, the worker controller and autoscaler. Node CNI permissions allow
 ENI creation only in the three dedicated subnets.
 
-Terraform owns the worker node group and invokes the installer directly for TLS
-provisioning and the Helm release, on create, update and destroy. The release `version_tag` comes from the same release selection as Loop Runtime,
-including `loop_runtime_version_override`. The worker image, guest image, chart
-and bootstrap are resolved together from that release's published CloudFormation
-metadata; there is no separate Sandbox Service version file to maintain.
-Planning rejects releases without direct-invocation and license-secret support. The installer reads the existing deployment license by ARN and version
-and writes a Kubernetes Secret for worker telemetry. Terraform passes only the
+Terraform owns the worker node group. The installer in `installer/` mirrors the
+GKE module's bootstrap: Terraform packages it, and `aws_lambda_invocation` runs it
+on create, update and destroy. A TLS function creates persistent CAs and mTLS
+bundles in Secrets Manager. The Lambda runtime has no `openssl`, so it loads the
+`cryptography` and `cffi` wheels pinned in `installer/VERSIONS.json`. A separate
+in-VPC release function writes the Kubernetes Secrets and runs Helm with the
+pinned binary. Installer source changes re-run both functions.
+
+The `version_tag` comes from the same release selection as Loop Runtime,
+including `loop_runtime_version_override`. The worker image, guest image and
+chart are resolved together from that release's published metadata. The chart
+URL embeds its SHA-256 digest, which the installer verifies. The installer
+reads the existing deployment license by ARN and version and writes a
+Kubernetes Secret for worker telemetry. Terraform passes only the
 secret ARN and version to the installer; Helm values reference the Kubernetes Secret.
 The VPC-local installer reaches the private EKS
 endpoint without requiring Kubernetes access from the Terraform runner. TLS
@@ -47,7 +54,9 @@ Amazon-provided DNS or instance metadata. Use dedicated subnet ranges with
 enough free addresses for worker nodes and CNI allocations.
 
 Existing VPCs must provide DNS support and outbound connectivity to image
-registries, AWS APIs and the regional `braintrust-cf-*` artifact bucket. A restricted
+registries, AWS APIs, the regional `braintrust-cf-*` artifact bucket and
+`get.helm.sh` for the release function. The TLS function runs outside the VPC
+and downloads its pinned wheels from `files.pythonhosted.org`. A restricted
 module-managed S3 endpoint permits reads of the pinned chart automatically.
 Caller-managed S3 endpoint policies must permit that same request. If caller-managed private AWS API
 endpoints override public DNS, authorize their required traffic in both the

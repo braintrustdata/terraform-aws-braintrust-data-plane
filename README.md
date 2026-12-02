@@ -320,23 +320,19 @@ The caller controls routes and, when DNS Firewall management is disabled, must r
 
 Sandbox Service is an optional private EKS worker fleet. Loop Runtime stays on
 ECS. This module requires AWS provider 6.37.0 or later; run `terraform init -upgrade`
-when upgrading an older provider lock. Enable the service in one apply, and
-select a published Loop release whose metadata lists `license-secret` and
-`nodegroup-cleanup`. The default pin does not list them yet, so planning fails
-until `loop_runtime_version_override` selects one that does:
+when upgrading an older provider lock. Enable the service in one apply:
 
 ```hcl
-enable_loop_runtime           = true
-enable_sandbox_service        = true
-loop_runtime_version_override = "<release-with-sandbox-bootstrap-capabilities>"
+enable_loop_runtime    = true
+enable_sandbox_service = true
 ```
 
 Sandbox Service follows the same release version as Loop Runtime. The module's
 normal release pins select the default; `loop_runtime_version_override` overrides
-both together. The worker image, guest image, chart and bootstrap are resolved
-from that release's published metadata, without a separate Sandbox Service pin.
-The selected application release must support direct Terraform invocation and
-license secret delivery; older installers are rejected during planning.
+both together. The worker image, guest image and chart are resolved from that
+release's published metadata, without a separate Sandbox Service pin. The
+installer is part of this module; its Helm and Python dependency pins live in
+`modules/sandbox-service/installer/VERSIONS.json`.
 Use compatible API and Loop versions when overriding release versions.
 
 `enable_sandbox_service` defaults to false. Setting it to true deploys the EKS
@@ -387,7 +383,7 @@ Caller-provided permissions boundaries must allow the sandbox roles' EKS,
 autoscaling, DNS, registry and secret-provisioning permissions. The managed-BYOC
 reference permission contract does not currently support this installer: its
 EKS access restrictions and runtime boundary require a separate update.
-Terraform invokes the published release installer directly to reach the private
+Terraform invokes the module's installer Lambdas directly to reach the private
 cluster. Worker hardware changes replace the pool and stop running sandboxes. See [Sandbox Service](modules/sandbox-service/README.md) for ownership,
 upgrade and deletion behavior.
 
