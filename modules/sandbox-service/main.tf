@@ -334,3 +334,12 @@ resource "aws_eks_pod_identity_association" "filesystems" {
   tags            = local.common_tags
   depends_on      = [aws_eks_addon.pod_identity]
 }
+
+# The TLS installer refuses to download a wheel without a pin. Warn at plan
+# time instead of failing on the first apply.
+check "installer_wheel_pins" {
+  assert {
+    condition     = alltrue([for wheel in local.installer_versions.crypto_wheels : can(regex("^[0-9a-f]{64}$", wheel.sha256))])
+    error_message = "installer/VERSIONS.json has crypto wheels without SHA-256 pins; the Sandbox Service TLS installer will fail until they are set."
+  }
+}
