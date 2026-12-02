@@ -164,10 +164,11 @@ run "private_cluster_and_safe_worker_release" {
   }
   assert {
     condition = (
-      length([for statement in jsondecode(aws_iam_role_policy.release.policy).Statement : statement if can(regex("^(eks:Delete|eks:Update|autoscaling:)", one(flatten([statement.Action]))))]) == 0 &&
+      jsondecode(aws_iam_role_policy.release.policy).Statement[0] == { Effect = "Allow", Action = "eks:DescribeCluster", Resource = aws_eks_cluster.sandbox.arn } &&
+      length([for statement in jsondecode(aws_iam_role_policy.release.policy).Statement : statement if can(regex("^(eks:|autoscaling:)", one(flatten([statement.Action])))) && statement.Action != "eks:DescribeCluster"]) == 0 &&
       length(aws_eks_access_entry.operator) == 0
     )
-    error_message = "The installer must not manage node groups or Auto Scaling groups; operator access is opt-in."
+    error_message = "The installer may only describe its cluster; operator access is opt-in."
   }
   assert {
     condition = (

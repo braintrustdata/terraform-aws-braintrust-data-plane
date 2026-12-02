@@ -67,12 +67,8 @@ resource "aws_iam_role_policy" "release" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = concat([
-      { Effect = "Allow", Action = ["eks:DescribeCluster", "eks:ListNodegroups"], Resource = aws_eks_cluster.sandbox.arn },
-      {
-        Effect   = "Allow"
-        Action   = "eks:DescribeNodegroup"
-        Resource = "arn:${data.aws_partition.current.partition}:eks:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:nodegroup/${local.cluster_name}/*"
-      },
+      # The installer reads only the cluster endpoint and certificate authority.
+      { Effect = "Allow", Action = "eks:DescribeCluster", Resource = aws_eks_cluster.sandbox.arn },
       {
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
