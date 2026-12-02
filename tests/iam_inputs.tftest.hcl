@@ -984,6 +984,35 @@ run "renders_brainstore_secrets_policy_with_optional_strings_unset" {
   }
 }
 
+# The gateway policies' counts test whether these inputs are set, so an empty string is
+# rejected rather than treated as unset. A caller may create either ARN in the same apply.
+run "rejects_empty_custom_ca_bundle_secret_arn" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    custom_ca_bundle_secret_arn = ""
+  }
+
+  expect_failures = [var.custom_ca_bundle_secret_arn]
+}
+
+run "rejects_empty_ai_gateway_usage_signing_key_arn" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    ai_gateway_usage_signing_key = { arn = "" }
+  }
+
+  expect_failures = [var.ai_gateway_usage_signing_key]
+}
+
+run "plans_with_caller_created_ca_bundle_and_signing_key_arns" {
+  command = plan
+  module { source = "./tests/fixtures/external-iam-caller-created-arns" }
+}
+
 # An empty string means unset for the policies as well as the hash. Otherwise "" could
 # drop a grant, such as the module-created database secret, while the hash still matched.
 run "treats_empty_and_null_inputs_alike_in_hash" {
@@ -993,7 +1022,6 @@ run "treats_empty_and_null_inputs_alike_in_hash" {
   variables {
     iam_owner                                           = "customer"
     kms_key_arn                                         = ""
-    custom_ca_bundle_secret_arn                         = ""
     custom_ca_bundle_kms_key_arn                        = ""
     existing_brainstore_s3_bucket_arn                   = ""
     existing_brainstore_s3_bucket_kms_key_arn           = ""
