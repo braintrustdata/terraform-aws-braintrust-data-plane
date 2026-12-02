@@ -117,7 +117,8 @@ resource "aws_cloudwatch_log_group" "cluster" {
 resource "aws_eks_cluster" "sandbox" {
   name     = local.cluster_name
   role_arn = aws_iam_role.cluster.arn
-  version  = "1.35"
+  # EKS upgrades one minor version per apply; start new clusters on the latest.
+  version = "1.37"
 
   access_config {
     authentication_mode                         = "API"
@@ -316,7 +317,7 @@ resource "aws_eks_pod_identity_association" "autoscaler" {
 resource "aws_eks_addon" "vpc_cni" {
   cluster_name                = aws_eks_cluster.sandbox.name
   addon_name                  = "vpc-cni"
-  addon_version               = "v1.22.4-eksbuild.3"
+  addon_version               = "v1.23.2-eksbuild.12"
   resolve_conflicts_on_create = "OVERWRITE"
   resolve_conflicts_on_update = "OVERWRITE"
   preserve                    = true
