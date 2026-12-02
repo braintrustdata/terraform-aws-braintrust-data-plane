@@ -8,6 +8,6 @@ data "aws_secretsmanager_secret_version" "postgres_credentials" {
 
 data "aws_caller_identity" "current" {}
 
-data "aws_region" "active_write_markers" {
-  count = local.create_brainstore_active_write_marker_bucket ? 1 : 0
+data "aws_region" "s3_express" {
+  count = local.create_brainstore_s3_express_bucket ? 1 : 0
 }

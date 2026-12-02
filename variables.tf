@@ -2274,25 +2274,25 @@ variable "monitoring_telemetry" {
   }
 }
 
-variable "brainstore_active_write_marker_zone_id" {
+variable "brainstore_s3_express_zone_id" {
   type        = string
-  description = "Physical AZ ID for an optional S3 Express active-write marker bucket. Null leaves the infrastructure disabled. Set BRAINSTORE_ACTIVE_WRITE_MARKER_BUCKET separately during a coordinated cutover."
+  description = "Physical AZ ID for an optional Brainstore S3 Express directory bucket. Null leaves the infrastructure disabled. Set BRAINSTORE_S3_EXPRESS_BUCKET separately during a coordinated cutover."
   default     = null
 
   validation {
-    condition     = var.brainstore_active_write_marker_zone_id == null || can(regex("^[a-z0-9]+-az[0-9]+$", var.brainstore_active_write_marker_zone_id))
-    error_message = "brainstore_active_write_marker_zone_id must be a physical Availability Zone ID."
+    condition     = var.brainstore_s3_express_zone_id == null || can(regex("^[a-z0-9]+-az[0-9]+$", var.brainstore_s3_express_zone_id))
+    error_message = "brainstore_s3_express_zone_id must be a physical Availability Zone ID."
   }
 }
 
-variable "brainstore_active_write_marker_route_table_ids" {
+variable "brainstore_s3_express_route_table_ids" {
   type        = set(string)
-  description = "Private route table IDs for all marker clients in an existing VPC. The module uses its private route table when it creates the VPC."
+  description = "Private route table IDs for S3 Express clients in an existing VPC. The module uses its private route table when it creates the VPC."
   default     = []
 
   validation {
-    condition     = var.brainstore_active_write_marker_zone_id == null || var.create_vpc || length(var.brainstore_active_write_marker_route_table_ids) > 0
-    error_message = "S3 Express active-write markers in an existing VPC require the marker clients' private route table IDs."
+    condition     = var.brainstore_s3_express_zone_id == null || var.create_vpc || length(var.brainstore_s3_express_route_table_ids) > 0
+    error_message = "S3 Express in an existing VPC requires the clients' private route table IDs."
   }
 }
 
