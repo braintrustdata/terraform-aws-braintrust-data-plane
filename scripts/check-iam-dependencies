@@ -18,13 +18,25 @@ It also checks the Scheduler cutover. Each schedule waits for its own invocation
 role's invoke policy and for no function, migration or Brainstore waiter, and each
 EventBridge rule that v8.0 keeps waits for its own schedule, so Terraform disables
 the rule only after the schedule exists.
+
+Two rules cover external IAM mode. The ownership marker waits for every role and
+instance profile except the default role, so a failed IAM apply leaves no marker.
+And the role lookups depend on none of the inputs in the policy-inputs hash,
+apart from the few that choose which roles exist. A condition on a lookup makes
+its read depend on everything the condition references, and Terraform defers a
+read whose dependencies have a pending change, so the region and hash checks sit
+on their own output instead. A dependency edge in the DOT output runs from a node
+to what it depends on.
 """
 
 import argparse
 from collections import defaultdict, deque
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
+import tempfile
 
 # The Brainstore policies that existing launch templates already waited for,
 # through the old role name output. The export, SSM and diagnostics policies
@@ -227,6 +239,96 @@ def check_eventbridge_rules(graph, nodes):
     return errors
 
 
+# The ownership marker waits for every role and instance profile, through the ARN
+# outputs it lists, except the default role, which has no output. A new role
+# output that the marker doesn't list leaves a gap this check finds.
+MARKER = re.compile(r"(?:^|\] )terraform_data\.iam_ownership_mode \(expand\)$")
+IAM_IDENTITY = re.compile(r"module\.iam\.aws_iam_(?:role|instance_profile)\.(\w+) \(expand\)$")
+MARKER_EXEMPT_IDENTITIES = {"default"}
+
+# The variables of modules/iam that go into local.policy_inputs, which is the
+# input-match hash. The classification is in variables.tf. A new variable that
+# shapes a policy belongs here, and in policy_input_values in locals.tf.
+HASHED_INPUTS = [
+    "deployment_name",
+    "use_deployment_mode_external_eks",
+    "internal_observability_enabled",
+    "enable_quarantine_vpc",
+    "enable_quarantine_pruner",
+    "enable_brainstore_ec2_ssm",
+    "brainstore_enable_export",
+    "api_ecs_enable_execute_command",
+    "ai_gateway_enable_execute_command",
+    "use_postgres_connection_override",
+    "kms_key_arn",
+    "custom_ca_bundle_secret_arn",
+    "custom_ca_bundle_kms_key_arn",
+    "existing_brainstore_license_key_secret",
+    "existing_brainstore_s3_bucket_arn",
+    "existing_brainstore_s3_bucket_kms_key_arn",
+    "existing_attachment_s3_bucket_arn",
+    "existing_attachment_s3_bucket_kms_key_arn",
+    "external_attachment_s3_bucket_arns",
+    "external_attachment_s3_bucket_kms_key_arns",
+    "existing_quarantine_vpc_id",
+    "postgres_connection_override_credentials_secret_arn",
+    "diagnostics_transcript_log_group_name",
+    "braintrust_api_extra_secrets",
+    "ai_gateway_extra_secrets",
+    "ai_gateway_usage_signing_key",
+]
+
+# The lookups read these hashed inputs, and no other. They choose which roles
+# exist, through the for_each key set in lookups.tf, so they are plan-known
+# booleans, or the deployment name in the default role names.
+LOOKUP_ALLOWED_INPUTS = {
+    "deployment_name",
+    "use_deployment_mode_external_eks",
+    "enable_quarantine_vpc",
+    "enable_quarantine_pruner",
+}
+
+LOOKUP = re.compile(r"module\.iam\.data\.aws_iam_role\.external \(expand\)$")
+
+
+def check_marker_reaches_roles(graph, nodes):
+    """The errors for any role or instance profile that the ownership marker doesn't wait for."""
+    markers = [name for name in sorted(nodes) if MARKER.search(name)]
+    if len(markers) != 1:
+        return [f"Expected one ownership marker node, found {len(markers)}."]
+    identities = {match.group(1): name for name in sorted(nodes) if (match := IAM_IDENTITY.search(name))}
+    # An empty set would make the loop below pass without checking anything.
+    required = {key: name for key, name in identities.items() if key not in MARKER_EXEMPT_IDENTITIES}
+    if not required:
+        return ["The graph has no module.iam role or instance profile for the marker to wait for, so the pattern matches nothing."]
+    return [
+        f"The ownership marker must wait for {name}, so a failed IAM apply leaves no marker. "
+        f"List the module.iam output that depends on it in the marker's depends_on."
+        for key, name in required.items()
+        if not dependency_path(graph, markers[0], name)
+    ]
+
+
+def check_lookups_ignore_hashed_inputs(graph, nodes):
+    """The errors for any hashed input that the external role lookups depend on, directly or not."""
+    lookups = [name for name in sorted(nodes) if LOOKUP.search(name)]
+    if len(lookups) != 1:
+        return [f"Expected one external role lookup node, found {len(lookups)}."]
+    errors = []
+    paths = dependency_paths(graph, lookups[0])
+    for name in HASHED_INPUTS:
+        variables = [node for node in nodes if node.endswith(f"module.iam.var.{name} (expand)")]
+        # A missing node means this list has drifted from the module's variables.
+        if len(variables) != 1:
+            errors.append(f"Expected one graph node for module.iam.var.{name}, found {len(variables)}. Update HASHED_INPUTS.")
+        elif name not in LOOKUP_ALLOWED_INPUTS and variables[0] in paths:
+            errors.append(
+                f"The role lookups must not depend on the hashed input {name}, or an unrelated change upstream of it defers every lookup:\n  "
+                + "\n  -> ".join(paths[variables[0]])
+            )
+    return errors
+
+
 def check_graph(dot):
     graph, nodes = parse_graph(dot)
 
@@ -298,6 +400,8 @@ def check_graph(dot):
             errors.append("A schedule must not wait for a function, migration or waiter:\n  " + "\n  -> ".join(paths[reached[0]]))
 
     errors.extend(check_eventbridge_rules(graph, nodes))
+    errors.extend(check_marker_reaches_roles(graph, nodes))
+    errors.extend(check_lookups_ignore_hashed_inputs(graph, nodes))
 
     if errors:
         raise ValueError("\n\n".join(errors))
@@ -361,10 +465,68 @@ def synthetic_rule_graph(jobs=EVENTBRIDGE_JOBS, skipped_edges=(), cross_wired=()
     return "\n".join(lines)
 
 
-def self_test():
-    """Run the rule check against small synthetic graphs, so the checker itself can't silently rot."""
+MARKER_IDENTITIES = (
+    ("role", "api_handler", "api_handler_role_arn"),
+    ("role", "billing_cron", "billing_cron_role_arn"),
+    ("instance_profile", "brainstore", "brainstore_instance_profile_arn"),
+)
+
+
+def synthetic_marker_graph(skipped_outputs=(), marker=True, identities=MARKER_IDENTITIES):
+    """A DOT graph in which the marker waits for each role and profile through its own ARN output, except:
+
+    - skipped_outputs: the marker doesn't list these outputs.
+    - marker=False: the graph has no marker at all.
+
+    The default role is always in the graph, with no output, as in the module. parse_graph only
+    records nodes that appear in an edge, so each role gets an edge of its own.
+    """
+    marker_node = '"[root] terraform_data.iam_ownership_mode (expand)"'
+    lines = ['"[root] module.iam.aws_iam_role.default (expand)" -> "[root] provider"']
+    if marker:
+        lines.append(f'{marker_node} -> "[root] provider"')
+    for kind, key, output in identities:
+        resource = f'"[root] module.iam.aws_iam_{kind}.{key} (expand)"'
+        output_node = f'"[root] module.iam.output.{output} (expand)"'
+        lines.append(f"{output_node} -> {resource}")
+        lines.append(f'{resource} -> "[root] provider"')
+        if marker and output not in skipped_outputs:
+            lines.append(f"{marker_node} -> {output_node}")
+    return "\n".join(lines)
+
+
+def synthetic_lookup_graph(edges=()):
+    """A DOT graph with the external role lookup and every hashed input, plus the given edges.
+
+    Each edge is (source, target) between bare names: "lookup", an input name, or "local".
+    parse_graph only records nodes that appear in an edge, so each variable gets an edge of its own.
+    """
+    names = {"lookup": "module.iam.data.aws_iam_role.external", "local": "module.iam.local.external_role_gates"}
+    names.update({name: f"module.iam.var.{name}" for name in HASHED_INPUTS})
+    lines = [f'"[root] {node} (expand)" -> "[root] provider"' for node in names.values()]
+    lines += [f'"[root] {names[source]} (expand)" -> "[root] {names[target]} (expand)"' for source, target in edges]
+    return "\n".join(lines)
+
+
+def matches(errors, expected):
+    """Whether the errors contain each expected fragment, and nothing else when none is expected."""
+    found = [fragment for fragment in expected if any(fragment in error for error in errors)]
+    return found == expected and len(errors) >= len(expected) and (bool(expected) or not errors)
+
+
+def run_graph_cases(check, cases):
+    failures = []
+    for name, (dot, expected) in cases.items():
+        errors = check(*parse_graph(dot))
+        if not matches(errors, expected):
+            failures.append(f"{name}: expected {expected or 'no errors'}, got {errors or 'no errors'}")
+    return failures
+
+
+def rule_self_test():
+    """Run each graph rule against small synthetic graphs, so the checker itself can't silently rot."""
     path_error = "so the rule is disabled only after its schedule exists"
-    cases = {
+    eventbridge_cases = {
         "every rule waits for its schedule": (synthetic_rule_graph(), []),
         "a rule that no longer waits for its schedule": (
             synthetic_rule_graph(skipped_edges=["billing_cron"]),
@@ -382,24 +544,124 @@ def self_test():
         "a deleted pruner rule": (synthetic_rule_graph(jobs=EVENTBRIDGE_JOBS[:3]), ["no EventBridge rule for quarantine_pruner"]),
         "no rules at all": ("", ["the pattern matches nothing"]),
     }
-    failures = []
-    for name, (dot, expected) in cases.items():
-        errors = check_eventbridge_rules(*parse_graph(dot))
-        found = [fragment for fragment in expected if any(fragment in error for error in errors)]
-        if found != expected or (expected and len(errors) < len(expected)) or (not expected and errors):
-            failures.append(f"{name}: expected {expected or 'no errors'}, got {errors or 'no errors'}")
+    marker_cases = {
+        "the marker waits for every role and profile": (synthetic_marker_graph(), []),
+        "a role output that the marker doesn't list": (
+            synthetic_marker_graph(skipped_outputs=["billing_cron_role_arn"]),
+            ["The ownership marker must wait for [root] module.iam.aws_iam_role.billing_cron (expand)"],
+        ),
+        "an instance profile output that the marker doesn't list": (
+            synthetic_marker_graph(skipped_outputs=["brainstore_instance_profile_arn"]),
+            ["The ownership marker must wait for [root] module.iam.aws_iam_instance_profile.brainstore (expand)"],
+        ),
+        "no marker": (synthetic_marker_graph(marker=False), ["Expected one ownership marker node, found 0."]),
+        "no roles": (synthetic_marker_graph(identities=()), ["the pattern matches nothing"]),
+    }
+    lookup_cases = {
+        "no edge from the lookup to a hashed input": (synthetic_lookup_graph(), []),
+        # The dependency direction: the lookup waits for the variable. This is what a condition on the lookup adds.
+        "a lookup that depends on a hashed input": (
+            synthetic_lookup_graph([("lookup", "custom_ca_bundle_secret_arn")]),
+            ["must not depend on the hashed input custom_ca_bundle_secret_arn"],
+        ),
+        # The reverse direction is the hash reading its input from the lookup's side of the graph, which is harmless.
+        "a hashed input that depends on the lookup": (synthetic_lookup_graph([("custom_ca_bundle_secret_arn", "lookup")]), []),
+        "a lookup that depends on a hashed input through a local": (
+            synthetic_lookup_graph([("lookup", "local"), ("local", "existing_quarantine_vpc_id")]),
+            ["must not depend on the hashed input existing_quarantine_vpc_id"],
+        ),
+        "a lookup that depends on an input that chooses its roles": (
+            synthetic_lookup_graph([("lookup", "enable_quarantine_vpc"), ("lookup", "deployment_name"), ("lookup", "use_deployment_mode_external_eks"), ("lookup", "enable_quarantine_pruner")]),
+            [],
+        ),
+        "no lookup": ("", ["Expected one external role lookup node, found 0."]),
+    }
+    failures = run_graph_cases(check_eventbridge_rules, eventbridge_cases)
+    failures += run_graph_cases(check_marker_reaches_roles, marker_cases)
+    failures += run_graph_cases(check_lookups_ignore_hashed_inputs, lookup_cases)
+    return len(eventbridge_cases) + len(marker_cases) + len(lookup_cases), failures
+
+
+# The lookup's own postconditions open this lifecycle block. The self-test adds a
+# condition that reads the inputs hash, which is what the first draft of the
+# input-match checks did.
+LOOKUP_LIFECYCLE = "  name = local.external_role_names[each.key]\n\n  lifecycle {\n"
+CONDITION_ON_LOOKUP = """\
+    postcondition {
+      condition     = try(self.tags["BraintrustIAMConfigHash"], "") == local.policy_inputs_hash
+      error_message = "The self-test moved a hash condition onto the lookup."
+    }
+
+"""
+SELF_TEST_WRAPPER = """\
+module "iam" {
+  source          = "./iam"
+  deployment_name = "bt-test"
+  region          = "us-east-1"
+  account_id      = "123456789012"
+  create_iam      = false
+}
+"""
+
+
+def module_graph(directory):
+    """The plan graph of a wrapper that calls modules/iam as module.iam, as the root module does."""
+    result = subprocess.run(["terraform", "graph", "-type=plan"], cwd=directory, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise RuntimeError(f"terraform graph failed in {directory}:\n{result.stderr.strip()}")
+    return result.stdout
+
+
+def condition_on_lookup_self_test(repository):
+    """Failures. Moving one condition onto the lookup must fail the rule, and the unmodified module must pass it."""
+    source = (repository / "modules" / "iam").resolve()
+    lookups = (source / "lookups.tf").read_text()
+    if lookups.count(LOOKUP_LIFECYCLE) != 1:
+        return ["Expected one lifecycle block that opens the external role lookup in modules/iam/lookups.tf. Update LOOKUP_LIFECYCLE."]
+    with tempfile.TemporaryDirectory(prefix="check-iam-dependencies-") as temporary:
+        wrapper = Path(temporary)
+        shutil.copytree(source, wrapper / "iam", ignore=shutil.ignore_patterns(".terraform*"))
+        (wrapper / "main.tf").write_text(SELF_TEST_WRAPPER)
+        # Install providers from this checkout's init rather than downloading them again.
+        # A plugin cache and -plugin-dir don't mix, so leave the cache out of this one command.
+        init = subprocess.run(
+            ["terraform", "init", "-backend=false", f"-plugin-dir={repository / '.terraform' / 'providers'}"],
+            cwd=wrapper,
+            env={name: value for name, value in os.environ.items() if name != "TF_PLUGIN_CACHE_DIR"},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if init.returncode != 0:
+            return [f"terraform init failed for the self-test wrapper:\n{init.stderr.strip()}"]
+        try:
+            control = check_lookups_ignore_hashed_inputs(*parse_graph(module_graph(wrapper)))
+            failures = [f"The unmodified module must pass the lookup rule, but got {control}"] if control else []
+            (wrapper / "iam" / "lookups.tf").write_text(lookups.replace(LOOKUP_LIFECYCLE, LOOKUP_LIFECYCLE + CONDITION_ON_LOOKUP))
+            mutated = check_lookups_ignore_hashed_inputs(*parse_graph(module_graph(wrapper)))
+        except RuntimeError as error:
+            return [str(error)]
+        if not any("must not depend on the hashed input" in error for error in mutated):
+            failures.append(f"A hash condition on the lookup must fail the lookup rule, but got {mutated or 'no errors'}")
+        return failures
+
+
+def self_test(repository):
+    total, failures = rule_self_test()
     output_total, output_failures = output_rule_self_test()
-    return len(cases) + output_total, failures + output_failures
+    failures += output_failures
+    failures += condition_on_lookup_self_test(repository)
+    return total + output_total + 1, failures
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--self-test", action="store_true", help="Check the output and rule checks against synthetic graphs instead of the repository.")
+    parser.add_argument("--self-test", action="store_true", help="Check the rules against synthetic graphs, and a mutated copy of modules/iam, instead of the repository.")
     parser.add_argument("--graph-file", type=Path, help="Read an existing Terraform DOT graph instead of invoking Terraform.")
     parser.add_argument("--directory", type=Path, default=Path(__file__).resolve().parent.parent)
     args = parser.parse_args()
     if args.self_test:
-        total, failures = self_test()
+        total, failures = self_test(args.directory)
         if failures:
             parser.exit(1, "\n".join(failures) + "\n")
         print(f"IAM dependency self-test passes. {total} cases behave as expected.")
@@ -411,7 +673,11 @@ def main():
         check_graph(dot)
     except ValueError as error:
         parser.exit(1, f"{error}\n")
-    print("IAM dependencies pass. Each role output waits only for its own policies, directly or through anything else in modules/iam, each schedule waits for its invocation role but no function, migration or waiter, and each EventBridge rule waits for its schedule.")
+    print(
+        "IAM dependencies pass. Each role output waits only for its own policies, directly or through anything else in modules/iam, each schedule waits for its invocation role but no function, "
+        "migration or waiter, each EventBridge rule waits for its schedule, the ownership marker waits for every role and profile but the default role, "
+        "and the role lookups wait for no hashed input."
+    )
 
 
 if __name__ == "__main__":

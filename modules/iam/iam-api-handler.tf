@@ -215,9 +215,9 @@ resource "aws_iam_policy" "api_handler" {
             ] : [],
             # Caller-provided attachment bucket. Grants both bucket-level
             # (List/GetBucket*) and object-level actions on the external bucket.
-            var.existing_attachment_s3_bucket_arn != null && var.existing_attachment_s3_bucket_arn != "" ? [
-              var.existing_attachment_s3_bucket_arn,
-              "${var.existing_attachment_s3_bucket_arn}/*"
+            local.existing_attachment_s3_bucket_arn != null ? [
+              local.existing_attachment_s3_bucket_arn,
+              "${local.existing_attachment_s3_bucket_arn}/*"
           ] : [])
         },
         {
@@ -229,9 +229,9 @@ resource "aws_iam_policy" "api_handler" {
             "kms:GenerateDataKey*",
             "kms:DescribeKey"
           ]
-          Resource = var.existing_brainstore_s3_bucket_kms_key_arn != null ? [
+          Resource = local.existing_brainstore_s3_bucket_kms_key_arn != null ? [
             local.kms_key_arn,
-            var.existing_brainstore_s3_bucket_kms_key_arn,
+            local.existing_brainstore_s3_bucket_kms_key_arn,
           ] : [local.kms_key_arn]
         },
         {
@@ -261,7 +261,7 @@ resource "aws_iam_policy" "api_handler" {
       ] : [],
       # Grant KMS access to the caller-provided attachment bucket key only when
       # it is configured (i.e. the bucket uses SSE-KMS). Omitted otherwise.
-      var.existing_attachment_s3_bucket_kms_key_arn != null && var.existing_attachment_s3_bucket_kms_key_arn != "" ? [
+      local.existing_attachment_s3_bucket_kms_key_arn != null ? [
         {
           Sid    = "AttachmentBucketKMSAccess"
           Effect = "Allow"
@@ -272,7 +272,7 @@ resource "aws_iam_policy" "api_handler" {
             "kms:GenerateDataKey*",
             "kms:DescribeKey"
           ]
-          Resource = var.existing_attachment_s3_bucket_kms_key_arn
+          Resource = local.existing_attachment_s3_bucket_kms_key_arn
         }
       ] : []
     )

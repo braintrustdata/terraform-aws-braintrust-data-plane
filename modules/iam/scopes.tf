@@ -86,9 +86,9 @@ locals {
 # Flags. Each is true when the module, not the caller, creates the resource.
 locals {
   kms_key_is_module_created           = local.caller_kms_key_arn == null
-  brainstore_bucket_is_module_created = var.existing_brainstore_s3_bucket_arn == null
+  brainstore_bucket_is_module_created = local.existing_brainstore_s3_bucket_arn == null
   license_secret_is_module_created    = var.existing_brainstore_license_key_secret == null
-  database_secret_is_module_created   = var.postgres_connection_override_credentials_secret_arn == null
+  database_secret_is_module_created   = local.postgres_connection_override_credentials_secret_arn == null
 }
 
 # Module-created resources, as patterns. A list is empty when the caller supplies
@@ -123,16 +123,16 @@ locals {
 # empty when the module creates the resource instead.
 locals {
   existing_license_secret_arns    = local.license_secret_is_module_created ? [] : [var.existing_brainstore_license_key_secret.arn]
-  existing_brainstore_bucket_arns = local.brainstore_bucket_is_module_created ? [] : [var.existing_brainstore_s3_bucket_arn, "${var.existing_brainstore_s3_bucket_arn}/*"]
-  existing_attachment_bucket_arns = var.existing_attachment_s3_bucket_arn == null || var.existing_attachment_s3_bucket_arn == "" ? [] : [var.existing_attachment_s3_bucket_arn, "${var.existing_attachment_s3_bucket_arn}/*"]
+  existing_brainstore_bucket_arns = local.brainstore_bucket_is_module_created ? [] : [local.existing_brainstore_s3_bucket_arn, "${local.existing_brainstore_s3_bucket_arn}/*"]
+  existing_attachment_bucket_arns = local.existing_attachment_s3_bucket_arn == null ? [] : [local.existing_attachment_s3_bucket_arn, "${local.existing_attachment_s3_bucket_arn}/*"]
 
   # compact() drops the null and empty entries, so a caller input that is unset leaves no entry.
   caller_kms_key_arns                  = compact([local.caller_kms_key_arn])
-  caller_kms_key_arns_with_bucket_keys = compact([local.caller_kms_key_arn, var.existing_brainstore_s3_bucket_kms_key_arn])
+  caller_kms_key_arns_with_bucket_keys = compact([local.caller_kms_key_arn, local.existing_brainstore_s3_bucket_kms_key_arn])
 
   # The caller-supplied lists that one policy joins, named so the policy reads as a sentence.
-  api_ecs_caller_secret_arns     = compact(concat([var.custom_ca_bundle_secret_arn], local.existing_license_secret_arns, local.braintrust_api_extra_secret_arns))
-  api_ecs_caller_kms_key_arns    = compact(concat(local.caller_kms_key_arns, [var.custom_ca_bundle_kms_key_arn, local.brainstore_license_key_kms_key_arn]))
+  api_ecs_caller_secret_arns     = compact(concat([local.custom_ca_bundle_secret_arn], local.existing_license_secret_arns, local.braintrust_api_extra_secret_arns))
+  api_ecs_caller_kms_key_arns    = compact(concat(local.caller_kms_key_arns, [local.custom_ca_bundle_kms_key_arn, local.brainstore_license_key_kms_key_arn]))
   gateway_module_secret_arns     = concat(local.observability_secret_arn_patterns, local.license_secret_arn_patterns)
   gateway_caller_secret_arns     = concat(local.existing_license_secret_arns, local.ai_gateway_extra_secret_arns)
   gateway_caller_kms_key_arns    = compact(concat(local.caller_kms_key_arns, [local.brainstore_license_key_kms_key_arn]))
@@ -207,7 +207,7 @@ locals {
       local.brainstore_bucket_is_module_created ? [] : [{
         Effect   = "Allow"
         Action   = local.gateway_usage_event_wal_marker_actions
-        Resource = ["${var.existing_brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*"]
+        Resource = ["${local.existing_brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*"]
       }],
     )
   })
@@ -215,10 +215,10 @@ locals {
   # aws_iam_role_policy.gateway_task_usage_event_kms_access
   customer_gateway_task_usage_event_kms_access_policy = jsonencode({
     Version = "2012-10-17"
-    Statement = var.existing_brainstore_s3_bucket_kms_key_arn != null || !local.kms_key_is_module_created ? [{
+    Statement = local.existing_brainstore_s3_bucket_kms_key_arn != null || !local.kms_key_is_module_created ? [{
       Effect    = "Allow"
       Action    = local.gateway_usage_event_kms_actions
-      Resource  = [var.existing_brainstore_s3_bucket_kms_key_arn != null ? var.existing_brainstore_s3_bucket_kms_key_arn : local.caller_kms_key_arn]
+      Resource  = [local.existing_brainstore_s3_bucket_kms_key_arn != null ? local.existing_brainstore_s3_bucket_kms_key_arn : local.caller_kms_key_arn]
       Condition = local.kms_via_s3_condition
       }] : [{
       Effect    = "Allow"
@@ -306,11 +306,11 @@ locals {
         ]
         Resource = "*"
       }] : [],
-      var.existing_attachment_s3_bucket_kms_key_arn != null && var.existing_attachment_s3_bucket_kms_key_arn != "" ? [{
+      local.existing_attachment_s3_bucket_kms_key_arn != null ? [{
         Sid      = "AttachmentBucketKMSAccess"
         Effect   = "Allow"
         Action   = local.kms_data_actions
-        Resource = var.existing_attachment_s3_bucket_kms_key_arn
+        Resource = local.existing_attachment_s3_bucket_kms_key_arn
       }] : [],
     )
   })
@@ -350,8 +350,8 @@ locals {
     local.observability_secret_arn_patterns,
   )
   brainstore_caller_secret_arns = compact(concat(
-    [var.postgres_connection_override_credentials_secret_arn],
-    local.create_brainstore_ec2 ? concat(local.existing_license_secret_arns, [var.custom_ca_bundle_secret_arn]) : [],
+    [local.postgres_connection_override_credentials_secret_arn],
+    local.create_brainstore_ec2 ? concat(local.existing_license_secret_arns, [local.custom_ca_bundle_secret_arn]) : [],
   ))
   customer_brainstore_secrets_access_policy = jsonencode({
     Version = "2012-10-17"

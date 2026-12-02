@@ -443,6 +443,11 @@ module "services" {
   enable_quarantine_pruner = var.enable_quarantine_pruner
   quarantine_pruner_mode   = var.quarantine_pruner_mode
 
+  # External IAM mode writes no Lambda permission or S3 bucket policy, so the Lambda
+  # permissions for the kept EventBridge rules belong to security there. This follows
+  # storage's manage_s3_bucket_policies.
+  manage_lambda_permissions = var.create_iam
+
   kms_key_arn                         = local.kms_key_arn
   automation_cron_role_arn            = module.iam.automation_cron_role_arn
   billing_cron_role_arn               = module.iam.billing_cron_role_arn
@@ -1065,6 +1070,39 @@ module "iam" {
 # the marker, a -target run that skips it, or a stale saved plan. See MIGRATION_V8.md.
 resource "terraform_data" "iam_ownership_mode" {
   input = var.create_iam
+
+  # Created only after every role and profile this stack creates or looks up
+  # exists, so a failed IAM apply leaves no marker and the corrected create_iam can
+  # still plan. The list names each role and profile ARN output, not the whole
+  # module. On a managed stack those outputs wait for more than the roles: the waiter
+  # policy reads the Brainstore ASG names and the waiter log group, and created_resources
+  # carries the KMS key, buckets and secrets, so the marker also waits for the database,
+  # the Brainstore ASGs, the waiter log group and the KMS key. The default role has no
+  # output, so the marker doesn't wait for it. Nothing depends on the marker, so this
+  # can't form a cycle. Add each new role output here. The graph check in
+  # scripts/check-iam-dependencies fails when one is missing.
+  depends_on = [
+    module.iam.api_ecs_task_execution_role_arn,
+    module.iam.api_handler_role_arn,
+    module.iam.automation_cron_role_arn,
+    module.iam.automation_cron_schedule_role_arn,
+    module.iam.billing_cron_role_arn,
+    module.iam.billing_cron_schedule_role_arn,
+    module.iam.brainstore_deployment_waiter_role_arn,
+    module.iam.brainstore_instance_profile_arn,
+    module.iam.brainstore_role_arn,
+    module.iam.catchup_etl_role_arn,
+    module.iam.catchup_etl_schedule_role_arn,
+    module.iam.db_monitoring_role_arn,
+    module.iam.gateway_task_execution_role_arn,
+    module.iam.gateway_task_role_arn,
+    module.iam.migrate_database_role_arn,
+    module.iam.quarantine_function_role_arn,
+    module.iam.quarantine_invoke_role_arn,
+    module.iam.quarantine_pruner_role_arn,
+    module.iam.quarantine_pruner_schedule_role_arn,
+    module.iam.quarantine_warmup_role_arn,
+  ]
 
   lifecycle {
     ignore_changes = [input]

@@ -182,6 +182,26 @@ variable "custom_tags" {
   default     = {}
 }
 
+# Every variable of this module belongs to exactly one of these classes, for the
+# input-match tags (see local.policy_inputs in locals.tf). Put a new variable in a
+# class when you add it, and review the classification whenever the stack changes
+# this file.
+#
+#   - Hashed: both calls set it, and it changes policy content or which roles exist.
+#     It goes into policy_input_values in locals.tf and HASHED_INPUTS in
+#     scripts/check-iam-dependencies, and it appears in MIGRATION_V8.md's must-match
+#     table. These are deployment_name, the feature gates, the caller-supplied
+#     resources, the extra secrets and the usage signing key below.
+#   - Region tag: region. It gets its own tag so a mismatch names the region.
+#   - Checked by lookup: account_id, override_iam_names and existing_iam. The role
+#     lookups check them, and the name maps stay out of the hash on purpose.
+#   - Standalone only: permissions_boundary_arn, the two trust overrides, the two
+#     additional policy lists, s3_export_assume_role_arns,
+#     ai_gateway_bedrock_assume_role_arns, the EKS inputs and custom_tags. The root
+#     rejects or empties them in external mode, so security alone sets them.
+#   - Managed only, or selector: created_resources, brainstore_asg_names,
+#     brainstore_deployment_log_group_arn, create_iam and iam_owner.
+#
 # Feature gates. These take the same values as the root module inputs of the same name.
 
 variable "use_deployment_mode_external_eks" {

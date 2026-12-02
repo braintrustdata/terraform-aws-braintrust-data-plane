@@ -2,8 +2,13 @@
 # security owns the roles it looks up, and how the ownership marker fails a later
 # change to create_iam.
 #
-# The lookups use the mock's role, which carries the customer owner tag. A run
-# that needs a different tag, ARN or profile role overrides one lookup. A mocked
+# The lookups use the mock's role, which carries the customer owner tag and the
+# region and input-hash tags that security's standalone call sets. The hash is
+# the one for this file's inputs: a quarantine VPC, an existing quarantine VPC ID
+# and Brainstore export, which the root enables by default and modules/iam
+# doesn't. Module-level runs inherit those inputs from the variables block, so
+# they hash the same. A run that needs a different tag, ARN or profile role
+# overrides one lookup, or every lookup. A mocked
 # plan can't see which AWS write permissions a stack needs, so
 # scripts/check-external-mode-plan reads the plan that
 # plans_external_mode_without_iam_writers emits and fails on any IAM writer.
@@ -78,7 +83,11 @@ mock_provider "aws" {
     defaults = {
       arn  = "arn:aws:iam::123456789012:role/mock"
       path = "/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "c62048025f794f31ed053358d14e745b3d0f6b5adc77c3547e36b742be741d59"
+      }
     }
   }
   mock_data "aws_iam_instance_profile" {
@@ -102,7 +111,8 @@ variables {
   deployment_name        = "bt-test"
   brainstore_license_key = "test-license"
 
-  create_iam = false
+  create_iam               = false
+  brainstore_enable_export = true
 
   create_vpc                   = false
   existing_vpc_id              = "vpc-12345678"
@@ -191,7 +201,11 @@ run "plans_greenfield_stack_with_customer_tagged_roles" {
     values = {
       arn  = "arn:aws:iam::123456789012:role/security/example-api"
       path = "/security/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "c62048025f794f31ed053358d14e745b3d0f6b5adc77c3547e36b742be741d59"
+      }
     }
   }
 
@@ -200,7 +214,11 @@ run "plans_greenfield_stack_with_customer_tagged_roles" {
     values = {
       arn  = "arn:aws:iam::123456789012:role/security/example-gateway"
       path = "/security/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "c62048025f794f31ed053358d14e745b3d0f6b5adc77c3547e36b742be741d59"
+      }
     }
   }
 
@@ -544,6 +562,228 @@ run "rejects_instance_profile_whose_role_is_not_the_brainstore_role" {
   }
 
   expect_failures = [data.aws_iam_instance_profile.external[0]]
+}
+
+# Input-match tags. A customer-tagged role must carry the region and the inputs hash
+# that this stack computes, so a standalone call that disagrees with the stack fails
+# the plan. The checks sit on the external_role_checks output, which nothing reads,
+# so the failure is the output's and not a lookup's. A mocked run can't tell the
+# region check from the hash check, and it can't read the messages, which name each
+# role and print the expected value. The hash and tags here are for this file's
+# inputs.
+
+run "rejects_role_created_for_another_region" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    region     = "us-east-1"
+    account_id = "123456789012"
+  }
+
+  override_data {
+    target = data.aws_iam_role.external
+    values = {
+      arn  = "arn:aws:iam::123456789012:role/mock"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-west-2"
+        BraintrustIAMConfigHash       = "c62048025f794f31ed053358d14e745b3d0f6b5adc77c3547e36b742be741d59"
+      }
+    }
+  }
+
+  expect_failures = [output.external_role_checks]
+}
+
+run "rejects_role_with_different_inputs_hash" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    region     = "us-east-1"
+    account_id = "123456789012"
+  }
+
+  override_data {
+    target = data.aws_iam_role.external
+    values = {
+      arn  = "arn:aws:iam::123456789012:role/mock"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  }
+
+  expect_failures = [output.external_role_checks]
+}
+
+run "rejects_customer_role_without_input_tags" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    region     = "us-east-1"
+    account_id = "123456789012"
+  }
+
+  # Security's roles from before these tags existed, or from other tooling.
+  override_data {
+    target = data.aws_iam_role.external["api_handler"]
+    values = {
+      arn  = "arn:aws:iam::123456789012:role/mock"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner = "customer"
+      }
+    }
+  }
+
+  expect_failures = [output.external_role_checks]
+}
+
+# A braintrust-tagged role fails only the ownership postcondition on its lookup, with
+# its own message. Its region and hash tags, right or wrong, add no second failure.
+run "reports_only_ownership_failure_for_braintrust_role" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    region     = "us-east-1"
+    account_id = "123456789012"
+  }
+
+  override_data {
+    target = data.aws_iam_role.external["api_handler"]
+    values = {
+      arn  = "arn:aws:iam::123456789012:role/mock"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner            = "braintrust"
+        BraintrustIAMDeploymentRegion = "us-west-2"
+        BraintrustIAMConfigHash       = "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  }
+
+  expect_failures = [data.aws_iam_role.external["api_handler"]]
+}
+
+# The standalone call in MIGRATION_V8.md sets every shared feature gate, and the
+# external IAM example sets the same values. Both hash like a root external call on
+# the root defaults with the same supplied VPC, which is the hash that this file's
+# lookups carry.
+run "hashes_standalone_example_like_a_root_external_call_on_defaults" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                         = "customer"
+    create_iam                        = true
+    region                            = "us-east-1"
+    account_id                        = "123456789012"
+    enable_quarantine_vpc             = true
+    enable_quarantine_pruner          = false
+    enable_brainstore_ec2_ssm         = false
+    brainstore_enable_export          = true
+    api_ecs_enable_execute_command    = false
+    ai_gateway_enable_execute_command = false
+    existing_quarantine_vpc_id        = "vpc-87654321"
+  }
+
+  assert {
+    condition     = aws_iam_role.api_handler[0].tags.BraintrustIAMConfigHash == "c62048025f794f31ed053358d14e745b3d0f6b5adc77c3547e36b742be741d59"
+    error_message = "A standalone call with every gate set to the root default must hash like a root external call on its defaults."
+  }
+}
+
+# The region and input-hash checks sit on an output that nothing reads, not on the
+# lookups. A condition on a lookup would make its read depend on every input it
+# checks, and Terraform defers a read whose dependencies have a pending change. Then
+# every role ARN would be unknown, and an unrelated change to a resource behind a
+# hashed input would replace task definitions and launch templates and republish
+# Lambdas. The fixture owns a resource that feeds custom_ca_bundle_secret_arn and
+# calls the root module in external mode. The second run replaces only that
+# resource, so the secret ARN is unknown while the plan runs, and the role ARNs
+# that the lookups return must stay known. The fixture can't feed
+# existing_quarantine_vpc_id instead, because the root's count on the managed
+# quarantine VPC needs it at plan time. scripts/check-iam-dependencies checks the same
+# thing on the graph.
+
+run "applies_an_external_stack_with_a_caller_owned_quarantine_vpc" {
+  command = apply
+  module { source = "./tests/fixtures/external-iam-upstream-change" }
+  providers = {
+    aws    = aws
+    http   = http
+    random = random
+  }
+
+  # The CA secret is a hashed input, so every lookup carries the hash for it.
+  override_data {
+    target = module.dataplane.module.iam.data.aws_iam_role.external
+    values = {
+      arn  = "arn:aws:iam::123456789012:role/mock"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "6998f54a51dfa925acfc52a1aa14b22cf4649785817ef9da5ab7aa783beaaf6e"
+      }
+    }
+  }
+
+  override_data {
+    target = module.dataplane.module.kms[0].data.aws_iam_role.autoscaling_service_linked_role
+    values = { arn = "arn:aws:iam::123456789012:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling" }
+  }
+}
+
+run "keeps_role_lookups_known_after_unrelated_upstream_change" {
+  command = plan
+  module { source = "./tests/fixtures/external-iam-upstream-change" }
+  providers = {
+    aws    = aws
+    http   = http
+    random = random
+  }
+
+  variables {
+    revision = "second"
+  }
+
+  # The CA secret is a hashed input, so every lookup carries the hash for it.
+  override_data {
+    target = module.dataplane.module.iam.data.aws_iam_role.external
+    values = {
+      arn  = "arn:aws:iam::123456789012:role/mock"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "6998f54a51dfa925acfc52a1aa14b22cf4649785817ef9da5ab7aa783beaaf6e"
+      }
+    }
+  }
+
+  override_data {
+    target = module.dataplane.module.kms[0].data.aws_iam_role.autoscaling_service_linked_role
+    values = { arn = "arn:aws:iam::123456789012:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling" }
+  }
+
+  # Comparing with the baseline fails, with an error and not a mismatch, when
+  # either ARN is unknown.
+  assert {
+    condition = (
+      output.quarantine_invoke_role_arn == run.applies_an_external_stack_with_a_caller_owned_quarantine_vpc.quarantine_invoke_role_arn
+      && output.quarantine_function_role_arn == run.applies_an_external_stack_with_a_caller_owned_quarantine_vpc.quarantine_function_role_arn
+    )
+    error_message = "An unrelated change upstream of a hashed input must leave the role lookups, and so every role ARN, known at plan time."
+  }
 }
 
 # Ownership marker. A stack that has applied once can't change create_iam in either

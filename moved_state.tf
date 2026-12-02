@@ -158,6 +158,25 @@ moved {
   to   = module.storage.aws_s3_bucket_policy.lambda_responses_bucket[0]
 }
 
+# The EventBridge Lambda permissions became optional (manage_lambda_permissions,
+# set from create_iam), so the three that had no count gain one. The pruner's
+# already has a count and keeps [0]. Remove these with the permissions in the
+# release after v8.0.
+moved {
+  from = module.services[0].aws_lambda_permission.allow_automation_cron_eventbridge
+  to   = module.services[0].aws_lambda_permission.allow_automation_cron_eventbridge[0]
+}
+
+moved {
+  from = module.services[0].aws_lambda_permission.allow_billing_cron_eventbridge
+  to   = module.services[0].aws_lambda_permission.allow_billing_cron_eventbridge[0]
+}
+
+moved {
+  from = module.services[0].aws_lambda_permission.allow_eventbridge
+  to   = module.services[0].aws_lambda_permission.allow_eventbridge[0]
+}
+
 # CloudFront resources moved from services -> ingress
 moved {
   from = module.services.aws_cloudfront_distribution.dataplane

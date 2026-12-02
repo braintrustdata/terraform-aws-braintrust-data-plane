@@ -45,6 +45,23 @@ A stack on the hosted gateway (`use_global_ai_gateway_origin = true`), with no g
 
 If you skip that step, a stack that still sets `use_global_ai_gateway_origin` fails the v8 plan with `Unsupported argument`. Removing the input instead makes the v8 upgrade apply do the switch too, which we don't support.
 
+### Don't feed a role ARN back into the module
+
+Every role carries a tag that is built from the hashed inputs (see [Region and input-hash tags](#region-and-input-hash-tags)). Terraform sees that tag as configuration on every role, whether or not it ends up set, so each role, and each role ARN output, now depends on every hashed input. A resource of yours that reads a role ARN output and feeds a hashed input back into the module is a cycle on v8, where it planned on v7. For example, a customer KMS key whose policy grants `module.braintrust.quarantine_function_role_arn` and is passed as `kms_key_arn`.
+
+The symptom is `Error: Cycle`, and the cycle names a role output and a hashed input. The hashed inputs are `deployment_name`, the feature gates, `kms_key_arn`, the custom CA, license secret, Brainstore bucket and attachment bucket inputs and their keys, `existing_quarantine_vpc_id`, the Postgres override secret, `diagnostics_transcript_log_group_name`, the extra secrets and `ai_gateway_usage_signing_key`. The must-match table under [External IAM mode](#securitys-standalone-call) lists them all.
+
+The fix is to grant by condition and not read the output. Give the key policy statement the account root as its principal, and limit it to the role with a condition:
+
+```hcl
+Principal = { AWS = "arn:aws:iam::<account_id>:root" }
+Condition = {
+  ArnLike = { "aws:PrincipalArn" = "arn:aws:iam::<account_id>:role/<deployment_name>-QuarantineFunctionRole" }
+}
+```
+
+Don't build the role's ARN by hand and put it in `Principal`. On a new stack the role doesn't exist yet, and KMS rejects a principal that doesn't exist. The condition has no such check. On an existing stack this edit plans as one in-place update to the key policy, and the role is untouched.
+
 ## Remove these inputs
 
 v8 no longer accepts these inputs. Delete them from your module block or the plan fails with `Unsupported argument`:
@@ -144,7 +161,7 @@ The plan shows these changes from the Scheduler cutover:
 
 **The rules stay for v8.0.** The four rules, their targets and their Lambda permissions keep their v7 addresses, and the rules are disabled. They stay disabled for v8.0, and the release after v8.0 deletes them. We keep them for one release because deleting them in the same apply that creates the schedules has no ordering. If a Scheduler create failed, every job whose rule was already gone would stop. With the rules kept, a failed create leaves that job on its enabled rule. Upgrade through v8.0, because a stack that skips it gets the original single-apply swap, with the rules deleted and no order between the delete and the create.
 
-A new v8.0 stack creates these resources too. A fresh install creates the rules already disabled, along with their targets and Lambda permissions: three of each by default, and four with `enable_quarantine_pruner`. They never run anything, and the release after v8.0 deletes them on every stack. So disabled `<deployment_name>-*-schedule` rules on a new stack are expected.
+A new managed stack creates all three for each job, with the rule disabled: three of each by default, and four with `enable_quarantine_pruner`. They never run anything, and the release after v8.0 deletes them everywhere, so disabled `<deployment_name>-*-schedule` rules on a new stack are expected. That costs one Lambda permission statement and two unused EventBridge objects per job for one release, because nothing in Terraform tells a new stack from an upgraded one. External stacks create the disabled rules and targets, with no Lambda permission. The permission is a resource-policy write, which [external IAM mode](#external-iam-mode-create_iam--false) leaves to your security team, and a disabled rule with no permission can't invoke anything. An external stack is new, so no running job needs the rule. Every principal that applies the module, an external stack's included, still needs the EventBridge rule permissions in the [preflight](#before-you-apply).
 
 The four invocation roles are the only roles that v8 adds. Their default names are `<deployment_name>-AutomationCronScheduleRole`, `<deployment_name>-BillingCronScheduleRole`, `<deployment_name>-CatchupETLScheduleRole` and `<deployment_name>-QuarantinePrunerScheduleRole`. Each trusts `scheduler.amazonaws.com`, but only when the request comes from your account and from the `<deployment_name>-scheduled-jobs` group. Each allows `lambda:InvokeFunction` on its one function and nothing else.
 
@@ -185,14 +202,17 @@ We traced all four jobs, and running one twice is safe:
 
 Every stack gets a new `terraform_data.iam_ownership_mode` resource. It has no AWS object, so creating it changes nothing in AWS. See [External IAM mode](#external-iam-mode-create_iam--false) for what it does.
 
-The TLS-only bucket policies on the code bundle and Lambda responses buckets can now be turned off, so their resources gain an index. The `moved` blocks in `moved_state.tf` keep the policies in place. The plan shows them as moves with no change.
+The TLS-only bucket policies on the code bundle and Lambda responses buckets, and the Lambda permissions for the kept EventBridge rules, can now be turned off, so their resources gain an index. The `moved` blocks in `moved_state.tf` keep them in place. The plan shows them as moves with no change.
 
 | Resource | Old address | New address |
 | --- | --- | --- |
 | Code bundle bucket policy | `module.storage.aws_s3_bucket_policy.code_bundle_bucket` | `module.storage.aws_s3_bucket_policy.code_bundle_bucket[0]` |
 | Lambda responses bucket policy | `module.storage.aws_s3_bucket_policy.lambda_responses_bucket` | `module.storage.aws_s3_bucket_policy.lambda_responses_bucket[0]` |
+| AutomationCron EventBridge permission | `module.services[0].aws_lambda_permission.allow_automation_cron_eventbridge` | `module.services[0].aws_lambda_permission.allow_automation_cron_eventbridge[0]` |
+| BillingCron EventBridge permission | `module.services[0].aws_lambda_permission.allow_billing_cron_eventbridge` | `module.services[0].aws_lambda_permission.allow_billing_cron_eventbridge[0]` |
+| CatchupETL EventBridge permission | `module.services[0].aws_lambda_permission.allow_eventbridge` | `module.services[0].aws_lambda_permission.allow_eventbridge[0]` |
 
-A rollback to v7 doesn't recreate these policies. Terraform treats the single-instance address as the same resource as `[0]`, so a v7 plan has nothing to do for them. Rollback is still unsupported, because of the [IAM moves](#rollback).
+The quarantine pruner's permission already had an index, `allow_quarantine_pruner_eventbridge[0]`, and keeps it. A rollback to v7 doesn't recreate any of these. Terraform treats the single-instance address as the same resource as `[0]`, so a v7 plan has nothing to do for them. Rollback is still unsupported, because of the [IAM moves](#rollback).
 
 ### Braintrust service versions
 
@@ -421,7 +441,7 @@ import {
 }
 ```
 
-The other jobs follow the same pattern: `automation_cron`, `catchup_etl`, and `quarantine_pruner[0]` for the schedule. The role keys are `automation_cron_schedule`, `catchup_etl_schedule` and `quarantine_pruner_schedule`, with role names `<deployment_name>-AutomationCronScheduleRole` and so on. Schedule import IDs are `<group>/<schedule name>`. Review the plan, apply, then remove the `import` blocks.
+The other jobs follow the same pattern: `automation_cron`, `catchup_etl`, and `quarantine_pruner[0]` for the schedule. The role keys are `automation_cron_schedule`, `catchup_etl_schedule` and `quarantine_pruner_schedule`, with role names `<deployment_name>-AutomationCronScheduleRole` and so on. Schedule import IDs are `<group>/<schedule name>`. On an external stack the invocation roles belong to your security team, so import only the `module.services` objects. Review the plan, apply, then remove the `import` blocks.
 
 #### A schedule that can't invoke
 
@@ -431,7 +451,7 @@ If a job's schedule exists but every delivery fails, its rule is already disable
 aws events enable-rule --name spiderman-billing-cron-schedule
 ```
 
-The rule still has its target and Lambda permission in v8.0, so the job resumes. Both may fire, which is safe. Don't re-apply the module until the invocation is fixed, because the apply disables the rule again. If the fix is a module input, apply it. That apply disables the rule again, so recheck `Invocations` and `TargetErrorCount` right away, and re-enable the rule if deliveries still fail. This works only in v8.0, because the release after v8.0 deletes the rules. It's a manual AWS write, so it needs the same change approval as any other write on that account.
+The rule still has its target and Lambda permission in v8.0, so the job resumes. Both may fire, which is safe. Don't re-apply the module until the invocation is fixed, because the apply disables the rule again. If the fix is a module input, apply it. That apply disables the rule again, so recheck `Invocations` and `TargetErrorCount` right away, and re-enable the rule if deliveries still fail. This works only on managed stacks in v8.0. An external stack has no rule permission, because it writes no Lambda permission, so enabling its rule invokes nothing. Have your security team fix its invocation role instead. The release after v8.0 deletes the rules everywhere. It's a manual AWS write, so it needs the same change approval as any other write on that account.
 
 ## Rollback
 
@@ -473,7 +493,7 @@ By default the module creates every IAM role, policy and instance profile it nee
 The module catches honest mistakes at plan time where the check is cheap. It documents deliberate bypasses and doesn't defend against them. Two checks work together.
 
 1. **The ownership tag.** `modules/iam` tags every role, managed policy and instance profile it creates with `BraintrustIAMOwner`. A stack that created its own IAM uses `braintrust`, and your security team's roles use `customer`. With `create_iam = false` the plan fails unless every role the module looks up, and the role in the Brainstore instance profile, carries `customer`. A `braintrust` tag fails with a message that a module-managed stack owns the role. A missing tag fails too, which catches a stack that skipped v7.3.0.
-2. **The ownership marker.** `terraform_data.iam_ownership_mode` stores the `create_iam` value that the stack first applied with and checks it on every later plan. Changing `create_iam` in either direction fails at plan time with `Resource postcondition failed` and the message `create_iam can't change on a stack that has already applied this module`. It fails regardless of name overrides, `existing_iam` references or legacy role names. It doesn't run on destroy plans, so a plain `terraform destroy` works on every stack.
+2. **The ownership marker.** `terraform_data.iam_ownership_mode` stores the `create_iam` value that the stack first applied with and checks it on every later plan. Changing `create_iam` in either direction fails at plan time with `Resource postcondition failed` and the message `create_iam can't change on a stack that has already applied this module`. It fails regardless of name overrides, `existing_iam` references or legacy role names. It doesn't run on destroy plans, so a plain `terraform destroy` works on every stack. The marker is created only after every role and instance profile that this stack creates or looks up exists, so a failed IAM apply leaves no marker. On a managed stack that wait is wider than the roles: the Brainstore waiter's policy reads the Brainstore Auto Scaling group names and the waiter's log group, and the other policies read the KMS key, buckets and secrets, so the marker also waits for the database, the Brainstore groups, the waiter log group and the KMS key. A first apply that fails earlier leaves no marker. That keeps a stack that forgot `create_iam = false` able to plan again with the right value (see [If you forgot `create_iam = false`](#if-you-forgot-create_iam--false)).
 
 On a stack that has applied v8, any plan that changes `create_iam` fails. On a stack that hasn't, typically a v7 stack on its first v8 apply, the tag check is the only guard. These are out of reach, and each leads to the same result on a stack without the marker: a `create_iam = false` plan that destroys every managed role, policy and instance profile.
 
@@ -497,6 +517,10 @@ Each lookup is a postcondition, so a failure stops the plan.
 | Path | The path doesn't match the `override_iam_names` path, or `/` by default. An `existing_iam` ARN must match the lookup's ARN. |
 | Distinct names | Two roles resolve to the same name, ignoring case. The Scheduler roles must differ from each other and from the Lambda execution roles. |
 | Instance profile | The profile has no role, or its role isn't the Brainstore role. |
+| Region tag | A role tagged `customer` has no `BraintrustIAMDeploymentRegion` tag, or the tag isn't this stack's region. |
+| Inputs hash | A role tagged `customer` has no `BraintrustIAMConfigHash` tag, or the tag isn't the hash of this stack's inputs. |
+
+The first five checks are postconditions on the lookups. The region and hash checks are preconditions on one output of `modules/iam`, `external_role_checks`, which nothing reads. They aren't on the lookups on purpose: a condition makes a data read depend on everything it references, and Terraform defers a read whose dependencies have a pending change. An unrelated tag edit on a resource behind one of the hashed inputs would then defer every lookup, make every role ARN unknown, replace task definitions and launch templates, and republish Lambda functions. [Region and input-hash tags](#region-and-input-hash-tags) explains what the two checks compare.
 
 ### Names
 
@@ -544,6 +568,40 @@ The plan fails, with a message that names the input, for each of these:
 - Nonempty `s3_export_assume_role_arns` or `ai_gateway_bedrock_assume_role_arns`. They only set permission scopes, which this module doesn't write in external mode. Your security team passes them on its standalone call instead.
 - `enable_eks_pod_identity = true`, `enable_eks_irsa = true`, and a non-null `existing_eks_cluster_arn` or `eks_namespace`. They only shape the role trust that this module doesn't render in external mode, so they would be silently ignored.
 
+### Region and input-hash tags
+
+Your security team's standalone call and this stack have to agree on the inputs that shape the policies, and nothing used to check that. These are three ways they drift apart without a failure at plan time: a feature gate that one side leaves out, a `brainstore_enable_export` that the module defaults to `true` and `modules/iam` defaults to `false`, and a `region` that differs between the two. IAM is global, so the lookups find the roles anyway, and the policies then name resources in the wrong region.
+
+So the standalone call (`iam_owner = "customer"`) tags every role, managed policy and instance profile it creates with two more tags, and this stack compares them with its own values.
+
+| Tag | Value |
+| --- | --- |
+| `BraintrustIAMDeploymentRegion` | The `region` that the call received. |
+| `BraintrustIAMConfigHash` | The SHA-256 of the canonical JSON of the inputs that shape the policies, 64 lowercase hex characters. |
+
+A caller tag can't override either one, and this module's own managed call sets neither. The hash covers the inputs in the table in [Security's standalone call](#securitys-standalone-call), apart from `region`, `account_id` and `override_iam_names`, which have their own checks. It reveals nothing about the inputs, and none of them is secret. The canonical JSON makes equal intent give an equal hash:
+
+- An empty string counts as unset.
+- A boolean that's unset counts as `false`.
+- A list is sorted and deduplicated. A secret list counts only the secret ARNs, so a different environment variable name or a `:json-key:` suffix changes nothing.
+- `braintrust_api_extra_secrets` and `ai_gateway_extra_secrets` stay two lists, because they grant different roles. A secret moved from one to the other changes the hash.
+- A default value is dropped. With every input at its default the JSON is `{"deployment_name":"<name>"}`, so a later release that adds an input that is off by default changes no stack's hash.
+- `existing_quarantine_vpc_id` counts only with `enable_quarantine_vpc` on. `diagnostics_transcript_log_group_name` counts only with `api_ecs_enable_execute_command`, `ai_gateway_enable_execute_command` or `enable_brainstore_ec2_ssm` on. A leftover value on one side, with its gate off, doesn't fail a plan whose policies match.
+
+`modules/iam` has an output, `policy_inputs`, with the canonical object that the hash covers. When the plan fails on the hash, the message prints this stack's object, so your security team can compare it with the output of their call.
+
+The hashed inputs and this canonicalization are part of the module's interface from v8.0.0. A release that changes either fails every external stack's plan until your security team applies again at that version, and its release notes say so. See [Upgrading an external stack](#upgrading-an-external-stack).
+
+What these checks don't cover:
+
+- A hashed input that is unknown at plan time, because its resource has a pending change, defers only this check. It runs during the apply, after that change, and can fail with other changes already made. A lookup is still deferred when its own arguments are unknown, for example when `override_iam_names` or `existing_iam` values come from resources created in the same apply. Then every check on that lookup, the ownership checks included, runs at apply.
+- The hash covers inputs, not policy content. A policy that someone edited by hand after the standalone apply passes. So do two module versions that render different policies from the same inputs, which is why both calls must use the same version.
+- Copying the tags onto roles that were built from other inputs.
+- Inputs outside the hash, which is by design, and the two inputs above while their gate is off.
+- A `-target` run. A target on anything that reads a role ARN pulls in the lookups, so their ownership, path and account checks still run. It doesn't pull in the output that nothing reads, so the region and hash checks are skipped.
+
+Roles from a pre-release v8 head, or from tooling other than `modules/iam`, have neither tag and fail with a message that says so. Applying the standalone call again at the release version adds both in place. If your security team builds roles another way, the message prints the values to copy.
+
 ### Security's standalone call
 
 Your security team creates the roles by running `modules/iam` on its own, with the source and version below. This is an example. Use the same values that you set on this module.
@@ -564,9 +622,16 @@ module "braintrust_iam" {
   #   "role.api_handler" = { name = "example-api", path = "/security/" }
   # }
 
-  # Feature gates: the values this stack will use.
-  enable_quarantine_vpc    = true
-  enable_quarantine_pruner = false
+  # Feature gates: the values this stack will use. Set every one, even where it matches
+  # the default. This module defaults brainstore_enable_export and enable_quarantine_vpc
+  # to true, and modules/iam defaults both to false, so a call that leaves either one out
+  # builds roles that don't match a stack on its defaults.
+  enable_quarantine_vpc             = true
+  enable_quarantine_pruner          = false
+  enable_brainstore_ec2_ssm         = false
+  brainstore_enable_export          = true
+  api_ecs_enable_execute_command    = false
+  ai_gateway_enable_execute_command = false
 
   # Caller-supplied resources: exact ARNs and IDs that exist before either team applies.
   existing_quarantine_vpc_id = "vpc-22222222222222222"
@@ -578,9 +643,10 @@ module "braintrust_iam" {
   # postgres_connection_override_credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-AbCdEf"
 
   # Set these to the same values as this stack's inputs of the same name.
-  # braintrust_api_extra_secrets = []
-  # ai_gateway_extra_secrets     = []
-  # ai_gateway_usage_signing_key = null
+  # braintrust_api_extra_secrets          = []
+  # ai_gateway_extra_secrets              = []
+  # ai_gateway_usage_signing_key          = null
+  # diagnostics_transcript_log_group_name = "/braintrust/braintrust/diagnostics"
 
   # Standalone only. This stack rejects both lists in external mode.
   # s3_export_assume_role_arns          = []
@@ -590,29 +656,46 @@ module "braintrust_iam" {
 
 The standalone call sets `iam_owner = "customer"`, so it doesn't create the default role. It rejects `create_iam = false`. It has no `created_resources`, so its policies scope module-created resources by name prefix, KMS alias and tag. `kms_key_arn = ""` means no caller key, as on this module.
 
-Both calls must match on these inputs. A mismatch gives roles that don't fit the stack, or a lookup that can't find them.
+Both calls must match on these inputs. A mismatch gives roles that don't fit the stack, or a lookup that can't find them. The last column names the check that catches it.
 
-| Input | Where it comes from here |
-| --- | --- |
-| `deployment_name`, `region`, `account_id` | The same deployment, and the account and region of this stack's provider. A check fails on a mismatch. |
-| `override_iam_names` | This module's `override_iam_names`. |
-| `enable_quarantine_vpc`, `enable_quarantine_pruner` | The same inputs on this module. |
-| `braintrust_api_extra_secrets`, `ai_gateway_extra_secrets`, `ai_gateway_usage_signing_key` | The same inputs on this module. The execution roles read these secrets, and the gateway task role signs with this key. |
-| `enable_brainstore_ec2_ssm`, `brainstore_enable_export`, `api_ecs_enable_execute_command`, `ai_gateway_enable_execute_command`, `diagnostics_transcript_log_group_name` | The same inputs on this module. |
-| `kms_key_arn`, `existing_quarantine_vpc_id` | The same inputs on this module. |
-| `custom_ca_bundle_secret_arn` and `custom_ca_bundle_kms_key_arn`, `existing_brainstore_license_key_secret`, `existing_brainstore_s3_bucket_arn` and `existing_brainstore_s3_bucket_kms_key_arn` | The same inputs on this module. |
-| `existing_attachment_s3_bucket_arn` and its key, `external_attachment_s3_bucket_arns` and `external_attachment_s3_bucket_kms_key_arns` | The same inputs on this module. |
-| `use_postgres_connection_override`, `postgres_connection_override_credentials_secret_arn` | Whether this module's `postgres_connection_override` is set, and its `credentials_secret_arn`. |
+| Input | Where it comes from here | Checked by |
+| --- | --- | --- |
+| `deployment_name` | The same deployment. | The role lookups, through the default names, and the inputs hash |
+| `region` | The region of this stack's provider. | The region tag. A check on `modules/iam` also fails a run whose provider region differs. |
+| `account_id` | The account of this stack's provider. | The role lookups, because IAM is account-scoped, and a check on `modules/iam` |
+| `override_iam_names` | This module's `override_iam_names`. | The role lookups, for names and paths |
+| `use_deployment_mode_external_eks` | Leave it `false` on both. External mode rejects external EKS. | The inputs hash |
+| `enable_quarantine_vpc`, `enable_quarantine_pruner` | The same inputs on this module. | The inputs hash |
+| `braintrust_api_extra_secrets`, `ai_gateway_extra_secrets`, `ai_gateway_usage_signing_key` | The same inputs on this module. The execution roles read these secrets, and the gateway task role signs with this key. | The inputs hash |
+| `enable_brainstore_ec2_ssm`, `brainstore_enable_export`, `api_ecs_enable_execute_command`, `ai_gateway_enable_execute_command`, `diagnostics_transcript_log_group_name` | The same inputs on this module. | The inputs hash |
+| `kms_key_arn`, `existing_quarantine_vpc_id` | The same inputs on this module. | The inputs hash |
+| `custom_ca_bundle_secret_arn` and `custom_ca_bundle_kms_key_arn`, `existing_brainstore_license_key_secret`, `existing_brainstore_s3_bucket_arn` and `existing_brainstore_s3_bucket_kms_key_arn` | The same inputs on this module. | The inputs hash |
+| `existing_attachment_s3_bucket_arn` and its key, `external_attachment_s3_bucket_arns` and `external_attachment_s3_bucket_kms_key_arns` | The same inputs on this module. | The inputs hash |
+| `use_postgres_connection_override`, `postgres_connection_override_credentials_secret_arn` | Whether this module's `postgres_connection_override` is set, and its `credentials_secret_arn`. | The inputs hash |
+| Module version | Pin both `source` lines to the same tag. | Nothing |
 
-Use the same module version on both sides. Pin both `source` lines to the same tag. When a shared input changes, your security team applies first, so this stack's lookups find the updated roles.
+Use the same module version on both sides. Pin both `source` lines to the same tag. A hash only compares inputs, so two versions that render different policies from the same inputs pass.
+
+When a shared input changes, your security team applies first, so this stack's lookups find the updated roles. The inputs hash enforces that order: this stack's plan fails until your security team's apply has retagged the roles with the new hash. [Changing a shared input](#changing-a-shared-input-on-an-external-stack) covers what that means for a removal.
+
+#### What security's principal needs
+
+The principal that applies the standalone call tags what it creates, and the tag values change on every hashed-input change, so it needs these on every apply and not only the first:
+
+- `iam:TagRole`, `iam:TagPolicy` and `iam:TagInstanceProfile`, for the keys `BraintrustIAMOwner`, `BraintrustIAMDeploymentRegion` and `BraintrustIAMConfigHash`.
+- The matching `iam:ListRoleTags`, `iam:ListPolicyTags` and `iam:ListInstanceProfileTags`.
+- `iam:UntagRole`, `iam:UntagPolicy` and `iam:UntagInstanceProfile`, but only when a key goes away. That happens when `iam_owner` leaves `customer`, on a downgrade, or when you remove a `custom_tags` key.
+
+Service control policies, organization tag policies and permissions boundaries must allow both new keys, as they must allow `BraintrustIAMOwner`. A `TagRole` that fails leaves the old hash on a role while its policies are already updated. See [If the plan fails on the region or inputs hash](#if-the-plan-fails-on-the-region-or-inputs-hash).
 
 ### Before you apply
 
 Your security team provides these before the first apply, because this module doesn't create them:
 
-- The roles and the Brainstore instance profile from the standalone call.
+- The roles and the Brainstore instance profile from the standalone call. The principal that applies it needs the tag permissions in [What security's principal needs](#what-securitys-principal-needs).
 - The service-linked roles for ECS, Application Auto Scaling, RDS, ElastiCache, Elastic Load Balancing and Auto Scaling. `scripts/create-service-linked-roles.sh` creates only the Auto Scaling one. The module doesn't let a service create them through the deployer.
 - For the principal that applies this stack: `iam:GetRole` and `iam:GetInstanceProfile` on the roles and the profile, which the lookups need even though nothing is created, and `iam:PassRole` scoped to each role with the right `iam:PassedToService`.
+- For the principal that applies this stack, the EventBridge rule permissions in the [Scheduler preflight](#before-you-apply). The stack creates the disabled rules and their targets in v8.0, even though it writes no Lambda permission. The release after v8.0 deletes them.
 - The TLS-only policies on the three module-created buckets, applied after this stack creates them.
 
 ### Who owns what
@@ -626,6 +709,55 @@ That makes your security team the controller of two namespaces in the account: c
 ### The first minutes of a new stack
 
 Alias-based KMS authorization can take a few minutes to apply after the alias exists. On a new external stack you can see `AccessDenied` on KMS or Secrets Manager from the first API deployment, the database migration, the quarantine warmup or Brainstore. Apply again. If the second plan shows no changes, a service that already failed won't retry by itself. Force a new ECS deployment for the API and gateway services, or start an instance refresh on the Brainstore Auto Scaling groups.
+
+### If the plan fails on the region or inputs hash
+
+A `create_iam = false` plan that fails on `BraintrustIAMDeploymentRegion` or `BraintrustIAMConfigHash` means your security team's standalone call and this stack disagree ([Region and input-hash tags](#region-and-input-hash-tags)). The message lists the roles that don't match and prints the expected value. For the hash it also prints this stack's input values.
+
+1. Compare the printed values with the `policy_inputs` output of your security team's call. For a region failure, compare the `region` that each side passes.
+1. If the printed values match the `policy_inputs` output of your security team's call and the hash still differs, check that their tag step succeeded. A failed `iam:TagRole`, from a missing permission, a service control policy or a tag policy, leaves the old hash on a role while its policies are already updated. Fix the permission and have them apply again.
+1. Decide which side is wrong. If this stack changed an input on purpose, your security team applies the same change first. If not, restore this stack's input.
+1. Plan again after the security apply has finished. A role that has neither tag, which comes from a pre-release v8 head or from other tooling, needs the standalone call applied again at this module version. That adds both tags in place.
+
+### Changing a shared input on an external stack
+
+Your security team applies first for every change to an input in the must-match table, whether it adds something or removes it, because this stack's plan fails until the hashes match.
+
+- An addition has no gap. Your security team grants it, then this stack starts using it. An example is a new CA bundle secret or an extra secret.
+- A removal opens an outage window. Examples are removing the CA bundle, removing an extra secret, or turning off `enable_quarantine_pruner`. Your security team's apply drops the grant while this stack's running tasks, launch templates and functions still use it. Until this stack's apply finishes, new tasks fail to start, and anything that reads the dropped resource gets `AccessDenied`.
+
+For a removal, follow these steps:
+
+1. Agree one change window with both teams in it, and pause deploys for its length.
+1. Before your security team applies, plan this stack with the new input. The hash precondition errors out, so the plan shows no resource diff. It only validates the hash and the printed values, which you compare with the hash tag in your security team's plan. This stack's first reviewable plan comes after your security team's apply, so budget that review into the window, along with any Brainstore instance refresh. You can also run a preview-only plan with `-target` on the consuming modules. It skips `external_role_checks`, so it shows resource diffs. Never apply it.
+1. Your security team applies, then this stack applies immediately.
+1. To roll back before this stack has applied, your security team applies the previous input again, and this stack plans again.
+1. To roll back after this stack has applied, fully or partly, both sides revert. Your security team restores the previous input first, because restoring a grant is an addition. Then this stack restores its previous input and applies.
+
+During the window, running ECS tasks and Brainstore instances keep the secrets and settings they already loaded. New task starts, scale-outs, instance replacements and Lambda cold starts can fail. There's no two-phase removal mode.
+
+### Upgrading an external stack
+
+Both sides use the same module version. Upgrade your security team's call first and apply it, then upgrade this stack and apply it, back to back. If the release notes say the hashed inputs or the canonicalization changed, this stack's plans fail on the hash during the gap between those two applies. That's expected, and it ends when this stack applies at the new version. A plan on the old version fails the same way after your security team has upgraded.
+
+### If you forgot `create_iam = false`
+
+With `create_iam = true` on a new external stack, the role creates fail with `EntityAlreadyExists` only when your security team used the default names. With `override_iam_names` or custom paths, the creates succeed, the stack builds a second set of `braintrust`-tagged IAM next to the first, and the marker stores `true`. So check a new external stack's first plan for `aws_iam_role` creates before you apply it.
+
+If the apply failed on `EntityAlreadyExists`, the marker isn't there, because it waits for IAM. Set `create_iam = false` and plan again. That plan destroys whatever the failed apply created that external mode doesn't own. Typically that's `spiderman-DefaultRole` with its policy and attachment, since your security team doesn't create that role. It also includes the three TLS-only bucket policies (Brainstore, code bundle and Lambda responses), if the failed apply created them, because `manage_s3_bucket_policies` follows `create_iam`. Review that destroy list before you apply. Your security team must not write its own bucket policies on those buckets until this apply finishes. `DeleteBucketPolicy` removes the whole policy, so it would delete your security team's statements too.
+
+If the apply fully succeeded, the stack has a duplicate set of IAM and the marker holds `true`. A new stack has no data yet, so run `terraform destroy` on it and create it again with `create_iam = false`. If it partly succeeded, destroy the roles it created while `create_iam` is still `true`, before you flip it.
+
+### If the marker holds the wrong value
+
+This should only happen on a stack that applied a pre-release head without the marker's wait for IAM, or after a state edit. Recover only when `terraform state list` shows no `module.iam.aws_iam_role` other than `default`, so the stack really owns no IAM:
+
+1. Set `create_iam` to the intended value.
+1. Run `terraform plan -replace=terraform_data.iam_ownership_mode -out=marker.tfplan`. The postcondition runs at apply against the new value, so the plan doesn't fail on it.
+1. Confirm the plan replaces only the marker. When you switch to external mode, the `default` role and bucket policy destroys described in the previous entry are also expected.
+1. Run `terraform apply marker.tfplan`.
+
+`-replace` on the marker is otherwise one of the [bypasses](#what-stops-you-from-converting-a-stack), and it leads to the outage described there. Never use it on a stack whose state holds module-managed roles.
 
 ### Teardown
 
@@ -652,7 +784,7 @@ New required inputs, each taking the matching output of `modules/iam`:
 | `services` | `automation_cron_role_arn`, `billing_cron_role_arn`, `catchup_etl_role_arn`, `migrate_database_role_arn`, `automation_cron_schedule_role_arn`, `billing_cron_schedule_role_arn` and `catchup_etl_schedule_role_arn`. Also `quarantine_pruner_role_arn`, `quarantine_pruner_schedule_role_arn` and `quarantine_warmup_role_arn`, which default to `null`. Set each when its feature is on. The module refuses to plan without `quarantine_pruner_schedule_role_arn` when `enable_quarantine_pruner` is `true`. |
 | `brainstore-ec2` | `instance_profile_arn`, replacing `brainstore_iam_role_name`. The module no longer creates the instance profile or the Redis secret policy. |
 
-`modules/iam` itself has new required inputs, `region` and `account_id`, and new optional inputs, `iam_owner`, `override_iam_names`, `existing_iam`, `use_postgres_connection_override` and `postgres_connection_override_credentials_secret_arn`. The two required ones keep a standalone run's policy scopes from depending on whose credentials it uses, and a check fails if either differs from the provider's. The `storage` module has a new `manage_s3_bucket_policies` input, which defaults to `true`.
+`modules/iam` itself has new required inputs, `region` and `account_id`, and new optional inputs, `iam_owner`, `override_iam_names`, `existing_iam`, `use_postgres_connection_override` and `postgres_connection_override_credentials_secret_arn`. The two required ones keep a standalone run's policy scopes from depending on whose credentials it uses, and a check fails if either differs from the provider's. The `storage` module has a new `manage_s3_bucket_policies` input, and the `services` module has a new `manage_lambda_permissions` input. Both default to `true`, and the root module sets both from `create_iam`.
 
 Removed inputs, which now belong to `modules/iam` or are gone:
 
@@ -673,6 +805,8 @@ Removed inputs, which now belong to `modules/iam` or are gone:
 Each `modules/iam` output waits only for the policies of its own role, so the consumer still waits for the permissions it needs.
 
 `modules/iam` also exposes `role_names` and `instance_profile_names`, maps from each role or profile key to its default name. They're always filled in, and they carry no wait for any policy, so read the ARN outputs when a resource has to wait for a role.
+
+It also exposes `policy_inputs`, the canonical object that `BraintrustIAMConfigHash` is the hash of, and `external_role_checks`, which is always `null` and exists to carry the region and input-hash checks. Don't read `external_role_checks`. Reading it adds nothing: it is always `null`, and every role ARN output already waits for the upstream resources of every hashed input (see [Before you upgrade](#dont-feed-a-role-arn-back-into-the-module)).
 
 Removed outputs. `services-common` no longer creates these roles, so its outputs for them are gone. Read the matching `modules/iam` output instead:
 
