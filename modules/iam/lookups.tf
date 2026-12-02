@@ -66,6 +66,28 @@ locals {
   duplicate_role_names = distinct([for name in local.lowercase_role_names : name if length([for other in local.lowercase_role_names : other if other == name]) > 1])
 
   external_role_arns = { for key, role in data.aws_iam_role.external : key => role.arn }
+
+  # The region and input-hash checks, for the external_role_checks output. They
+  # cover only roles tagged customer, because a braintrust-tagged or untagged role
+  # already fails the ownership postconditions above, and its message should be the
+  # only one. Each entry names the role and what it carries, so the message can say
+  # which side to fix.
+  customer_tagged_roles = {
+    for key, role in data.aws_iam_role.external : key => role
+    if try(role.tags["BraintrustIAMOwner"], "") == "customer"
+  }
+
+  roles_with_wrong_region = [
+    for role in values(local.customer_tagged_roles) :
+    "${role.name} (${try(role.tags["BraintrustIAMDeploymentRegion"], "") == "" ? "no BraintrustIAMDeploymentRegion tag" : "region ${role.tags["BraintrustIAMDeploymentRegion"]}"})"
+    if try(role.tags["BraintrustIAMDeploymentRegion"], "") != var.region
+  ]
+
+  roles_with_wrong_inputs_hash = [
+    for role in values(local.customer_tagged_roles) :
+    "${role.name} (${try(role.tags["BraintrustIAMConfigHash"], "") == "" ? "no BraintrustIAMConfigHash tag" : "hash ${role.tags["BraintrustIAMConfigHash"]}"})"
+    if try(role.tags["BraintrustIAMConfigHash"], "") != local.policy_inputs_hash
+  ]
 }
 
 data "aws_iam_role" "external" {

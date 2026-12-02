@@ -110,8 +110,11 @@ resource "aws_cloudwatch_event_target" "quarantine_pruner_target" {
   arn       = aws_lambda_function.quarantine_pruner[0].arn
 }
 
+# External IAM mode (create_iam = false) writes no Lambda permission or S3 bucket
+# policy, because security owns them there. The rule above is disabled, so a stack
+# without this permission has no job that needs it.
 resource "aws_lambda_permission" "allow_quarantine_pruner_eventbridge" {
-  count = var.enable_quarantine_pruner ? 1 : 0
+  count = var.enable_quarantine_pruner && var.manage_lambda_permissions ? 1 : 0
 
   statement_id  = "AllowEventBridgeInvoke"
   action        = "lambda:InvokeFunction"

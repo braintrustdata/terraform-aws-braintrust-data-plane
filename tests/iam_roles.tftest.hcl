@@ -11,12 +11,17 @@ mock_provider "aws" {
   source = "./tests/mocks/aws"
 
   # External IAM mode looks roles up. This is a role and instance profile that
-  # security created, for the runs below with create_iam = false.
+  # security created, for the runs below with create_iam = false. Its hash tag is
+  # the one for modules/iam at its defaults, {"deployment_name":"bt-test"}.
   mock_data "aws_iam_role" {
     defaults = {
       arn  = "arn:aws:iam::123456789012:role/mock"
       path = "/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+      }
     }
   }
   mock_data "aws_iam_instance_profile" {

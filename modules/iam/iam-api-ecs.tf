@@ -56,7 +56,7 @@ resource "aws_iam_role_policy" "api_ecs_task_execution_secrets" {
             var.created_resources.redis_url_secret_arn,
           ],
           compact([try(var.function_secret_keys.secret_arn, null), try(var.service_token_secret_keys.secret_arn, null)]),
-          var.custom_ca_bundle_secret_arn == null ? [] : [var.custom_ca_bundle_secret_arn],
+          local.custom_ca_bundle_secret_arn == null ? [] : [local.custom_ca_bundle_secret_arn],
           var.internal_observability_enabled ? [var.created_resources.internal_observability_api_key_secret_arn] : [],
           [local.brainstore_license_key_secret_arn],
           local.braintrust_api_extra_secret_arns,
@@ -69,7 +69,7 @@ resource "aws_iam_role_policy" "api_ecs_task_execution_secrets" {
         ]
         Resource = concat(
           [local.kms_key_arn],
-          var.custom_ca_bundle_kms_key_arn == null ? [] : [var.custom_ca_bundle_kms_key_arn],
+          local.custom_ca_bundle_kms_key_arn == null ? [] : [local.custom_ca_bundle_kms_key_arn],
           local.brainstore_license_key_kms_key_arn == null ? [] : [local.brainstore_license_key_kms_key_arn],
         )
         Condition = {

@@ -57,11 +57,24 @@ module "braintrust-data-plane" {
   existing_private_subnet_3_id = "subnet-33333333333333333"
   existing_public_subnet_1_id  = "subnet-77777777777777777"
 
-  enable_quarantine_vpc                   = true
   existing_quarantine_vpc_id              = "vpc-22222222222222222"
   existing_quarantine_private_subnet_1_id = "subnet-44444444444444444"
   existing_quarantine_private_subnet_2_id = "subnet-55555555555555555"
   existing_quarantine_private_subnet_3_id = "subnet-66666666666666666"
+
+  # Feature gates. Your security team's modules/iam call must pass the same values,
+  # because they decide which roles exist and what each role may do. The plan fails
+  # when the two calls disagree (see "What does the module check?" in the README).
+  # Each gate is set here even where it matches the default, so the two calls are easy
+  # to compare. The module defaults brainstore_enable_export and enable_quarantine_vpc
+  # to true, and modules/iam defaults both to false, so a standalone call that leaves
+  # either one out builds roles that don't match this stack.
+  enable_quarantine_vpc             = true
+  enable_quarantine_pruner          = false
+  enable_brainstore_ec2_ssm         = false
+  brainstore_enable_export          = true
+  api_ecs_enable_execute_command    = false
+  ai_gateway_enable_execute_command = false
 
   # Optionally use a KMS key that you create. The module creates and then never
   # changes its own key otherwise. Your security team scopes the roles by key

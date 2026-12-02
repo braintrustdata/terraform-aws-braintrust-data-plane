@@ -32,7 +32,7 @@ resource "aws_iam_role_policy_attachment" "gateway_task_execution_default" {
 }
 
 resource "aws_iam_role_policy" "gateway_task_execution_custom_ca_bundle_secret" {
-  count = var.create_iam && local.create_ai_gateway && var.custom_ca_bundle_secret_arn != null ? 1 : 0
+  count = var.create_iam && local.create_ai_gateway && local.custom_ca_bundle_secret_arn != null ? 1 : 0
 
   name = "${var.deployment_name}-gateway-task-exec-custom-ca"
   role = aws_iam_role.gateway_task_execution[0].id
@@ -46,16 +46,16 @@ resource "aws_iam_role_policy" "gateway_task_execution_custom_ca_bundle_secret" 
           Action = [
             "secretsmanager:GetSecretValue",
           ]
-          Resource = var.custom_ca_bundle_secret_arn
+          Resource = local.custom_ca_bundle_secret_arn
         }
       ],
-      var.custom_ca_bundle_kms_key_arn == null ? [] : [
+      local.custom_ca_bundle_kms_key_arn == null ? [] : [
         {
           Effect = "Allow"
           Action = [
             "kms:Decrypt",
           ]
-          Resource = var.custom_ca_bundle_kms_key_arn
+          Resource = local.custom_ca_bundle_kms_key_arn
           Condition = {
             StringEquals = {
               "kms:ViaService" = "secretsmanager.${data.aws_region.current.region}.amazonaws.com"
@@ -154,7 +154,7 @@ resource "aws_iam_role" "gateway_task" {
 }
 
 resource "aws_iam_role_policy" "gateway_task_usage_signing" {
-  count = var.create_iam && local.create_ai_gateway && var.ai_gateway_usage_signing_key != null ? 1 : 0
+  count = var.create_iam && local.create_ai_gateway && local.ai_gateway_usage_signing_key_arn != null ? 1 : 0
 
   name = "GatewayUsageSigning"
   role = aws_iam_role.gateway_task[0].id
@@ -164,7 +164,7 @@ resource "aws_iam_role_policy" "gateway_task_usage_signing" {
     Statement = [{
       Effect   = "Allow"
       Action   = ["kms:Sign"]
-      Resource = var.ai_gateway_usage_signing_key.arn
+      Resource = local.ai_gateway_usage_signing_key_arn
       Condition = {
         StringEquals = {
           "kms:SigningAlgorithm" = "RSASSA_PKCS1_V1_5_SHA_256"
@@ -212,7 +212,7 @@ resource "aws_iam_role_policy" "gateway_task_usage_event_kms_access" {
     Statement = [{
       Effect   = "Allow"
       Action   = local.gateway_usage_event_kms_actions
-      Resource = [var.existing_brainstore_s3_bucket_kms_key_arn != null ? var.existing_brainstore_s3_bucket_kms_key_arn : local.kms_key_arn]
+      Resource = [local.existing_brainstore_s3_bucket_kms_key_arn != null ? local.existing_brainstore_s3_bucket_kms_key_arn : local.kms_key_arn]
       Condition = {
         StringEquals = {
           "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"

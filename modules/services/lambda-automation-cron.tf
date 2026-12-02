@@ -120,7 +120,12 @@ resource "aws_cloudwatch_event_target" "automation_cron_target" {
   arn       = aws_lambda_function.automation_cron.arn
 }
 
+# External IAM mode (create_iam = false) writes no Lambda permission or S3 bucket
+# policy, because security owns them there. The rule above is disabled, so a stack
+# without this permission has no job that needs it.
 resource "aws_lambda_permission" "allow_automation_cron_eventbridge" {
+  count = var.manage_lambda_permissions ? 1 : 0
+
   statement_id  = "AllowEventBridgeInvoke"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.automation_cron.function_name

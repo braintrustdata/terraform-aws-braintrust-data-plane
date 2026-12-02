@@ -51,8 +51,22 @@ locals {
   # managed call, "customer" when security runs the module on its own. Merged
   # last so callers can't override it. Each variant keeps the merge order of the
   # tags it extends.
-  iam_tags                      = merge(local.common_tags, { BraintrustIAMOwner = var.iam_owner })
-  iam_tags_deployment_name_wins = merge(local.common_tags_deployment_name_wins, { BraintrustIAMOwner = var.iam_owner })
+  iam_tags                      = merge(local.common_tags, { BraintrustIAMOwner = var.iam_owner }, local.input_match_tags)
+  iam_tags_deployment_name_wins = merge(local.common_tags_deployment_name_wins, { BraintrustIAMOwner = var.iam_owner }, local.input_match_tags)
+
+  # These tie security's standalone call to infrastructure's external call. The
+  # roles carry the region their policies were built for and a hash of the inputs
+  # that shape them, and infrastructure's plan checks both (see the
+  # external_role_checks output). Only the standalone call sets them. The managed
+  # call looks nothing up, and tags on every managed role would add an in-place
+  # update to each of them in the v8 apply. They come after the owner tag, so a
+  # caller tag can't override them. Terraform sees this local as configuration on
+  # every role even when it is empty, so every role depends on every hashed input,
+  # and a caller resource that reads a role ARN output can't feed a hashed input.
+  input_match_tags = local.is_standalone_call ? {
+    BraintrustIAMDeploymentRegion = var.region
+    BraintrustIAMConfigHash       = local.policy_inputs_hash
+  } : {}
 
   # Default role names are defined once, here. override_iam_names changes only
   # the entries it lists, and role_names below is what a role takes its name
@@ -127,12 +141,28 @@ locals {
   # The root's kms_key_arn defaults to "" and the root converts that to null
   # before calling this module. Security may copy the "" onto a standalone call,
   # so an empty string means no caller key here too.
-  caller_kms_key_arn                 = var.kms_key_arn == "" ? null : var.kms_key_arn
+  caller_kms_key_arn = var.kms_key_arn == "" ? null : var.kms_key_arn
+
+  # The same for every other optional string that a policy or the inputs hash
+  # reads. A policy can tell "" from null, as in a null check or a list built from
+  # the value, and the hash can't, so the policies and the hash both read these
+  # normalized values. Otherwise "" could drop a grant while the hash still matched.
+  custom_ca_bundle_secret_arn                         = var.custom_ca_bundle_secret_arn == "" ? null : var.custom_ca_bundle_secret_arn
+  custom_ca_bundle_kms_key_arn                        = var.custom_ca_bundle_kms_key_arn == "" ? null : var.custom_ca_bundle_kms_key_arn
+  existing_brainstore_s3_bucket_arn                   = var.existing_brainstore_s3_bucket_arn == "" ? null : var.existing_brainstore_s3_bucket_arn
+  existing_brainstore_s3_bucket_kms_key_arn           = var.existing_brainstore_s3_bucket_kms_key_arn == "" ? null : var.existing_brainstore_s3_bucket_kms_key_arn
+  existing_quarantine_vpc_id                          = var.existing_quarantine_vpc_id == "" ? null : var.existing_quarantine_vpc_id
+  existing_attachment_s3_bucket_arn                   = var.existing_attachment_s3_bucket_arn == "" ? null : var.existing_attachment_s3_bucket_arn
+  existing_attachment_s3_bucket_kms_key_arn           = var.existing_attachment_s3_bucket_kms_key_arn == "" ? null : var.existing_attachment_s3_bucket_kms_key_arn
+  postgres_connection_override_credentials_secret_arn = var.postgres_connection_override_credentials_secret_arn == "" ? null : var.postgres_connection_override_credentials_secret_arn
+  ai_gateway_usage_signing_key_arn                    = try(var.ai_gateway_usage_signing_key.arn, null) == "" ? null : try(var.ai_gateway_usage_signing_key.arn, null)
+  existing_brainstore_license_key_kms_key_arn         = try(var.existing_brainstore_license_key_secret.kms_key_arn, null) == "" ? null : try(var.existing_brainstore_license_key_secret.kms_key_arn, null)
+
   kms_key_arn                        = local.caller_kms_key_arn != null ? local.caller_kms_key_arn : var.created_resources.kms_key_arn
   brainstore_license_key_secret_arn  = var.existing_brainstore_license_key_secret != null ? var.existing_brainstore_license_key_secret.arn : var.created_resources.brainstore_license_key_secret_arn
-  brainstore_license_key_kms_key_arn = var.existing_brainstore_license_key_secret != null ? var.existing_brainstore_license_key_secret.kms_key_arn : null
-  brainstore_s3_bucket_arn           = var.existing_brainstore_s3_bucket_arn != null ? var.existing_brainstore_s3_bucket_arn : var.created_resources.brainstore_s3_bucket_arn
-  quarantine_vpc_id                  = var.existing_quarantine_vpc_id != null ? var.existing_quarantine_vpc_id : var.created_resources.quarantine_vpc_id
+  brainstore_license_key_kms_key_arn = local.existing_brainstore_license_key_kms_key_arn
+  brainstore_s3_bucket_arn           = local.existing_brainstore_s3_bucket_arn != null ? local.existing_brainstore_s3_bucket_arn : var.created_resources.brainstore_s3_bucket_arn
+  quarantine_vpc_id                  = local.existing_quarantine_vpc_id != null ? local.existing_quarantine_vpc_id : var.created_resources.quarantine_vpc_id
 
   # Strip optional :json-key:version-stage:version-id so IAM Resource is the secret ARN.
   braintrust_api_extra_secret_arns = [
@@ -144,6 +174,104 @@ locals {
 
   # OIDC issuer URL for the EKS cluster, for the IRSA trust on the shared API and Brainstore roles.
   eks_oidc_issuer_url = var.eks_cluster_arn != null && var.enable_eks_irsa ? data.aws_eks_cluster.cluster[0].identity[0].oidc[0].issuer : null
+}
+
+# The inputs that shape the policies, canonicalized so that equal intent gives an
+# equal hash. Security's standalone call and the stack's external call both build
+# this from their own variables, and the hash is a tag on the roles security
+# creates. Every variable of this module belongs to one class (see the comment
+# above the feature gates in variables.tf), and only the hashed class is here.
+#
+# Canonicalization:
+#   - An optional string maps "" to null, because the root defaults some inputs to
+#     "" where security may pass null.
+#   - A boolean is compared with true, so null and false agree.
+#   - A list is sorted and deduplicated, and a null list is empty. Order and
+#     duplicates don't change the permissions.
+#   - The two extra-secret lists stay separate, because they grant different roles.
+#     Only the secret ARN counts, not the environment variable name or a :json-key:
+#     suffix.
+#   - Two inputs only shape a policy when another input turns them on, so each is
+#     null while its gate is off. A leftover value on one side then doesn't fail a
+#     plan whose policies match. Nothing else is nulled, because a wrong entry
+#     would hide a real mismatch. postgres_connection_override_credentials_secret_arn
+#     isn't gated: scopes.tf uses it without checking use_postgres_connection_override.
+#   - A default value is dropped before hashing. With every input at its default
+#     the hashed JSON is exactly {"deployment_name":"<name>"}, so a later release
+#     that adds a hashed input with an off default doesn't change any existing
+#     stack's hash. A default-off input and an absent one look the same.
+#
+# The key list and this canonicalization are part of the module's interface. A
+# change to either changes every external stack's hash, and
+# pins_config_hash_inputs_and_value fails when one does. A release that makes the
+# change must say so in its notes. See MIGRATION_V8.md.
+locals {
+  policy_input_booleans = {
+    use_deployment_mode_external_eks  = var.use_deployment_mode_external_eks
+    internal_observability_enabled    = var.internal_observability_enabled
+    enable_quarantine_vpc             = var.enable_quarantine_vpc
+    enable_quarantine_pruner          = var.enable_quarantine_pruner
+    enable_brainstore_ec2_ssm         = var.enable_brainstore_ec2_ssm
+    brainstore_enable_export          = var.brainstore_enable_export
+    api_ecs_enable_execute_command    = var.api_ecs_enable_execute_command
+    ai_gateway_enable_execute_command = var.ai_gateway_enable_execute_command
+    use_postgres_connection_override  = var.use_postgres_connection_override
+  }
+
+  policy_input_strings = {
+    kms_key_arn                                         = local.caller_kms_key_arn
+    custom_ca_bundle_secret_arn                         = local.custom_ca_bundle_secret_arn
+    custom_ca_bundle_kms_key_arn                        = local.custom_ca_bundle_kms_key_arn
+    existing_brainstore_s3_bucket_arn                   = local.existing_brainstore_s3_bucket_arn
+    existing_brainstore_s3_bucket_kms_key_arn           = local.existing_brainstore_s3_bucket_kms_key_arn
+    existing_attachment_s3_bucket_arn                   = local.existing_attachment_s3_bucket_arn
+    existing_attachment_s3_bucket_kms_key_arn           = local.existing_attachment_s3_bucket_kms_key_arn
+    existing_quarantine_vpc_id                          = local.existing_quarantine_vpc_id
+    postgres_connection_override_credentials_secret_arn = local.postgres_connection_override_credentials_secret_arn
+    diagnostics_transcript_log_group_name               = var.diagnostics_transcript_log_group_name
+    ai_gateway_usage_signing_key_arn                    = local.ai_gateway_usage_signing_key_arn
+  }
+
+  policy_input_lists = {
+    external_attachment_s3_bucket_arns         = var.external_attachment_s3_bucket_arns
+    external_attachment_s3_bucket_kms_key_arns = var.external_attachment_s3_bucket_kms_key_arns
+    braintrust_api_extra_secret_arns           = local.braintrust_api_extra_secret_arns
+    ai_gateway_extra_secret_arns               = local.ai_gateway_extra_secret_arns
+  }
+
+  canonical_policy_booleans = { for name, value in local.policy_input_booleans : name => value == true }
+  canonical_policy_strings  = { for name, value in local.policy_input_strings : name => value == "" ? null : value }
+  canonical_policy_lists    = { for name, value in local.policy_input_lists : name => sort(distinct(coalesce(value, []))) }
+
+  policy_input_values = merge(
+    local.canonical_policy_booleans,
+    local.canonical_policy_strings,
+    local.canonical_policy_lists,
+    {
+      deployment_name = var.deployment_name
+
+      # The license secret is the only nested input. Its KMS key is an optional string too.
+      existing_brainstore_license_key_secret = var.existing_brainstore_license_key_secret == null ? null : {
+        arn         = var.existing_brainstore_license_key_secret.arn
+        kms_key_arn = local.existing_brainstore_license_key_kms_key_arn
+      }
+
+      # Each of these shapes a policy only when its gate is on. They replace the
+      # entries of the same name above.
+      existing_quarantine_vpc_id = local.canonical_policy_booleans.enable_quarantine_vpc ? local.canonical_policy_strings.existing_quarantine_vpc_id : null
+      diagnostics_transcript_log_group_name = (
+        local.canonical_policy_booleans.api_ecs_enable_execute_command
+        || local.canonical_policy_booleans.ai_gateway_enable_execute_command
+        || local.canonical_policy_booleans.enable_brainstore_ec2_ssm
+      ) ? local.canonical_policy_strings.diagnostics_transcript_log_group_name : null
+    },
+  )
+
+  # Keeps only the inputs that aren't null, false or empty. The length test is
+  # needed because sort(distinct()) returns a list(string), and comparing it with
+  # [] is true for every list, empty or not.
+  policy_inputs      = { for name, value in local.policy_input_values : name => value if value != null && value != false && !(can(length(value)) && try(length(value) == 0, false)) }
+  policy_inputs_hash = sha256(jsonencode(local.policy_inputs))
 }
 
 data "aws_eks_cluster" "cluster" {

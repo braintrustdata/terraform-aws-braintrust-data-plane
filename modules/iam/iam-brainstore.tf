@@ -4,8 +4,8 @@ locals {
   # exist only when Brainstore runs on EC2.
   brainstore_role_license_key_secret_arn           = local.create_brainstore_ec2 ? local.brainstore_license_key_secret_arn : null
   brainstore_role_license_key_kms_key_arn          = local.create_brainstore_ec2 ? local.brainstore_license_key_kms_key_arn : null
-  brainstore_role_custom_ca_bundle_secret          = local.create_brainstore_ec2 ? var.custom_ca_bundle_secret_arn : null
-  brainstore_role_custom_ca_bundle_kms_key         = local.create_brainstore_ec2 ? var.custom_ca_bundle_kms_key_arn : null
+  brainstore_role_custom_ca_bundle_secret          = local.create_brainstore_ec2 ? local.custom_ca_bundle_secret_arn : null
+  brainstore_role_custom_ca_bundle_kms_key         = local.create_brainstore_ec2 ? local.custom_ca_bundle_kms_key_arn : null
   brainstore_role_function_keyring_secret_arn      = local.create_brainstore_ec2 ? try(var.function_secret_keys.secret_arn, null) : null
   brainstore_role_service_token_keyring_secret_arn = local.create_brainstore_ec2 ? try(var.service_token_secret_keys.secret_arn, null) : null
 }
@@ -310,9 +310,9 @@ resource "aws_iam_role_policy" "brainstore_kms_policy" {
           "kms:GenerateDataKey*",
           "kms:DescribeKey"
         ]
-        Resource = var.existing_brainstore_s3_bucket_kms_key_arn != null ? [
+        Resource = local.existing_brainstore_s3_bucket_kms_key_arn != null ? [
           local.kms_key_arn,
-          var.existing_brainstore_s3_bucket_kms_key_arn,
+          local.existing_brainstore_s3_bucket_kms_key_arn,
         ] : [local.kms_key_arn]
       }
     ]

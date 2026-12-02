@@ -4,8 +4,11 @@
 # its variable validations or lookups. The last two plan the root module.
 #
 # With create_iam = false the module looks roles up. The mock returns a role that
-# security created, with the customer owner tag. A run overrides one lookup when
-# it needs a different ARN, path or tag. The ownership-tag cases are in
+# security created, with the customer owner tag and the region and input-hash tags
+# that security's standalone call sets. The hash is the one for modules/iam at its
+# defaults, {"deployment_name":"bt-test"}. A run that sets another hashed input
+# overrides every lookup with its own hash, and a run that needs a different ARN,
+# path or tag overrides one lookup. The ownership-tag cases are in
 # iam_external_mode.tftest.hcl.
 
 mock_provider "aws" {
@@ -17,7 +20,11 @@ mock_provider "aws" {
     defaults = {
       arn  = "arn:aws:iam::123456789012:role/mock"
       path = "/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+      }
     }
   }
   mock_data "aws_iam_instance_profile" {
@@ -226,6 +233,20 @@ run "resolves_default_names_when_both_maps_are_empty" {
     existing_quarantine_vpc_id = "vpc-0123456789abcdef0"
   }
 
+  # This run sets hashed inputs, so every lookup carries the hash for them.
+  override_data {
+    target = data.aws_iam_role.external
+    values = {
+      arn  = "arn:aws:iam::123456789012:role/mock"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "ed2b6267a8c5217bce7de1e7db6439011e24b9b1dff7504d97fec2d154c08f23"
+      }
+    }
+  }
+
   assert {
     condition = toset(keys(data.aws_iam_role.external)) == toset([
       "api_handler", "api_ecs_task_execution", "brainstore", "quarantine_invoke", "quarantine_function",
@@ -283,7 +304,11 @@ run "applies_sparse_name_and_path_overrides_to_lookups" {
     values = {
       arn  = "arn:aws:iam::123456789012:role/security/example-api"
       path = "/security/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+      }
     }
   }
 
@@ -355,7 +380,11 @@ run "reads_existing_iam_references_back" {
     values = {
       arn  = "arn:aws:iam::123456789012:role/security/example-gateway"
       path = "/security/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+      }
     }
   }
 
@@ -394,7 +423,11 @@ run "rejects_existing_iam_arn_that_the_lookup_doesnt_return" {
     values = {
       arn  = "arn:aws:iam::123456789012:role/other/example-gateway"
       path = "/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+      }
     }
   }
 
@@ -414,7 +447,11 @@ run "rejects_role_in_another_account" {
     values = {
       arn  = "arn:aws:iam::999999999999:role/bt-test-APIHandlerRole"
       path = "/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+      }
     }
   }
 
@@ -434,7 +471,11 @@ run "rejects_role_in_another_partition" {
     values = {
       arn  = "arn:aws-cn:iam::123456789012:role/bt-test-APIHandlerRole"
       path = "/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+      }
     }
   }
 
@@ -454,7 +495,11 @@ run "rejects_role_with_a_path_that_differs_from_the_expected_one" {
     values = {
       arn  = "arn:aws:iam::123456789012:role/bt-test-APIHandlerRole"
       path = "/other/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+      }
     }
   }
 
@@ -520,7 +565,11 @@ run "rejects_scheduler_roles_that_share_an_existing_iam_arn" {
     values = {
       arn  = "arn:aws:iam::123456789012:role/shared-schedule"
       path = "/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+      }
     }
   }
 
@@ -529,7 +578,11 @@ run "rejects_scheduler_roles_that_share_an_existing_iam_arn" {
     values = {
       arn  = "arn:aws:iam::123456789012:role/shared-schedule"
       path = "/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+      }
     }
   }
 
@@ -685,7 +738,11 @@ run "accepts_override_path_that_matches_existing_iam" {
     values = {
       arn  = "arn:aws:iam::123456789012:role/security/bt-test-APIHandlerRole"
       path = "/security/"
-      tags = { BraintrustIAMOwner = "customer" }
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+      }
     }
   }
 
@@ -779,4 +836,451 @@ run "rejects_existing_iam_when_the_root_creates_iam" {
   }
 
   expect_failures = [var.existing_iam]
+}
+
+# Input-match tags. Security's standalone call tags what it creates with the region
+# and a hash of the inputs that shape the policies, and infrastructure's external
+# call compares both with the roles it looks up (external_role_checks in
+# modules/iam/outputs.tf). The hashes below are computed outside Terraform, from
+# the canonical JSON of each input set, so these runs pin the canonicalization too.
+
+run "tags_standalone_roles_with_region_and_inputs_hash" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                   = "customer"
+    enable_quarantine_vpc       = true
+    enable_quarantine_pruner    = true
+    existing_quarantine_vpc_id  = "vpc-0123456789abcdef0"
+    custom_ca_bundle_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/ca-bundle-AbCdEf"
+    brainstore_enable_export    = true
+    # Standalone-only inputs stay out of the hash, and a caller tag can't override the input tags.
+    permissions_boundary_arn   = "arn:aws:iam::123456789012:policy/boundary"
+    s3_export_assume_role_arns = ["arn:aws:iam::123456789012:role/export"]
+    custom_tags = {
+      BraintrustIAMDeploymentRegion = "eu-west-1"
+      BraintrustIAMConfigHash       = "not-the-hash"
+    }
+  }
+
+  assert {
+    condition = alltrue([
+      for tags in [
+        aws_iam_role.db_monitoring[0].tags,
+        aws_iam_role.brainstore_deployment_waiter[0].tags,
+        aws_iam_role.api_ecs_task_execution[0].tags,
+        aws_iam_role.gateway_task_execution[0].tags,
+        aws_iam_role.gateway_task[0].tags,
+        aws_iam_role.api_handler[0].tags,
+        aws_iam_role.brainstore[0].tags,
+        aws_iam_role.quarantine_invoke[0].tags,
+        aws_iam_role.quarantine_function[0].tags,
+        aws_iam_policy.api_handler[0].tags,
+        aws_iam_policy.api_handler_quarantine[0].tags,
+        aws_iam_instance_profile.brainstore[0].tags,
+        aws_iam_role.automation_cron[0].tags,
+        aws_iam_role.billing_cron[0].tags,
+        aws_iam_role.catchup_etl[0].tags,
+        aws_iam_role.migrate_database[0].tags,
+        aws_iam_role.quarantine_pruner[0].tags,
+        aws_iam_role.quarantine_warmup[0].tags,
+        aws_iam_role.automation_cron_schedule[0].tags,
+        aws_iam_role.billing_cron_schedule[0].tags,
+        aws_iam_role.catchup_etl_schedule[0].tags,
+        aws_iam_role.quarantine_pruner_schedule[0].tags,
+      ] : tags.BraintrustIAMDeploymentRegion == "us-east-1" && tags.BraintrustIAMConfigHash == "e869991537039bffd5557e132cf9cd3278d7e96d56575353a4e078bb61174b2f"
+    ])
+    error_message = "Every role, managed policy and instance profile in a standalone run must carry the region and the inputs hash, and a caller tag must not override either."
+  }
+}
+
+run "omits_input_tags_on_managed_call" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    enable_quarantine_vpc = true
+    created_resources = {
+      kms_key_arn                       = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
+      database_secret_arn               = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/DatabaseSecret-AbCdEf"
+      database_url_secret_arn           = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/DatabaseUrl-AbCdEf"
+      function_tools_secret_arn         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/FunctionToolsSecret-AbCdEf"
+      redis_url_secret_arn              = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/RedisUrl-AbCdEf"
+      brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/brainstore/license-key-AbCdEf"
+      brainstore_s3_bucket_arn          = "arn:aws:s3:::bt-test-brainstore-1"
+      code_bundle_s3_bucket_arn         = "arn:aws:s3:::bt-test-code-bundles-1"
+      lambda_responses_s3_bucket_arn    = "arn:aws:s3:::bt-test-lambda-responses-1"
+      quarantine_vpc_id                 = "vpc-87654321"
+    }
+    brainstore_deployment_log_group_arn = "arn:aws:logs:us-east-1:123456789012:log-group:/braintrust/bt-test/bt-test-BrainstoreDeployment"
+    brainstore_asg_names                = ["bt-test-brainstore-reader-123"]
+  }
+
+  # The managed call looks nothing up, and tags on every managed role would add an
+  # in-place update to each of them in the v8 apply.
+  assert {
+    condition = alltrue([
+      for tags in [
+        aws_iam_role.api_handler[0].tags,
+        aws_iam_role.brainstore[0].tags,
+        aws_iam_role.billing_cron_schedule[0].tags,
+        aws_iam_policy.api_handler[0].tags,
+        aws_iam_instance_profile.brainstore[0].tags,
+      ] : tags.BraintrustIAMOwner == "braintrust" && !contains(keys(tags), "BraintrustIAMDeploymentRegion") && !contains(keys(tags), "BraintrustIAMConfigHash")
+    ])
+    error_message = "The managed call must set neither input tag."
+  }
+}
+
+# The external call computes the same hash as the standalone call for the same
+# inputs. Passing means the lookups' hash tag, pinned from the standalone run
+# above, equals the hash this call computes. The standalone call also sets inputs
+# that are standalone only, which stay out of the hash.
+run "computes_same_inputs_hash_on_both_calls" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    create_iam                  = false
+    enable_quarantine_vpc       = true
+    enable_quarantine_pruner    = true
+    existing_quarantine_vpc_id  = "vpc-0123456789abcdef0"
+    custom_ca_bundle_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/ca-bundle-AbCdEf"
+    brainstore_enable_export    = true
+  }
+
+  override_data {
+    target = data.aws_iam_role.external
+    values = {
+      arn  = "arn:aws:iam::123456789012:role/mock"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "e869991537039bffd5557e132cf9cd3278d7e96d56575353a4e078bb61174b2f"
+      }
+    }
+  }
+
+  assert {
+    condition     = jsonencode(output.policy_inputs) == "{\"brainstore_enable_export\":true,\"custom_ca_bundle_secret_arn\":\"arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/ca-bundle-AbCdEf\",\"deployment_name\":\"bt-test\",\"enable_quarantine_pruner\":true,\"enable_quarantine_vpc\":true,\"existing_quarantine_vpc_id\":\"vpc-0123456789abcdef0\"}"
+    error_message = "The external call must canonicalize the same inputs as the standalone call."
+  }
+}
+
+# The reference for the run below: every optional string left unset.
+run "renders_brainstore_secrets_policy_with_optional_strings_unset" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner = "customer"
+  }
+
+  assert {
+    condition     = strcontains(aws_iam_role_policy.brainstore_secrets_access[0].policy, "DatabaseSecret-*") && sha256(aws_iam_role_policy.brainstore_secrets_access[0].policy) == "99972b492c616cccb67af1a2e8d18522cefcd6592e5b37731edd4644e2a4671e"
+    error_message = "With no override secret, the Brainstore secrets policy must grant the module-created database secret. The pinned hash is the SHA-256 of its JSON, which the next run compares."
+  }
+}
+
+# An empty string means unset for the policies as well as the hash. Otherwise "" could
+# drop a grant, such as the module-created database secret, while the hash still matched.
+run "treats_empty_and_null_inputs_alike_in_hash" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                                           = "customer"
+    kms_key_arn                                         = ""
+    custom_ca_bundle_secret_arn                         = ""
+    custom_ca_bundle_kms_key_arn                        = ""
+    existing_brainstore_s3_bucket_arn                   = ""
+    existing_brainstore_s3_bucket_kms_key_arn           = ""
+    existing_attachment_s3_bucket_arn                   = ""
+    existing_attachment_s3_bucket_kms_key_arn           = ""
+    existing_quarantine_vpc_id                          = ""
+    postgres_connection_override_credentials_secret_arn = ""
+    existing_brainstore_license_key_secret              = null
+  }
+
+  assert {
+    condition     = jsonencode(output.policy_inputs) == "{\"deployment_name\":\"bt-test\"}" && aws_iam_role.api_handler[0].tags.BraintrustIAMConfigHash == "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+    error_message = "An empty string must hash the same as an input that is left out."
+  }
+
+  assert {
+    condition     = sha256(aws_iam_role_policy.brainstore_secrets_access[0].policy) == "99972b492c616cccb67af1a2e8d18522cefcd6592e5b37731edd4644e2a4671e"
+    error_message = "An empty string must render the same Brainstore secrets policy as an unset input."
+  }
+}
+
+# The license secret is the one nested input. Its KMS key is an optional string like
+# the others, so an empty one counts as unset.
+run "treats_empty_license_kms_key_as_unset_in_hash" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner = "customer"
+    existing_brainstore_license_key_secret = {
+      arn         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/license-AbCdEf"
+      kms_key_arn = ""
+    }
+  }
+
+  assert {
+    condition     = jsonencode(output.policy_inputs) == "{\"deployment_name\":\"bt-test\",\"existing_brainstore_license_key_secret\":{\"arn\":\"arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/license-AbCdEf\",\"kms_key_arn\":null}}" && aws_iam_role.api_handler[0].tags.BraintrustIAMConfigHash == "e16d43e2bbd59431b4d5e8ec618f2ccf48837273852ca92c2766f0c636e64b31"
+    error_message = "An empty license KMS key must hash like a missing one."
+  }
+}
+
+# Order and duplicates change no permission, so they change no hash. An extra
+# secret's environment variable name and :json-key: suffix change none either.
+run "ignores_list_order_in_inputs_hash" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                          = "customer"
+    external_attachment_s3_bucket_arns = ["arn:aws:s3:::external-b", "arn:aws:s3:::external-a", "arn:aws:s3:::external-b"]
+    braintrust_api_extra_secrets = [
+      { name = "TWO", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/extra-two-AbCdEf:key::" },
+      { name = "ONE", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/extra-one-AbCdEf" },
+      { name = "ONE_AGAIN", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/extra-one-AbCdEf:other::" },
+    ]
+  }
+
+  assert {
+    condition     = jsonencode(output.policy_inputs) == "{\"braintrust_api_extra_secret_arns\":[\"arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/extra-one-AbCdEf\",\"arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/extra-two-AbCdEf\"],\"deployment_name\":\"bt-test\",\"external_attachment_s3_bucket_arns\":[\"arn:aws:s3:::external-a\",\"arn:aws:s3:::external-b\"]}" && aws_iam_role.api_handler[0].tags.BraintrustIAMConfigHash == "b34c51c4030bcadceda8edb89929cadf89c728dab936b2c0454a6fb2ff7e234e"
+    error_message = "The hash must sort and deduplicate list inputs and count only each extra secret's ARN."
+  }
+}
+
+# The API and gateway execution roles read different secrets, so a secret moved from
+# one list to the other must change the hash.
+run "distinguishes_extra_secret_lists_in_hash" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                          = "customer"
+    external_attachment_s3_bucket_arns = ["arn:aws:s3:::external-a", "arn:aws:s3:::external-b"]
+    braintrust_api_extra_secrets       = [{ name = "TWO", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/extra-two-AbCdEf" }]
+    ai_gateway_extra_secrets           = [{ name = "ONE", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/extra-one-AbCdEf" }]
+  }
+
+  assert {
+    condition     = aws_iam_role.api_handler[0].tags.BraintrustIAMConfigHash == "44b9db3927ac484596a0c4ca80f2af1fb93bc1b1d4856809ffde4afd596674f3" && "44b9db3927ac484596a0c4ca80f2af1fb93bc1b1d4856809ffde4afd596674f3" != "b34c51c4030bcadceda8edb89929cadf89c728dab936b2c0454a6fb2ff7e234e"
+    error_message = "Moving a secret from the API list to the gateway list must change the hash."
+  }
+}
+
+# With every input at its default the hashed JSON is exactly the deployment name, so
+# a later release that adds a hashed input with an off default changes no existing
+# stack's hash. The set below names each default explicitly, empty lists included.
+run "drops_default_inputs_from_config_hash" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                                  = "customer"
+    enable_quarantine_vpc                      = false
+    enable_quarantine_pruner                   = false
+    brainstore_enable_export                   = false
+    use_postgres_connection_override           = false
+    external_attachment_s3_bucket_arns         = []
+    external_attachment_s3_bucket_kms_key_arns = []
+    braintrust_api_extra_secrets               = []
+    ai_gateway_extra_secrets                   = []
+  }
+
+  assert {
+    condition     = jsonencode(output.policy_inputs) == "{\"deployment_name\":\"bt-test\"}"
+    error_message = "An all-default input set must hash the JSON that holds only the deployment name."
+  }
+
+  assert {
+    condition     = aws_iam_role.api_handler[0].tags.BraintrustIAMConfigHash == sha256("{\"deployment_name\":\"bt-test\"}")
+    error_message = "The hash tag must be the SHA-256 of the canonical JSON."
+  }
+}
+
+# existing_quarantine_vpc_id shapes a policy only with quarantine on, and only the
+# two quarantine policies read it. A leftover value on one call, with quarantine off,
+# must not fail a plan whose policies match.
+run "ignores_quarantine_vpc_id_when_quarantine_is_off" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                  = "customer"
+    enable_quarantine_vpc      = false
+    existing_quarantine_vpc_id = "vpc-0123456789abcdef0"
+  }
+
+  assert {
+    condition     = jsonencode(output.policy_inputs) == "{\"deployment_name\":\"bt-test\"}" && aws_iam_role.api_handler[0].tags.BraintrustIAMConfigHash == "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+    error_message = "A quarantine VPC ID with quarantine off must stay out of the hash."
+  }
+
+  assert {
+    condition     = length(aws_iam_policy.api_handler_quarantine) == 0 && length(aws_iam_role_policy.quarantine_warmup) == 0
+    error_message = "With quarantine off, no policy may read the quarantine VPC ID, which is why it stays out of the hash."
+  }
+}
+
+# The transcript log group shapes a policy only when ECS Exec or Brainstore SSM is on.
+run "ignores_transcript_log_group_when_no_exec_or_ssm_gate_is_on" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                             = "customer"
+    diagnostics_transcript_log_group_name = "/braintrust/bt-test/diagnostics"
+  }
+
+  assert {
+    condition     = jsonencode(output.policy_inputs) == "{\"deployment_name\":\"bt-test\"}" && aws_iam_role.api_handler[0].tags.BraintrustIAMConfigHash == "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+    error_message = "A transcript log group with ECS Exec and Brainstore SSM off must stay out of the hash."
+  }
+
+  assert {
+    condition = (
+      length(aws_iam_role_policy.brainstore_diagnostics_transcripts) == 0
+      && length(aws_iam_role_policy.api_handler_diagnostics_transcripts) == 0
+      && length(aws_iam_role_policy.gateway_task_diagnostics_transcripts) == 0
+      && length(aws_iam_role_policy.gateway_task_diagnostics_execute_command) == 0
+    )
+    error_message = "With every Exec and SSM gate off, no policy may read the transcript log group, which is why it stays out of the hash."
+  }
+}
+
+run "includes_transcript_log_group_when_one_gate_is_on" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                             = "customer"
+    enable_brainstore_ec2_ssm             = true
+    diagnostics_transcript_log_group_name = "/braintrust/bt-test/diagnostics"
+  }
+
+  assert {
+    condition     = aws_iam_role.api_handler[0].tags.BraintrustIAMConfigHash == "736a5b69ab71d47ac5eb86dde2c759421e8f006b5ca7695807996e06479f9925" && length(aws_iam_role_policy.brainstore_diagnostics_transcripts) == 1
+    error_message = "With a gate on, the transcript log group must be in the hash, and a policy must read it."
+  }
+}
+
+# The hashed key list and the canonicalization are part of the module's interface
+# from v8.0.0, because they decide every external stack's hash. A release that
+# changes either makes every external stack's plan fail until security applies again
+# at that version, and its notes must say so. These two runs fail on such a change.
+# This one pins the hash of a fixed set that includes an empty list.
+run "pins_config_hash_inputs_and_value" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                                           = "customer"
+    use_deployment_mode_external_eks                    = true
+    internal_observability_enabled                      = true
+    enable_quarantine_vpc                               = true
+    enable_quarantine_pruner                            = true
+    enable_brainstore_ec2_ssm                           = true
+    brainstore_enable_export                            = true
+    api_ecs_enable_execute_command                      = true
+    ai_gateway_enable_execute_command                   = true
+    use_postgres_connection_override                    = true
+    postgres_connection_override_credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/database-credentials-AbCdEf"
+    kms_key_arn                                         = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222"
+    custom_ca_bundle_secret_arn                         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/ca-bundle-AbCdEf"
+    custom_ca_bundle_kms_key_arn                        = "arn:aws:kms:us-east-1:123456789012:key/33333333-3333-3333-3333-333333333333"
+    existing_brainstore_license_key_secret = {
+      arn         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/license-AbCdEf"
+      kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/44444444-4444-4444-4444-444444444444"
+    }
+    existing_brainstore_s3_bucket_arn         = "arn:aws:s3:::caller-brainstore"
+    existing_brainstore_s3_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/55555555-5555-5555-5555-555555555555"
+    existing_attachment_s3_bucket_arn         = "arn:aws:s3:::caller-attachments"
+    existing_attachment_s3_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/66666666-6666-6666-6666-666666666666"
+    external_attachment_s3_bucket_arns        = ["arn:aws:s3:::external-b", "arn:aws:s3:::external-a"]
+    external_attachment_s3_bucket_kms_key_arns = [
+      "arn:aws:kms:us-east-1:123456789012:key/88888888-8888-8888-8888-888888888888",
+      "arn:aws:kms:us-east-1:123456789012:key/77777777-7777-7777-7777-777777777777",
+    ]
+    existing_quarantine_vpc_id            = "vpc-0123456789abcdef0"
+    diagnostics_transcript_log_group_name = "/braintrust/bt-test/diagnostics"
+    braintrust_api_extra_secrets          = [{ name = "API_EXTRA", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/api-extra-AbCdEf:token::" }]
+    ai_gateway_extra_secrets              = []
+    ai_gateway_usage_signing_key          = { arn = "arn:aws:kms:us-east-1:123456789012:key/99999999-9999-9999-9999-999999999999" }
+  }
+
+  assert {
+    condition     = jsonencode(keys(output.policy_inputs)) == "[\"ai_gateway_enable_execute_command\",\"ai_gateway_usage_signing_key_arn\",\"api_ecs_enable_execute_command\",\"brainstore_enable_export\",\"braintrust_api_extra_secret_arns\",\"custom_ca_bundle_kms_key_arn\",\"custom_ca_bundle_secret_arn\",\"deployment_name\",\"diagnostics_transcript_log_group_name\",\"enable_brainstore_ec2_ssm\",\"enable_quarantine_pruner\",\"enable_quarantine_vpc\",\"existing_attachment_s3_bucket_arn\",\"existing_attachment_s3_bucket_kms_key_arn\",\"existing_brainstore_license_key_secret\",\"existing_brainstore_s3_bucket_arn\",\"existing_brainstore_s3_bucket_kms_key_arn\",\"existing_quarantine_vpc_id\",\"external_attachment_s3_bucket_arns\",\"external_attachment_s3_bucket_kms_key_arns\",\"internal_observability_enabled\",\"kms_key_arn\",\"postgres_connection_override_credentials_secret_arn\",\"use_deployment_mode_external_eks\",\"use_postgres_connection_override\"]"
+    error_message = "The hashed inputs changed. See the comment above this run before changing them."
+  }
+
+  assert {
+    condition     = aws_iam_role.api_handler[0].tags.BraintrustIAMConfigHash == "e7ad1fe2baa77d9db7e127fe3dd4f051b4ecd89565923896d57e2754fabe417c"
+    error_message = "The hash of the fixed input set changed. See the comment above this run before changing the canonicalization."
+  }
+}
+
+# This one sets every hashed input to a value that none of the others share, and
+# asserts the exact object. A key wired to the wrong variable changes the object, and
+# so the hash. A wrong key list fails the pin above.
+run "hashes_every_input_with_its_own_value" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                                           = "customer"
+    use_deployment_mode_external_eks                    = true
+    internal_observability_enabled                      = true
+    enable_quarantine_vpc                               = true
+    enable_quarantine_pruner                            = true
+    enable_brainstore_ec2_ssm                           = true
+    brainstore_enable_export                            = true
+    api_ecs_enable_execute_command                      = true
+    ai_gateway_enable_execute_command                   = true
+    use_postgres_connection_override                    = true
+    postgres_connection_override_credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/database-credentials-AbCdEf"
+    kms_key_arn                                         = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222"
+    custom_ca_bundle_secret_arn                         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/ca-bundle-AbCdEf"
+    custom_ca_bundle_kms_key_arn                        = "arn:aws:kms:us-east-1:123456789012:key/33333333-3333-3333-3333-333333333333"
+    existing_brainstore_license_key_secret = {
+      arn         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/license-AbCdEf"
+      kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/44444444-4444-4444-4444-444444444444"
+    }
+    existing_brainstore_s3_bucket_arn         = "arn:aws:s3:::caller-brainstore"
+    existing_brainstore_s3_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/55555555-5555-5555-5555-555555555555"
+    existing_attachment_s3_bucket_arn         = "arn:aws:s3:::caller-attachments"
+    existing_attachment_s3_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/66666666-6666-6666-6666-666666666666"
+    external_attachment_s3_bucket_arns        = ["arn:aws:s3:::external-b", "arn:aws:s3:::external-a"]
+    external_attachment_s3_bucket_kms_key_arns = [
+      "arn:aws:kms:us-east-1:123456789012:key/88888888-8888-8888-8888-888888888888",
+      "arn:aws:kms:us-east-1:123456789012:key/77777777-7777-7777-7777-777777777777",
+    ]
+    existing_quarantine_vpc_id            = "vpc-0123456789abcdef0"
+    diagnostics_transcript_log_group_name = "/braintrust/bt-test/diagnostics"
+    braintrust_api_extra_secrets          = [{ name = "API_EXTRA", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/api-extra-AbCdEf:token::" }]
+    ai_gateway_extra_secrets              = [{ name = "GATEWAY_EXTRA", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/gateway-extra-AbCdEf" }]
+    ai_gateway_usage_signing_key          = { arn = "arn:aws:kms:us-east-1:123456789012:key/99999999-9999-9999-9999-999999999999" }
+  }
+
+  assert {
+    condition     = jsonencode(keys(output.policy_inputs)) == "[\"ai_gateway_enable_execute_command\",\"ai_gateway_extra_secret_arns\",\"ai_gateway_usage_signing_key_arn\",\"api_ecs_enable_execute_command\",\"brainstore_enable_export\",\"braintrust_api_extra_secret_arns\",\"custom_ca_bundle_kms_key_arn\",\"custom_ca_bundle_secret_arn\",\"deployment_name\",\"diagnostics_transcript_log_group_name\",\"enable_brainstore_ec2_ssm\",\"enable_quarantine_pruner\",\"enable_quarantine_vpc\",\"existing_attachment_s3_bucket_arn\",\"existing_attachment_s3_bucket_kms_key_arn\",\"existing_brainstore_license_key_secret\",\"existing_brainstore_s3_bucket_arn\",\"existing_brainstore_s3_bucket_kms_key_arn\",\"existing_quarantine_vpc_id\",\"external_attachment_s3_bucket_arns\",\"external_attachment_s3_bucket_kms_key_arns\",\"internal_observability_enabled\",\"kms_key_arn\",\"postgres_connection_override_credentials_secret_arn\",\"use_deployment_mode_external_eks\",\"use_postgres_connection_override\"]" && length(keys(output.policy_inputs)) == 26
+    error_message = "With every input set, all 26 hashed keys must be present."
+  }
+
+  assert {
+    condition     = jsonencode(output.policy_inputs) == "{\"ai_gateway_enable_execute_command\":true,\"ai_gateway_extra_secret_arns\":[\"arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/gateway-extra-AbCdEf\"],\"ai_gateway_usage_signing_key_arn\":\"arn:aws:kms:us-east-1:123456789012:key/99999999-9999-9999-9999-999999999999\",\"api_ecs_enable_execute_command\":true,\"brainstore_enable_export\":true,\"braintrust_api_extra_secret_arns\":[\"arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/api-extra-AbCdEf\"],\"custom_ca_bundle_kms_key_arn\":\"arn:aws:kms:us-east-1:123456789012:key/33333333-3333-3333-3333-333333333333\",\"custom_ca_bundle_secret_arn\":\"arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/ca-bundle-AbCdEf\",\"deployment_name\":\"bt-test\",\"diagnostics_transcript_log_group_name\":\"/braintrust/bt-test/diagnostics\",\"enable_brainstore_ec2_ssm\":true,\"enable_quarantine_pruner\":true,\"enable_quarantine_vpc\":true,\"existing_attachment_s3_bucket_arn\":\"arn:aws:s3:::caller-attachments\",\"existing_attachment_s3_bucket_kms_key_arn\":\"arn:aws:kms:us-east-1:123456789012:key/66666666-6666-6666-6666-666666666666\",\"existing_brainstore_license_key_secret\":{\"arn\":\"arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/license-AbCdEf\",\"kms_key_arn\":\"arn:aws:kms:us-east-1:123456789012:key/44444444-4444-4444-4444-444444444444\"},\"existing_brainstore_s3_bucket_arn\":\"arn:aws:s3:::caller-brainstore\",\"existing_brainstore_s3_bucket_kms_key_arn\":\"arn:aws:kms:us-east-1:123456789012:key/55555555-5555-5555-5555-555555555555\",\"existing_quarantine_vpc_id\":\"vpc-0123456789abcdef0\",\"external_attachment_s3_bucket_arns\":[\"arn:aws:s3:::external-a\",\"arn:aws:s3:::external-b\"],\"external_attachment_s3_bucket_kms_key_arns\":[\"arn:aws:kms:us-east-1:123456789012:key/77777777-7777-7777-7777-777777777777\",\"arn:aws:kms:us-east-1:123456789012:key/88888888-8888-8888-8888-888888888888\"],\"internal_observability_enabled\":true,\"kms_key_arn\":\"arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222\",\"postgres_connection_override_credentials_secret_arn\":\"arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/database-credentials-AbCdEf\",\"use_deployment_mode_external_eks\":true,\"use_postgres_connection_override\":true}"
+    error_message = "Each hashed key must carry its own variable's canonical value."
+  }
+
+  assert {
+    condition     = aws_iam_role.api_handler[0].tags.BraintrustIAMConfigHash == "2ebabd52774579eb0135f2092b7a9680b082b19409d53bfd9f51733a0850221a"
+    error_message = "The hash must be the SHA-256 of the canonical JSON of the whole set."
+  }
 }

@@ -11,7 +11,7 @@ This is for new stacks only. The first apply creates `terraform_data.iam_ownersh
 ## Before you start
 
 - Your security team runs `modules/iam` on its own with `iam_owner = "customer"`, in the same account and region, with the same `deployment_name`, `override_iam_names` and feature flags that you set here. It creates every role this stack looks up. It creates no default role and no AIProxy invoke role.
-- The roles carry `BraintrustIAMOwner = customer`. `modules/iam` sets it for you.
+- The roles carry `BraintrustIAMOwner = customer`. `modules/iam` sets it for you. It also sets `BraintrustIAMDeploymentRegion`, the region you pass it, and `BraintrustIAMConfigHash`, a hash of the inputs that shape the policies. This stack checks both against its own region and inputs.
 - A supplied main VPC and, with quarantine, a supplied quarantine VPC and its three private subnets. External mode rejects a module-managed VPC.
 - Your security team applies the TLS-only bucket policies on the three module-created buckets. The module writes none of them, and it doesn't check that they exist.
 - The service-linked roles that your deployment needs. Run `scripts/create-service-linked-roles.sh` for the Auto Scaling role.
@@ -43,6 +43,15 @@ Each lookup is a postcondition, so a failure stops the plan.
 3. The role's ARN must be in this partition and account, and its path must match the override or `/`.
 4. No two roles may resolve to the same name.
 5. The instance profile must hold the Brainstore role.
+
+Two more checks run on the roles that your security team created, and they fail the plan too. They aren't on the lookups, so an unrelated change to a resource behind one of these inputs can't defer the lookups.
+
+6. The `BraintrustIAMDeploymentRegion` tag must equal this stack's region. IAM is global, so without this check a standalone call with the wrong `region` builds policies for the wrong region, and the services fail with `AccessDenied` at runtime.
+7. The `BraintrustIAMConfigHash` tag must equal the hash of this stack's inputs. The feature gates in `main.tf` above are part of the hash, so a standalone call that leaves one out, or sets another value, fails here and not at runtime.
+
+The principal that runs your security team's standalone call needs `iam:TagRole`, `iam:TagPolicy` and `iam:TagInstanceProfile` and the matching `iam:List*Tags` actions on every apply, because the hash tag changes whenever a hashed input does. It needs `iam:Untag*` only when a tag key goes away, for example when `iam_owner` leaves `customer` or a `custom_tags` key is removed. Service control policies, organization tag policies and permissions boundaries must allow the new tag keys. A failed `TagRole` leaves the old hash on a role while its policies are already updated.
+
+Both messages name the roles that don't match and print the expected value. When you change one of the hashed inputs, your security team applies the same change first, because this stack's plan fails until their roles carry the new hash. [MIGRATION_V8.md](../../MIGRATION_V8.md#external-iam-mode-create_iam--false) lists the inputs and the steps for removing one.
 
 ## What happens in the first few minutes of a new stack?
 
