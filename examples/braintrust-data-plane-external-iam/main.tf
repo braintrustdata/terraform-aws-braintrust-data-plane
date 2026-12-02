@@ -81,6 +81,10 @@ module "braintrust-data-plane" {
   # alias, alias/braintrust/<deployment_name>, so it can create them first.
   # kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
 
+  # Optional: freeze the module-created KMS key (leave kms_key_arn unset). Turn it on in an apply after the one that creates the key, and
+  # after the v8 upgrade on an existing stack. See MIGRATION_V8.md.
+  # enable_kms_key_freeze = true
+
   # Capacity. These are the production-sized defaults.
   postgres_instance_type = "db.r8g.2xlarge"
   postgres_storage_size  = 1000
