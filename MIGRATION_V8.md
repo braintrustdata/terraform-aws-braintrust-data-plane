@@ -116,7 +116,7 @@ The gateway Terraform files also split into `security-groups.tf` and `cloudwatch
 
 ### Scheduled jobs move to EventBridge Scheduler
 
-**This is a breaking change.** v8 replaces the four scheduled EventBridge rules with EventBridge Scheduler schedules, on every stack. There's no state move from a rule to a schedule, so the apply creates the schedules and then disables each rule in place. The module is moving away from writing a Lambda resource-based permission for each scheduled job. Scheduler invokes each function through an execution role instead, and that role is the whole authorization path. The rules, their targets and their Lambda permissions stay for v8.0, disabled, so a failed Scheduler create leaves that job running on its rule. The release after v8.0 deletes them.
+**This is a breaking change.** v8 replaces the four scheduled EventBridge rules with EventBridge Scheduler schedules, on every stack except external EKS, which has no `module.services` and so no rules, schedules or schedule roles. There's no state move from a rule to a schedule, so the apply creates the schedules and then disables each rule in place. The module is moving away from writing a Lambda resource-based permission for each scheduled job. Scheduler invokes each function through an execution role instead, and that role is the whole authorization path. The rules, their targets and their Lambda permissions stay for v8.0, disabled, so a failed Scheduler create leaves that job running on its rule. The release after v8.0 deletes them.
 
 Read the [Scheduler cutover runbook](#scheduler-cutover-runbook) before you apply. It has the preflight checks, the checks to run afterwards and what to watch.
 
@@ -159,8 +159,9 @@ The four invocation roles are the only roles that v8 adds. Their default names a
 
 **The timing.** The module creates the schedules near the start of the apply, and then disables each rule once its schedule exists. The rate restarts when a schedule is created, so for each job one of these can happen:
 
-- An extra run is possible. An event the rule already submitted can still be in Lambda's asynchronous queue when the schedule's first run lands, and the rule and the schedule can overlap for a moment.
-- A gap is possible, of up to just under two intervals between runs. The last rule run could have been almost a full interval before the cutover, and the first schedule run could land almost a full interval after it.
+- The first schedule run happens right away. AWS documents that a rate-based schedule with no start date starts invoking its target immediately, and all four schedules are rate-based with no start date. So an extra run at the cutover is the normal case, not an edge case. Each job is safe to run twice.
+- An extra run is also possible from the rule side. An event the rule already submitted can still be in Lambda's asynchronous queue when the schedule's first run lands, and the rule and the schedule can overlap for a moment.
+- Because the first schedule run is immediate, the gap between runs is normally under one interval. It's about two intervals only if that first delivery fails and is retried.
 
 It isn't established whether a new rate schedule runs once at creation or waits a full interval, so plan for either.
 
@@ -271,6 +272,7 @@ This is the checklist for the [Scheduler change](#scheduled-jobs-move-to-eventbr
    - `scheduler:CreateScheduleGroup`, `scheduler:GetScheduleGroup`, `scheduler:DeleteScheduleGroup`, `scheduler:TagResource`, `scheduler:UntagResource` and `scheduler:ListTagsForResource`. The schedule group carries your custom tags, so removing one later needs `UntagResource`.
    - `scheduler:CreateSchedule`, `scheduler:GetSchedule`, `scheduler:UpdateSchedule` and `scheduler:DeleteSchedule`
    - `iam:PassRole` on the four `<deployment_name>-*ScheduleRole` roles, with `iam:PassedToService` set to `scheduler.amazonaws.com`
+   - The IAM actions that create those four roles: `iam:CreateRole`, `iam:GetRole`, `iam:TagRole`, `iam:PutRolePolicy`, `iam:GetRolePolicy` and `iam:ListRolePolicies` on `role/<deployment_name>-*ScheduleRole`. If your deployer's IAM grants list role names, add these four names. If you set `permissions_boundary_arn`, `iam:CreateRole` must also allow that boundary.
    - The EventBridge rule permissions you already have: `events:PutRule`, `events:DescribeRule`, `events:PutTargets`, `events:ListTargetsByRule`, `events:TagResource`, `events:UntagResource` and `events:ListTagsForResource` on `rule/<deployment_name>-*-schedule`. Keep them, because v8.0 updates the rules. The release after v8.0 also needs `events:RemoveTargets` and `events:DeleteRule` to delete them.
 1. Confirm that nothing above the invocation roles blocks `lambda:InvokeFunction` on the cron functions. That means your `permissions_boundary_arn`, if you set one, and any service control policy or resource control policy on the account. Once its schedule exists, each rule is disabled, so a schedule that can't invoke stops that job. The schedules are created and every delivery fails. Scheduler retries each event for up to 24 hours under the retry policy, if the error is retryable, and then drops it. This isn't established for `AccessDenied`. The [boundary simulation](#check-the-permissions-boundary) below covers the boundary.
 1. Note each cron function's Lambda `Errors` over the last day, as a baseline for the checks after the apply. Some jobs already error on new or idle stacks. AutomationCron times out on fresh sandboxes, so a nonzero error count alone isn't a cutover failure.
@@ -282,10 +284,19 @@ You can check the Scheduler and `iam:PassRole` permissions in step 2 with a simu
 aws iam simulate-principal-policy \
   --policy-source-arn <principal_arn> \
   --action-names scheduler:CreateScheduleGroup scheduler:GetScheduleGroup scheduler:DeleteScheduleGroup \
-    scheduler:TagResource scheduler:UntagResource scheduler:ListTagsForResource scheduler:CreateSchedule scheduler:GetSchedule \
-    scheduler:UpdateSchedule scheduler:DeleteSchedule \
-  --resource-arns "*" \
-  --query "EvaluationResults[?EvalDecision!='allowed'].[EvalActionName,EvalDecision]"
+    scheduler:TagResource scheduler:UntagResource scheduler:ListTagsForResource \
+  --resource-arns arn:aws:scheduler:<region>:<account_id>:schedule-group/<deployment_name>-scheduled-jobs \
+  --query "EvaluationResults[?EvalDecision!='allowed'].[EvalActionName,EvalResourceName,EvalDecision]"
+
+aws iam simulate-principal-policy \
+  --policy-source-arn <principal_arn> \
+  --action-names scheduler:CreateSchedule scheduler:GetSchedule scheduler:UpdateSchedule scheduler:DeleteSchedule \
+  --resource-arns \
+    arn:aws:scheduler:<region>:<account_id>:schedule/<deployment_name>-scheduled-jobs/<deployment_name>-automation-cron-schedule \
+    arn:aws:scheduler:<region>:<account_id>:schedule/<deployment_name>-scheduled-jobs/<deployment_name>-billing-cron-schedule \
+    arn:aws:scheduler:<region>:<account_id>:schedule/<deployment_name>-scheduled-jobs/<deployment_name>-catchup-etl-schedule \
+    arn:aws:scheduler:<region>:<account_id>:schedule/<deployment_name>-scheduled-jobs/<deployment_name>-quarantine-pruner-schedule \
+  --query "EvaluationResults[?EvalDecision!='allowed'].[EvalActionName,EvalResourceName,EvalDecision]"
 
 aws iam simulate-principal-policy \
   --policy-source-arn <principal_arn> \
@@ -299,7 +310,7 @@ aws iam simulate-principal-policy \
   --query "EvaluationResults[?EvalDecision!='allowed'].[EvalResourceName,EvalDecision]"
 ```
 
-Each command prints nothing when everything is allowed. Leave out the pruner role if `enable_quarantine_pruner` is `false`. A simulation may not reflect every organization policy, such as a service control policy, so a clean result doesn't guarantee the apply will work.
+The group and schedule actions use separate commands because the simulator checks every action against every resource, and a policy that scopes them to their own ARNs would print false failures if they were mixed. Omitting `--resource-arns` simulates `*`, which an ARN-scoped grant doesn't match, so always pass the real ARNs. Each command prints nothing when everything is allowed. Leave out the pruner schedule and role if `enable_quarantine_pruner` is `false`. A simulation may not reflect every organization policy, such as a service control policy, so a clean result doesn't guarantee the apply will work.
 
 #### Check the permissions boundary
 
