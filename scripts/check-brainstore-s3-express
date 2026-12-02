@@ -15,7 +15,7 @@ import subprocess
 result = subprocess.run(
     [
         "terraform", "test", "-json", "-verbose",
-        "-filter=tests/brainstore_s3_express_render.tftest.hcl",
+        "-filter=tests/brainstore_s3_express.tftest.hcl",
     ],
     cwd=Path(__file__).resolve().parent.parent,
     text=True,
