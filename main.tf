@@ -393,6 +393,115 @@ module "storage" {
   custom_tags                                    = local.all_custom_tags
 }
 
+locals {
+  create_brainstore_active_write_marker_bucket = var.brainstore_active_write_marker_zone_id != null
+  create_loop_runtime_marker_access_point      = local.create_brainstore_active_write_marker_bucket && local.create_loop_runtime
+}
+
+resource "aws_s3_directory_bucket" "brainstore_active_write_markers" {
+  count  = local.create_brainstore_active_write_marker_bucket ? 1 : 0
+  bucket = "${var.deployment_name}-active-writes--${var.brainstore_active_write_marker_zone_id}--x-s3"
+  tags   = merge(local.all_custom_tags, { BraintrustDeploymentName = var.deployment_name })
+
+  location {
+    name = var.brainstore_active_write_marker_zone_id
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "brainstore_active_write_markers" {
+  count  = local.create_brainstore_active_write_marker_bucket ? 1 : 0
+  bucket = aws_s3_directory_bucket.brainstore_active_write_markers[0].bucket
+
+  rule {
+    id     = "expire-abandoned-markers"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = 1
+    }
+  }
+}
+
+resource "aws_vpc_endpoint" "brainstore_active_write_markers" {
+  count             = local.create_brainstore_active_write_marker_bucket ? 1 : 0
+  vpc_id            = local.main_vpc_id
+  service_name      = "com.amazonaws.${data.aws_region.active_write_markers[0].region}.s3express"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = var.create_vpc ? [module.main_vpc[0].private_route_table_id] : var.brainstore_active_write_marker_route_table_ids
+  tags              = merge(local.all_custom_tags, { BraintrustDeploymentName = var.deployment_name })
+}
+
+resource "aws_iam_role_policy" "brainstore_active_write_markers" {
+  for_each = local.create_brainstore_active_write_marker_bucket ? toset(["api", "brainstore"]) : toset([])
+  name     = "BrainstoreActiveWriteMarkers"
+  role     = each.key == "api" ? module.services_common.api_handler_role_name : module.services_common.brainstore_iam_role_name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "s3express:CreateSession"
+      Resource = aws_s3_directory_bucket.brainstore_active_write_markers[0].arn
+    }]
+  })
+}
+
+resource "aws_s3_access_point" "loop_runtime_active_write_markers" {
+  count  = local.create_loop_runtime_marker_access_point ? 1 : 0
+  bucket = aws_s3_directory_bucket.brainstore_active_write_markers[0].bucket
+  name   = "${var.deployment_name}-usage--${var.brainstore_active_write_marker_zone_id}--xa-s3"
+  tags   = merge(local.all_custom_tags, { BraintrustDeploymentName = var.deployment_name })
+
+  vpc_configuration {
+    vpc_id = local.main_vpc_id
+  }
+}
+
+resource "aws_s3control_directory_bucket_access_point_scope" "loop_runtime_active_write_markers" {
+  count      = local.create_loop_runtime_marker_access_point ? 1 : 0
+  account_id = data.aws_caller_identity.current.account_id
+  name       = aws_s3_access_point.loop_runtime_active_write_markers[0].name
+
+  scope {
+    permissions = ["GetObject", "PutObject", "DeleteObject"]
+    prefixes    = ["brainstore/wal/active-writes/*/usage_events:*/*"]
+  }
+}
+
+resource "aws_s3_bucket_policy" "loop_runtime_active_write_markers" {
+  count  = local.create_loop_runtime_marker_access_point ? 1 : 0
+  bucket = aws_s3_directory_bucket.brainstore_active_write_markers[0].bucket
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { AWS = module.loop_runtime_ecs[0].task_role_arn }
+      Action    = "s3express:CreateSession"
+      Resource  = aws_s3_directory_bucket.brainstore_active_write_markers[0].arn
+      Condition = {
+        ArnEquals = { "s3express:DataAccessPointArn" = aws_s3_access_point.loop_runtime_active_write_markers[0].arn }
+      }
+    }]
+  })
+
+  depends_on = [aws_s3control_directory_bucket_access_point_scope.loop_runtime_active_write_markers]
+}
+
+resource "aws_iam_role_policy" "loop_runtime_active_write_markers" {
+  count = local.create_loop_runtime_marker_access_point ? 1 : 0
+  name  = "LoopRuntimeActiveWriteMarkers"
+  role  = module.loop_runtime_ecs[0].task_role_name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "s3express:CreateSession"
+      Resource = aws_s3_access_point.loop_runtime_active_write_markers[0].arn
+    }]
+  })
+
+  depends_on = [aws_s3control_directory_bucket_access_point_scope.loop_runtime_active_write_markers]
+}
+
 module "services" {
   source = "./modules/services"
   count  = !var.use_deployment_mode_external_eks ? 1 : 0

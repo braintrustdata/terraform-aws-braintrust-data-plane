@@ -13,6 +13,11 @@ output "task_role_arn" {
   value       = aws_iam_role.task.arn
 }
 
+output "task_role_name" {
+  description = "Name of the IAM role used by Loop runtime ECS tasks."
+  value       = aws_iam_role.task.name
+}
+
 output "cloudwatch_log_groups" {
   description = "Names of the cloudwatch log groups created for the Loop runtime ECS tasks."
   value = {
