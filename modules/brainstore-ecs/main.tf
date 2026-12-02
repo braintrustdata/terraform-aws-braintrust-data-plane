@@ -253,10 +253,13 @@ resource "aws_ecs_service" "brainstore" {
   }
 
   # ECS requires the target group to be attached to the ALB, and the capacity
-  # provider to be on the cluster, before it creates the service.
+  # provider to be on the cluster, before it creates the service. On destroy,
+  # the host agent needs its ECS policy until the service's tasks have stopped.
   depends_on = [
     aws_lb_listener.brainstore,
     aws_ecs_cluster_capacity_providers.this,
+    aws_iam_role_policy_attachment.host_ecs,
+    aws_iam_role_policy_attachment.task_execution_default,
   ]
 
   lifecycle {

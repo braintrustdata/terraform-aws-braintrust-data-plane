@@ -149,6 +149,13 @@ resource "aws_ecs_service" "datadog_agent" {
   propagate_tags          = "SERVICE"
   enable_ecs_managed_tags = true
 
+  # On destroy, the host agent needs its ECS policy until the daemon's tasks
+  # have stopped.
+  depends_on = [
+    aws_iam_role_policy_attachment.host_ecs,
+    aws_iam_role_policy_attachment.task_execution_default,
+  ]
+
   tags = merge({
     Name = "datadog-agent"
   }, local.common_tags)
