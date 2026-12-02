@@ -1,5 +1,3 @@
-mock_provider "random" {}
-
 mock_provider "http" {
   mock_data "http" {
     defaults = {
@@ -10,7 +8,7 @@ mock_provider "http" {
       # Required installer capabilities are mocked independently of these pins.
       Outputs:
         SandboxServiceBootstrapCapabilities:
-          Value: license-secret,nodegroup-cleanup
+          Value: license-secret,terraform-invoke
         SandboxServiceChartUrl:
           Value: https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/062fbf5e1090e1f624eda6d6f9dfe7af05921e3d90a6405d330feb7866775ad2/sandbox-service-0.1.0.tgz
         SandboxServiceHelmValues:
@@ -73,13 +71,13 @@ mock_provider "aws" {
       dns_entry = [{ dns_name = "vpce-secrets.example.internal", hosted_zone_id = "ZEXAMPLE" }]
     }
   }
-  mock_resource "aws_cloudformation_stack" {
+  mock_resource "aws_lambda_invocation" {
     defaults = {
-      outputs = {
-        ClientTlsSecretArn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
-        NodeGroupName      = "sandbox-test-workers"
-      }
+      result = "{\"ServerTlsSecretArn\":\"arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-server\",\"ClientTlsSecretArn\":\"arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client\"}"
     }
+  }
+  mock_resource "aws_eks_node_group" {
+    defaults = { node_group_name = "sandbox-test-workers" }
   }
 }
 
@@ -111,9 +109,9 @@ run "private_cluster_and_safe_worker_release" {
       data.http.release.url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/braintrust-${var.version_tag}.yaml" &&
       aws_lambda_function.tls.s3_key == "e6f89a1994f5cb53a5ee7e0f7c5eea27" &&
       aws_lambda_function.release.s3_key == aws_lambda_function.tls.s3_key &&
-      aws_cloudformation_stack.release.parameters.ProviderVersion == "cf3f36db527625591bfc987f7f5fd35e0c8b1e0ce5c6ae17d57ba9e9124c3a19" &&
-      aws_cloudformation_stack.release.parameters.ChartUrl == "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/062fbf5e1090e1f624eda6d6f9dfe7af05921e3d90a6405d330feb7866775ad2/sandbox-service-0.1.0.tgz" &&
-      jsondecode(aws_cloudformation_stack.release.parameters.HelmValues).image == "public.ecr.aws/braintrust/sandbox-service:053f8aef2ad66bb17ef868e35e0c3f9263e05c93" &&
+      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.ProviderVersion == "cf3f36db527625591bfc987f7f5fd35e0c8b1e0ce5c6ae17d57ba9e9124c3a19" &&
+      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.ChartUrl == "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/062fbf5e1090e1f624eda6d6f9dfe7af05921e3d90a6405d330feb7866775ad2/sandbox-service-0.1.0.tgz" &&
+      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).image == "public.ecr.aws/braintrust/sandbox-service:053f8aef2ad66bb17ef868e35e0c3f9263e05c93" &&
       output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime@sha256:6d7c649f35f335377d48fadd9b251e4ad4987d03427cc9ea730b87024c0811b5"
     )
     error_message = "The chart, worker image, guest and both bootstrap functions must come from the selected published release."
@@ -151,35 +149,30 @@ run "private_cluster_and_safe_worker_release" {
   }
   assert {
     condition = (
-      aws_cloudformation_stack.release.parameters.WorkerRevision == random_id.worker_pool.hex &&
-      yamldecode(aws_cloudformation_stack.release.template_body).Resources.Workers.DeletionPolicy == "Retain" &&
-      yamldecode(aws_cloudformation_stack.release.template_body).Resources.Workers.UpdateReplacePolicy == "Retain" &&
-      yamldecode(aws_cloudformation_stack.release.template_body).Resources.Workers.Properties.NodegroupName["Fn::Join"][1][0] == "sandbox" &&
-      yamldecode(aws_cloudformation_stack.release.template_body).Resources.Workers.Properties.NodegroupName["Fn::Join"][1][1].Ref == "WorkerRevision" &&
-      yamldecode(aws_cloudformation_stack.release.template_body).Resources.Workers.Properties.NodegroupName["Fn::Join"][1][2]["Fn::Select"][1]["Fn::Split"][1].Ref == "AWS::StackId" &&
-      yamldecode(aws_cloudformation_stack.release.template_body).Resources.Release.Properties.NodeGroupName["Fn::GetAtt"] == ["Workers", "NodegroupName"] &&
-      yamldecode(aws_cloudformation_stack.release.template_body).Outputs.NodeGroupName.Value["Fn::GetAtt"] == ["Workers", "NodegroupName"]
+      aws_eks_node_group.workers.node_group_name_prefix == "sandbox-" &&
+      one(aws_eks_node_group.workers.taint).key == "braintrust.io/sandbox" &&
+      aws_eks_node_group.workers.labels["braintrust.io/workload"] == "sandbox-service" &&
+      aws_lambda_invocation.release.lifecycle_scope == "CRUD" &&
+      aws_lambda_invocation.tls.lifecycle_scope == "CRUD" &&
+      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.NodeGroupName == aws_eks_node_group.workers.node_group_name &&
+      output.client_tls_secret_arn == "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
     )
-    error_message = "CloudFormation must retain worker pools for the installer to delete after draining."
+    error_message = "Terraform must own the tainted worker pool and invoke the installer for its whole lifecycle."
   }
   assert {
     condition = (
-      toset(jsondecode(aws_iam_role_policy.release.policy).Statement[2].Action) == toset(["eks:DeleteNodegroup", "eks:UpdateNodegroupConfig"]) &&
-      jsondecode(aws_iam_role_policy.release.policy).Statement[3].Action == "autoscaling:DescribeAutoScalingGroups" &&
-      aws_lambda_function_event_invoke_config.release.maximum_event_age_in_seconds == 60 &&
-      aws_lambda_function_event_invoke_config.tls.maximum_event_age_in_seconds == 60 &&
+      length([for statement in jsondecode(aws_iam_role_policy.release.policy).Statement : statement if can(regex("^(eks:Delete|eks:Update|autoscaling:)", one(flatten([statement.Action]))))]) == 0 &&
       length(aws_eks_access_entry.operator) == 0
     )
-    error_message = "The installer needs scoped pool cleanup, autoscaling reads and no stale asynchronous retries; operator access is opt-in."
+    error_message = "The installer must not manage node groups or Auto Scaling groups; operator access is opt-in."
   }
   assert {
     condition = (
-      aws_cloudformation_stack.release.parameters.LicenseKeySecretArn == var.brainstore_license_key_secret_arn &&
-      aws_cloudformation_stack.release.parameters.LicenseKeySecretVersion == var.brainstore_license_key_secret_version &&
-      !contains(keys(aws_cloudformation_stack.release.parameters), "LicenseKey") &&
-      !contains(keys(yamldecode(aws_cloudformation_stack.release.template_body).Resources.Release.Properties), "LicenseKey") &&
-      one([for env in jsondecode(aws_cloudformation_stack.release.parameters.HelmValues).env : env if env.name == "BRAINSTORE_LICENSE_KEY"]).valueFrom.secretKeyRef.name == "sandbox-telemetry" &&
-      one([for env in jsondecode(aws_cloudformation_stack.release.parameters.HelmValues).env : env if env.name == "BRAINTRUST_ENV"]).value == "customer"
+      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.LicenseKeySecretArn == var.brainstore_license_key_secret_arn &&
+      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.LicenseKeySecretVersion == var.brainstore_license_key_secret_version &&
+      !contains(keys(jsondecode(aws_lambda_invocation.release.input).ResourceProperties), "LicenseKey") &&
+      one([for env in jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).env : env if env.name == "BRAINSTORE_LICENSE_KEY"]).valueFrom.secretKeyRef.name == "sandbox-telemetry" &&
+      one([for env in jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).env : env if env.name == "BRAINTRUST_ENV"]).value == "customer"
     )
     error_message = "Worker telemetry must use the deployment license through a Kubernetes Secret and never pass its value through Terraform."
   }
@@ -226,18 +219,17 @@ run "private_cluster_and_safe_worker_release" {
         aws_secretsmanager_secret.client_tls.arn,
       ]) &&
       aws_eks_pod_identity_association.filesystems.service_account == "sandbox-service" &&
-      jsondecode(aws_iam_role_policy.filesystems.policy).Statement[1].Resource == "${var.checkpoint_bucket_arn}/sandbox-filesystems/*" &&
-      jsondecode(aws_iam_role_policy.release.policy).Statement[2].Condition.StringLike["aws:ResourceTag/braintrust:sandbox-stack"] == "arn:aws:cloudformation:us-east-1:123456789012:stack/bt-test-sandbox-service/*"
+      jsondecode(aws_iam_role_policy.filesystems.policy).Statement[1].Resource == "${var.checkpoint_bucket_arn}/sandbox-filesystems/*"
     )
-    error_message = "TLS access, Loop service reads and node-pool updates must be scoped to this deployment."
+    error_message = "TLS access and Loop service reads must be scoped to this deployment."
   }
   assert {
     condition = (
-      jsondecode(aws_cloudformation_stack.release.parameters.HelmValues).workerNodeSelector["braintrust.io/worker-revision"] == aws_cloudformation_stack.release.parameters.WorkerRevision &&
-      jsondecode(aws_cloudformation_stack.release.parameters.HelmValues).filesystemRetention &&
-      jsondecode(aws_cloudformation_stack.release.parameters.HelmValues).checkpointStore == output.checkpoint_store &&
-      jsondecode(aws_cloudformation_stack.release.parameters.HelmValues).workerNodeReaderGroup == "braintrust:sandbox-worker-node-readers" &&
-      jsondecode(aws_cloudformation_stack.release.parameters.HelmValues).prewarmTemplates[0].policy.networking.type == "disabled" &&
+      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).workerNodeSelector["braintrust.io/workload"] == aws_eks_node_group.workers.labels["braintrust.io/workload"] &&
+      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).filesystemRetention &&
+      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).checkpointStore == output.checkpoint_store &&
+      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).workerNodeReaderGroup == "braintrust:sandbox-worker-node-readers" &&
+      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).prewarmTemplates[0].policy.networking.type == "disabled" &&
       aws_lambda_function.tls.handler == "handler.tls_handler" &&
       output.endpoint == "https://nodes.bt-test.sandbox.internal:9400"
     )
@@ -355,7 +347,7 @@ run "release_override_updates_the_whole_artifact_bundle" {
       response_body = <<-YAML
         Outputs:
           SandboxServiceBootstrapCapabilities:
-            Value: license-secret,nodegroup-cleanup
+            Value: license-secret,terraform-invoke
           SandboxServiceChartUrl:
             Value: https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/custom/chart.tgz
           SandboxServiceHelmValues:
@@ -376,9 +368,9 @@ run "release_override_updates_the_whole_artifact_bundle" {
       data.http.release.url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/braintrust-v2.24.0-custom.yaml" &&
       aws_lambda_function.tls.s3_key == "custom-bootstrap" &&
       aws_lambda_function.release.s3_key == "custom-bootstrap" &&
-      aws_cloudformation_stack.release.parameters.ProviderVersion == "custom-provider" &&
-      aws_cloudformation_stack.release.parameters.ChartUrl == "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/custom/chart.tgz" &&
-      jsondecode(aws_cloudformation_stack.release.parameters.HelmValues).image == "public.ecr.aws/braintrust/sandbox-service:custom" &&
+      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.ProviderVersion == "custom-provider" &&
+      jsondecode(aws_lambda_invocation.release.input).ResourceProperties.ChartUrl == "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/custom/chart.tgz" &&
+      jsondecode(jsondecode(aws_lambda_invocation.release.input).ResourceProperties.HelmValues).image == "public.ecr.aws/braintrust/sandbox-service:custom" &&
       output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime:custom" &&
       output.chart_object_arn == "arn:aws:s3:::braintrust-cf-us-east-1/sandbox-service/custom/chart.tgz"
     )

@@ -22,7 +22,7 @@ override_data {
       # Required installer capabilities are mocked independently of these pins.
       Outputs:
         SandboxServiceBootstrapCapabilities:
-          Value: license-secret,nodegroup-cleanup
+          Value: license-secret,terraform-invoke
         SandboxServiceChartUrl:
           Value: https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/062fbf5e1090e1f624eda6d6f9dfe7af05921e3d90a6405d330feb7866775ad2/sandbox-service-0.1.0.tgz
         SandboxServiceHelmValues:

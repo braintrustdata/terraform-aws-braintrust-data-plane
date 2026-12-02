@@ -15,13 +15,12 @@ NVMe storage and nested virtualization. System nodes
 run cluster DNS, the worker controller and autoscaler. Node CNI permissions allow
 ENI creation only in the three dedicated subnets.
 
-The release stack owns worker node groups, TLS provisioning and the Helm release.
-Its `version_tag` comes from the same release selection as Loop Runtime,
+Terraform owns the worker node group and invokes the installer directly for TLS
+provisioning and the Helm release, on create, update and destroy. The release `version_tag` comes from the same release selection as Loop Runtime,
 including `loop_runtime_version_override`. The worker image, guest image, chart
 and bootstrap are resolved together from that release's published CloudFormation
 metadata; there is no separate Sandbox Service version file to maintain.
-Planning rejects releases without retained-pool cleanup and license-secret
-support. The installer reads the existing deployment license by ARN and version
+Planning rejects releases without direct-invocation and license-secret support. The installer reads the existing deployment license by ARN and version
 and writes a Kubernetes Secret for worker telemetry. Terraform passes only the
 secret ARN and version to the installer; Helm values reference the Kubernetes Secret.
 The VPC-local installer reaches the private EKS
@@ -49,26 +48,20 @@ enough free addresses for worker nodes and CNI allocations.
 
 Existing VPCs must provide DNS support and outbound connectivity to image
 registries, AWS APIs and the regional `braintrust-cf-*` artifact bucket. A restricted
-module-managed S3 endpoint permits reads of the pinned chart and response uploads
-to CloudFormation's regional response bucket for this stack automatically.
-The stack's response permission remains until VPC removal so disabling Sandbox
-Service can complete its CloudFormation deletion callbacks.
-Caller-managed S3 endpoint policies must permit those same requests. If caller-managed private AWS API
+module-managed S3 endpoint permits reads of the pinned chart automatically.
+Caller-managed S3 endpoint policies must permit that same request. If caller-managed private AWS API
 endpoints override public DNS, authorize their required traffic in both the
 endpoint and node security groups and the subnet ACLs. The root exposes worker
 and system security group IDs for those caller-owned rules. Worker types must be
 available in the selected region and availability zones. This deployment adds EKS, EC2 and
 three-AZ Secrets Manager endpoint charges.
 
-Hardware, subnet, Kubernetes-version and launch-template changes create a new
-worker pool. Each change gets a new pool name, including a change back to an
-earlier subnet or instance type, so a retained pool is not reused. The node
-group name also includes the release stack id, so a retry after a rolled-back
-create does not request the retained pool's name. The release
-stack retains replaced pools while the controller
-drains occupied sandboxes. Retention also protects worker pools on rollback. Image-only
-changes update the chart without replacing the hardware pool. Apply completion
-confirms chart installation, not completed worker retirement.
+Subnet and instance-type changes replace the worker pool. Terraform creates the
+new pool, updates the chart, then deletes the old pool. Sandboxes still running on
+the old pool stop. They restart from their last filesystem checkpoint without
+process state. Launch-template and Kubernetes-version changes roll the pool in
+place. EKS evicts each occupied worker after its drain timeout. Image-only
+changes update the chart without touching nodes.
 
 Filesystem retention uses a dedicated encrypted private S3 bucket and a worker
 Pod Identity scoped to its checkpoint prefix. Workers receive no API or
@@ -89,14 +82,8 @@ uses native ECS secret injection into an initialization container; the Loop task
 role has no Secrets Manager access. Selecting a different backend creates fresh
 sandbox environments without recovering prior files or processes.
 
-For subsequent fleet removal, drain the service before disabling it. Deletion
-requests a drain and fails while workers remain occupied. Inspect the chart's
-`sandbox-rollout` status before retrying. The installer removes empty retained
-node groups tagged for the stack it is running in, and waits for their deletion
-before uninstalling the chart. A group retained from a rolled-back create keeps
-its minimum size of 1 and is tagged for the old stack, so the next stack does
-not remove it. Delete that node group, or it continues to run an instance.
-Once the chart confirms the drain, the installer deletes the current pool and waits
-for EKS to finish. The private DNS zone is deleted with its records, including
+For subsequent fleet removal, drain the service before disabling it. Terraform
+invokes the installer to uninstall the chart, then deletes the worker pool, which
+stops any remaining sandboxes. The private DNS zone is deleted with its records, including
 any external-dns entries the chart did not remove. Keep node roles, network rules and checkpoint
 storage available until draining and any required recovery are complete.

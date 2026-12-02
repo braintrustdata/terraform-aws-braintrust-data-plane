@@ -19,18 +19,17 @@ override_data {
 }
 
 variables {
-  sandbox_service_stack_name = "bt-test-sandbox-service"
-  deployment_name            = "bt-test"
-  vpc_name                   = "main"
-  vpc_cidr                   = "10.175.0.0/21"
-  public_subnet_1_cidr       = "10.175.0.0/24"
-  public_subnet_1_az         = "us-east-1a"
-  private_subnet_1_cidr      = "10.175.1.0/24"
-  private_subnet_1_az        = "us-east-1a"
-  private_subnet_2_cidr      = "10.175.2.0/24"
-  private_subnet_2_az        = "us-east-1b"
-  private_subnet_3_cidr      = "10.175.3.0/24"
-  private_subnet_3_az        = "us-east-1c"
+  deployment_name       = "bt-test"
+  vpc_name              = "main"
+  vpc_cidr              = "10.175.0.0/21"
+  public_subnet_1_cidr  = "10.175.0.0/24"
+  public_subnet_1_az    = "us-east-1a"
+  private_subnet_1_cidr = "10.175.1.0/24"
+  private_subnet_1_az   = "us-east-1a"
+  private_subnet_2_cidr = "10.175.2.0/24"
+  private_subnet_2_az   = "us-east-1b"
+  private_subnet_3_cidr = "10.175.3.0/24"
+  private_subnet_3_az   = "us-east-1c"
 }
 
 run "org_restricted_endpoint_allows_only_the_pinned_chart" {
@@ -50,13 +49,6 @@ run "org_restricted_endpoint_allows_only_the_pinned_chart" {
         Effect    = "Allow"
         Action    = "s3:GetObject"
         Resource  = var.sandbox_service_chart_object_arn
-        Principal = "*"
-      } &&
-      one([for statement in jsondecode(aws_vpc_endpoint.s3.policy).Statement : statement if statement.Sid == "AllowSandboxServiceResponses"]) == {
-        Sid       = "AllowSandboxServiceResponses"
-        Effect    = "Allow"
-        Action    = "s3:PutObject"
-        Resource  = "arn:aws:s3:::cloudformation-custom-resource-response-useast1/arn:aws:cloudformation:us-east-1:123456789012:stack/${var.sandbox_service_stack_name}/*"
         Principal = "*"
       } &&
       contains([for statement in jsondecode(aws_vpc_endpoint.s3.policy).Statement : statement.Sid], "AllowS3InAllowedOrganizations")
@@ -84,23 +76,6 @@ run "account_restricted_endpoint_allows_the_pinned_chart" {
   }
 }
 
-run "disabled_sandbox_retains_its_stack_response_permission" {
-  command = plan
-  module {
-    source = "./modules/vpc"
-  }
-  variables {
-    s3_vpc_endpoint_resource_org_ids = ["o-1234567890"]
-  }
-  assert {
-    condition = (
-      !contains([for statement in jsondecode(aws_vpc_endpoint.s3.policy).Statement : statement.Sid], "AllowSandboxServiceChart") &&
-      one([for statement in jsondecode(aws_vpc_endpoint.s3.policy).Statement : statement if statement.Sid == "AllowSandboxServiceResponses"]).Resource == "arn:aws:s3:::cloudformation-custom-resource-response-useast1/arn:aws:cloudformation:us-east-1:123456789012:stack/${var.sandbox_service_stack_name}/*"
-    )
-    error_message = "Disabling sandboxes must remove chart access while retaining the response upload required to complete stack deletion."
-  }
-}
-
 run "unrestricted_endpoint_needs_no_artifact_exception" {
   command = plan
   module {
@@ -124,13 +99,12 @@ run "unrelated_vpc_keeps_existing_restrictions" {
   variables {
     vpc_name                         = "quarantine"
     s3_vpc_endpoint_resource_org_ids = ["o-1234567890"]
-    sandbox_service_stack_name       = null
   }
   assert {
     condition = length(setintersection(
       toset([for statement in jsondecode(aws_vpc_endpoint.s3.policy).Statement : statement.Sid]),
-      toset(["AllowSandboxServiceChart", "AllowSandboxServiceResponses"]),
+      toset(["AllowSandboxServiceChart"]),
     )) == 0
-    error_message = "VPCs without the Sandbox Service stack must not gain chart or response permissions."
+    error_message = "VPCs without Sandbox Service must not gain chart permissions."
   }
 }

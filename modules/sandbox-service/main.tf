@@ -20,17 +20,10 @@ locals {
     bootstrap-key    = local.release_bootstrap[1]
     bootstrap-sha256 = local.release_template.Resources.SandboxServiceRelease.Properties.ProviderVersion
   }
-  cluster_name      = "${var.deployment_name}-sandbox"
-  namespace         = "braintrust-sandbox"
-  hostname          = "nodes.${var.deployment_name}.sandbox.internal"
-  artifact_bucket   = "braintrust-cf-${data.aws_region.current.region}"
-  stack_name        = coalesce(var.stack_name, "${var.deployment_name}-sandbox-service")
-  stack_arn_pattern = "arn:${data.aws_partition.current.partition}:cloudformation:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:stack/${local.stack_name}/*"
-  # A hash of the desired hardware would repeat when an operator reverts a
-  # subnet or instance-type change. The previous pool is retained until it
-  # drains, so that repeated name makes the next node group create fail.
-  # Keepers issue a new id on every change, including a revert.
-  worker_revision = random_id.worker_pool.hex
+  cluster_name    = "${var.deployment_name}-sandbox"
+  namespace       = "braintrust-sandbox"
+  hostname        = "nodes.${var.deployment_name}.sandbox.internal"
+  artifact_bucket = "braintrust-cf-${data.aws_region.current.region}"
   helm_values = {
     hostname              = local.hostname
     image                 = local.versions["sandbox-service"]
@@ -54,7 +47,7 @@ locals {
       policy               = { networking = { type = "disabled" }, credentials = [] }
       default_workdir      = "/home/exo/workspace"
     }]
-    workerNodeSelector = { "braintrust.io/worker-revision" = local.worker_revision }
+    workerNodeSelector = { "braintrust.io/workload" = "sandbox-service" }
     externalDns = {
       enabled  = true
       provider = "aws"
@@ -93,10 +86,10 @@ data "http" "release" {
     postcondition {
       condition = try(
         contains(split(",", yamldecode(self.response_body).Outputs.SandboxServiceBootstrapCapabilities.Value), "license-secret") &&
-        contains(split(",", yamldecode(self.response_body).Outputs.SandboxServiceBootstrapCapabilities.Value), "nodegroup-cleanup"),
+        contains(split(",", yamldecode(self.response_body).Outputs.SandboxServiceBootstrapCapabilities.Value), "terraform-invoke"),
         false,
       )
-      error_message = "Release ${var.version_tag} must include Sandbox Service license-secret delivery and retained-nodegroup cleanup. Select a compatible Loop Runtime release."
+      error_message = "Release ${var.version_tag} must include Sandbox Service license-secret delivery and direct Terraform invocation. Select a compatible Loop Runtime release."
     }
     postcondition {
       condition     = self.status_code < 400
@@ -157,18 +150,6 @@ resource "aws_eks_cluster" "sandbox" {
   }
 
   depends_on = [aws_iam_role_policy_attachment.cluster, aws_cloudwatch_log_group.cluster]
-}
-
-resource "random_id" "worker_pool" {
-  keepers = {
-    launch_template_id      = aws_launch_template.workers.id
-    launch_template_version = tostring(aws_launch_template.workers.latest_version)
-    cluster_version         = aws_eks_cluster.sandbox.version
-    instance_types          = jsonencode(var.instance_types)
-    subnet_ids              = jsonencode(var.private_subnet_ids)
-    ami_type                = "AL2023_x86_64_STANDARD"
-  }
-  byte_length = 4
 }
 
 resource "aws_route53_zone" "sandbox" {

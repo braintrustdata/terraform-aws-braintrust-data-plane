@@ -8,12 +8,6 @@ variable "version_tag" {
   description = "Published Braintrust release tag shared with Loop Runtime, including any caller version override."
 }
 
-variable "stack_name" {
-  type        = string
-  default     = null
-  description = "Release stack name shared with its network policy. Null uses the deployment-name sandbox-service suffix."
-}
-
 variable "vpc_id" {
   type        = string
   description = "Main data-plane VPC, managed by the root module or supplied by the caller."

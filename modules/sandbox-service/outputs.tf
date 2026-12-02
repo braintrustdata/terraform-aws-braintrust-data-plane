@@ -5,7 +5,7 @@ output "endpoint" {
 
 output "client_tls_secret_arn" {
   description = "Client TLS bundle ARN, available after the release has been installed."
-  value       = aws_cloudformation_stack.release.outputs["ClientTlsSecretArn"]
+  value       = jsondecode(aws_lambda_invocation.tls.result).ClientTlsSecretArn
 }
 
 output "worker_security_group_id" {
@@ -24,8 +24,8 @@ output "cluster_name" {
 }
 
 output "worker_node_group_name" {
-  description = "Current worker pool managed by the release stack."
-  value       = aws_cloudformation_stack.release.outputs["NodeGroupName"]
+  description = "Current Terraform-managed worker pool."
+  value       = aws_eks_node_group.workers.node_group_name
 }
 
 output "sandbox_image" {

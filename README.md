@@ -335,8 +335,8 @@ Sandbox Service follows the same release version as Loop Runtime. The module's
 normal release pins select the default; `loop_runtime_version_override` overrides
 both together. The worker image, guest image, chart and bootstrap are resolved
 from that release's published metadata, without a separate Sandbox Service pin.
-The selected application release must support retained-pool cleanup and license
-secret delivery; older installers are rejected during planning.
+The selected application release must support direct Terraform invocation and
+license secret delivery; older installers are rejected during planning.
 Use compatible API and Loop versions when overriding release versions.
 
 `enable_sandbox_service` defaults to false. Setting it to true deploys the EKS
@@ -387,9 +387,8 @@ Caller-provided permissions boundaries must allow the sandbox roles' EKS,
 autoscaling, DNS, registry and secret-provisioning permissions. The managed-BYOC
 reference permission contract does not currently support this installer: its
 EKS access restrictions and runtime boundary require a separate update.
-The module uses the published release installer through a small CloudFormation
-stack to reach the private cluster and preserve occupied worker pools during
-replacement. See [Sandbox Service](modules/sandbox-service/README.md) for ownership,
+Terraform invokes the published release installer directly to reach the private
+cluster. Worker hardware changes replace the pool and stop running sandboxes. See [Sandbox Service](modules/sandbox-service/README.md) for ownership,
 upgrade and deletion behavior.
 
 ## Useful scripts
