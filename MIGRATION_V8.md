@@ -693,8 +693,8 @@ Service control policies, organization tag policies and permissions boundaries m
 Your security team provides these before the first apply, because this module doesn't create them:
 
 - The roles and the Brainstore instance profile from the standalone call. The principal that applies it needs the tag permissions in [What security's principal needs](#what-securitys-principal-needs).
-- The service-linked roles for ECS, Application Auto Scaling, RDS, ElastiCache, Elastic Load Balancing and Auto Scaling. `scripts/create-service-linked-roles.sh` creates only the Auto Scaling one. The module doesn't let a service create them through the deployer.
-- For the principal that applies this stack: `iam:GetRole` and `iam:GetInstanceProfile` on the roles and the profile, which the lookups need even though nothing is created, and `iam:PassRole` scoped to each role with the right `iam:PassedToService`.
+- The service-linked roles for ECS, Application Auto Scaling, RDS, ElastiCache, Elastic Load Balancing, Auto Scaling and, on a public stack, CloudFront VPC origins (`AWSServiceRoleForCloudFrontVPCOrigin`, service name `vpcorigin.cloudfront.amazonaws.com`). `scripts/create-service-linked-roles.sh` creates only the Auto Scaling one. The module doesn't let a service create them through the deployer.
+- For the principal that applies this stack: `iam:GetRole` and `iam:GetInstanceProfile` on the roles and the profile, which the lookups need even though nothing is created, `iam:GetRole` on `AWSServiceRoleForAutoScaling`, which the KMS module reads for its key policy, and `iam:PassRole` scoped to each role with the right `iam:PassedToService`.
 - For the principal that applies this stack, the EventBridge rule permissions in the [Scheduler preflight](#before-you-apply). The stack creates the disabled rules and their targets in v8.0, even though it writes no Lambda permission. The release after v8.0 deletes them.
 - The TLS-only policies on the three module-created buckets, applied after this stack creates them.
 
@@ -702,7 +702,7 @@ Your security team provides these before the first apply, because this module do
 
 Your security team owns the roles, their policies and the instance profile, and also the TLS-only policies on the three module-created buckets. This module no longer writes them when `create_iam = false`, and it doesn't check that they exist. Applying, enforcing and repairing them is your security team's job. The module keeps its buckets, log groups, functions, compute and KMS key. It creates the KMS key and doesn't change it afterward.
 
-Your security team's policies scope the module's buckets, secrets, KMS key and Brainstore fleets by name prefix, the KMS alias `alias/braintrust/<deployment_name>` and tags, so it can create them before this module creates the resources. A bucket pattern such as `<deployment_name>-brainstore-*` also matches the buckets of a deployment whose name starts with `<deployment_name>-brainstore`. The module can't see other deployments, so pick deployment names that aren't prefixes of each other in one account, or use separate accounts.
+Your security team's policies scope the module's buckets, secrets, KMS key and Brainstore fleets by name prefix, the KMS alias `alias/braintrust/<deployment_name>` and tags, so it can create them before this module creates the resources. A bucket pattern such as `<deployment_name>-brainstore-*` also matches the buckets of a deployment whose name starts with `<deployment_name>-brainstore`. The module can't see other deployments, so pick deployment names that aren't prefixes of each other in one account, or use separate accounts. The Brainstore deployment waiter's policy is broader in the standalone call too: it covers every `<deployment_name>-brainstore*` Auto Scaling group, including the writer groups, where the managed call names only the reader and fast-reader groups.
 
 That makes your security team the controller of two namespaces in the account: creation of `alias/braintrust/*` KMS aliases, because a role scoped to `alias/braintrust/<deployment_name>` reaches whatever key carries that alias, and the `<deployment_name>-*` bucket names, because a bucket pattern reaches any bucket in the account that matches it.
 
@@ -763,7 +763,7 @@ This should only happen on a stack that applied a pre-release head without the m
 
 A plain `terraform destroy` works on every stack, because the marker's check doesn't run on destroy plans.
 
-On an external stack, destroy this stack before your security team deletes the roles. The lookups and their checks run on destroy plans too, so deleting the roles first makes the destroy plan fail. If your security team already deleted them, it re-runs its apply to create them again, and then you destroy.
+On an external stack, destroy this stack before your security team deletes the roles. The lookups run on destroy plans too, and a lookup that can't find its role fails the destroy plan, so deleting the roles first blocks the destroy. The lookups' postconditions don't run on a destroy plan, so a tag mismatch alone doesn't block it. If your security team already deleted them, it re-runs its apply to create them again, and then you destroy.
 
 ### Downgrading
 
