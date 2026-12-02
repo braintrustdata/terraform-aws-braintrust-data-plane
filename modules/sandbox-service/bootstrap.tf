@@ -119,17 +119,16 @@ resource "aws_cloudwatch_log_group" "release" {
 
 # The installer source lives in this module, like the GKE module's bootstrap.
 # Both functions share one package; separate roles keep TLS writes out of the
-# in-VPC Helm installer.
-data "archive_file" "installer" {
-  type        = "zip"
-  source_file = "${path.module}/installer/installer.py"
-  output_path = "${path.module}/.build/sandbox-installer.zip"
+# in-VPC Helm installer. scripts/build-sandbox-installer builds the committed
+# zip, so callers with a fixed provider lock need no archive provider.
+locals {
+  installer_package = "${path.module}/installer/installer.zip"
 }
 
 resource "aws_lambda_function" "tls" {
   function_name    = "${var.deployment_name}-sandbox-tls"
-  filename         = data.archive_file.installer.output_path
-  source_code_hash = data.archive_file.installer.output_base64sha256
+  filename         = local.installer_package
+  source_code_hash = filebase64sha256(local.installer_package)
   role             = aws_iam_role.tls.arn
   # The cffi wheel pinned in installer/VERSIONS.json targets this runtime.
   runtime                        = "python3.13"
@@ -148,8 +147,8 @@ resource "aws_lambda_function" "tls" {
 
 resource "aws_lambda_function" "release" {
   function_name                  = "${var.deployment_name}-sandbox-release"
-  filename                       = data.archive_file.installer.output_path
-  source_code_hash               = data.archive_file.installer.output_base64sha256
+  filename                       = local.installer_package
+  source_code_hash               = filebase64sha256(local.installer_package)
   role                           = aws_iam_role.release.arn
   runtime                        = "python3.13"
   handler                        = "installer.release_handler"
@@ -242,7 +241,7 @@ resource "aws_lambda_invocation" "tls" {
   lifecycle_scope = "CRUD"
   input = jsonencode({
     hostname         = local.hostname
-    installer_sha256 = data.archive_file.installer.output_sha256
+    installer_sha256 = filesha256(local.installer_package)
     crypto_wheels    = local.installer_versions.crypto_wheels
     secrets = {
       seed   = aws_secretsmanager_secret.tls_seed.arn
@@ -259,7 +258,7 @@ resource "aws_lambda_invocation" "release" {
     cluster_name               = aws_eks_cluster.sandbox.name
     namespace                  = local.namespace
     node_group_name            = aws_eks_node_group.workers.node_group_name
-    installer_sha256           = data.archive_file.installer.output_sha256
+    installer_sha256           = filesha256(local.installer_package)
     chart_url                  = local.release_template.Outputs.SandboxServiceChartUrl.Value
     helm                       = { url = local.installer_versions.helm_url, sha256 = local.installer_versions.helm_sha256 }
     helm_timeout_seconds       = 780

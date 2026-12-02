@@ -16,7 +16,8 @@ run cluster DNS, the worker controller and autoscaler. Node CNI permissions allo
 ENI creation only in the three dedicated subnets.
 
 Terraform owns the worker node group. The installer in `installer/` mirrors the
-GKE module's bootstrap: Terraform packages it, and `aws_lambda_invocation` runs it
+GKE module's bootstrap: the module ships it as `installer/installer.zip`, built by
+`scripts/build-sandbox-installer`, and `aws_lambda_invocation` runs it
 on create, update and destroy. A TLS function creates persistent CAs and mTLS
 bundles in Secrets Manager. The Lambda runtime has no `openssl`, so it loads the
 `cryptography` and `cffi` wheels pinned in `installer/VERSIONS.json`. A separate

@@ -105,13 +105,13 @@ run "private_cluster_and_safe_worker_release" {
   }
   assert {
     condition = (
-      aws_lambda_function.tls.filename == data.archive_file.installer.output_path &&
-      aws_lambda_function.release.source_code_hash == data.archive_file.installer.output_base64sha256 &&
+      endswith(aws_lambda_function.tls.filename, "modules/sandbox-service/installer/installer.zip") &&
+      aws_lambda_function.release.source_code_hash == filebase64sha256("modules/sandbox-service/installer/installer.zip") &&
       aws_lambda_function.tls.handler == "installer.tls_handler" &&
       aws_lambda_function.release.handler == "installer.release_handler" &&
       aws_lambda_function.tls.runtime == "python3.13" &&
-      jsondecode(aws_lambda_invocation.tls.input).installer_sha256 == data.archive_file.installer.output_sha256 &&
-      jsondecode(aws_lambda_invocation.release.input).installer_sha256 == data.archive_file.installer.output_sha256 &&
+      jsondecode(aws_lambda_invocation.tls.input).installer_sha256 == filesha256("modules/sandbox-service/installer/installer.zip") &&
+      jsondecode(aws_lambda_invocation.release.input).installer_sha256 == filesha256("modules/sandbox-service/installer/installer.zip") &&
       jsondecode(aws_lambda_invocation.release.input).helm.sha256 == local.installer_versions.helm_sha256 &&
       length(jsondecode(aws_lambda_invocation.tls.input).crypto_wheels) == 2 &&
       jsondecode(aws_lambda_invocation.release.input).helm_timeout_seconds < aws_lambda_function.release.timeout

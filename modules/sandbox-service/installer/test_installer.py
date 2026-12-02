@@ -307,6 +307,15 @@ class ReleaseTests(unittest.TestCase):
             self.run_release(self.event("delete"))
 
 
+class PackageTests(unittest.TestCase):
+    def test_committed_package_contains_only_the_current_installer(self):
+        import zipfile
+
+        with zipfile.ZipFile(Path(__file__).with_name("installer.zip")) as archive:
+            self.assertEqual(archive.namelist(), ["installer.py"])
+            self.assertEqual(archive.read("installer.py"), Path(__file__).with_name("installer.py").read_bytes())
+
+
 class TokenTests(unittest.TestCase):
     def test_eks_token_is_a_presigned_sts_request_for_the_cluster(self):
         session = botocore.session.get_session()

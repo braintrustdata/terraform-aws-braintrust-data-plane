@@ -21,6 +21,7 @@ uv run scripts/check-brainstore-autoscaling
 uv run scripts/check-brainstore-keyrings
 uv run scripts/check-iam-ownership-tags
 uv run scripts/check-iam-ownership-tags --self-test
+uv run scripts/build-sandbox-installer --check
 """
 
 [tasks.test]
