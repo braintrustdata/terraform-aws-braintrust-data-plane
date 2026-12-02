@@ -81,6 +81,50 @@ run "service_replaces_lambda_in_managed_vpc" {
   }
 }
 
+run "service_reads_a_created_license_with_the_deployment_key" {
+  command = plan
+  variables {
+    enable_sandbox_service = true
+    kms_key_arn            = "arn:aws:kms:us-east-1:123456789012:key/deployment"
+  }
+  assert {
+    condition     = local.create_brainstore_license_secret && local.sandbox_service_license_kms_key_arn == var.kms_key_arn
+    error_message = "The installer must decrypt a module-created license with the deployment key."
+  }
+}
+
+run "service_reads_an_existing_license_with_its_key" {
+  command = plan
+  variables {
+    enable_sandbox_service                 = true
+    existing_brainstore_license_key_secret = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:existing-license", kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/license" }
+  }
+  override_data {
+    target = data.aws_secretsmanager_secret_versions.brainstore_license_key[0]
+    values = { versions = [{ version_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", version_stages = ["AWSCURRENT"] }] }
+  }
+  assert {
+    condition     = local.sandbox_service_license_kms_key_arn == "arn:aws:kms:us-east-1:123456789012:key/license"
+    error_message = "The installer must decrypt an existing license with the caller's key."
+  }
+}
+
+run "service_reads_an_existing_license_with_the_default_key" {
+  command = plan
+  variables {
+    enable_sandbox_service                 = true
+    existing_brainstore_license_key_secret = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:existing-license" }
+  }
+  override_data {
+    target = data.aws_secretsmanager_secret_versions.brainstore_license_key[0]
+    values = { versions = [{ version_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", version_stages = ["AWSCURRENT"] }] }
+  }
+  assert {
+    condition     = local.sandbox_service_license_kms_key_arn == null
+    error_message = "A license on the AWS-managed Secrets Manager key needs no extra KMS grant."
+  }
+}
+
 run "exposes_client_tls_secret_arn" {
   command = plan
   variables {

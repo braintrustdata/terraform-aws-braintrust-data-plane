@@ -90,6 +90,9 @@ locals {
   use_existing_brainstore_license_secret = var.existing_brainstore_license_key_secret != null
   brainstore_license_key_kms_key_arn     = !var.use_deployment_mode_external_eks && local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.kms_key_arn : null
   create_brainstore_license_secret       = !var.use_deployment_mode_external_eks && !local.use_existing_brainstore_license_secret
+  # Sandbox Service reads the license itself, so it needs the key that encrypts
+  # it: the caller's key for an existing secret, the deployment key otherwise.
+  sandbox_service_license_kms_key_arn = local.use_existing_brainstore_license_secret ? local.brainstore_license_key_kms_key_arn : local.kms_key_arn
   brainstore_license_key_secret_arn = !var.use_deployment_mode_external_eks ? (
     local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.arn : aws_secretsmanager_secret.brainstore_license_key[0].arn
   ) : ""
@@ -676,7 +679,7 @@ module "sandbox_service" {
   custom_tags                           = local.all_custom_tags
   brainstore_license_key_secret_arn     = local.brainstore_license_key_secret_arn
   brainstore_license_key_secret_version = local.brainstore_license_key_secret_version
-  brainstore_license_key_kms_key_arn    = local.brainstore_license_key_kms_key_arn
+  brainstore_license_key_kms_key_arn    = local.sandbox_service_license_kms_key_arn
   monitoring_telemetry                  = var.monitoring_telemetry
   internal_observability_enabled        = local.enable_internal_observability
   internal_observability_env_name       = var.internal_observability_env_name
