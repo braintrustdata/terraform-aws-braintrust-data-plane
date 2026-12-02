@@ -334,6 +334,12 @@ variable "custom_ca_bundle_secret_arn" {
   type        = string
   description = "Optional ARN of the secret containing a PEM-encoded custom CA bundle."
   default     = null
+
+  # The gateway policy's count tests whether this is set, so an empty string would create a policy with no resource.
+  validation {
+    condition     = var.custom_ca_bundle_secret_arn != ""
+    error_message = "custom_ca_bundle_secret_arn can't be an empty string. Leave it unset (null) when there's no custom CA bundle."
+  }
 }
 
 variable "custom_ca_bundle_kms_key_arn" {
@@ -474,6 +480,12 @@ variable "ai_gateway_usage_signing_key" {
     arn = string
   })
   default = null
+
+  # The policy's count tests whether the object is set, so an empty ARN would create a policy with no resource.
+  validation {
+    condition     = var.ai_gateway_usage_signing_key == null || try(var.ai_gateway_usage_signing_key.arn != "", true)
+    error_message = "ai_gateway_usage_signing_key.arn can't be an empty string. Leave ai_gateway_usage_signing_key unset (null) when there's no signing key."
+  }
 }
 
 # Resources the root module has already created. The root passes exact values,

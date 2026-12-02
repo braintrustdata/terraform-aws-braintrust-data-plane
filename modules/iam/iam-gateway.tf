@@ -32,7 +32,8 @@ resource "aws_iam_role_policy_attachment" "gateway_task_execution_default" {
 }
 
 resource "aws_iam_role_policy" "gateway_task_execution_custom_ca_bundle_secret" {
-  count = var.create_iam && local.create_ai_gateway && local.custom_ca_bundle_secret_arn != null ? 1 : 0
+  # Gate on whether the input is set, not on the ARN, which a caller may create in the same apply and so be unknown at plan.
+  count = var.create_iam && local.create_ai_gateway && var.custom_ca_bundle_secret_arn != null ? 1 : 0
 
   name = "${var.deployment_name}-gateway-task-exec-custom-ca"
   role = aws_iam_role.gateway_task_execution[0].id
@@ -154,7 +155,8 @@ resource "aws_iam_role" "gateway_task" {
 }
 
 resource "aws_iam_role_policy" "gateway_task_usage_signing" {
-  count = var.create_iam && local.create_ai_gateway && local.ai_gateway_usage_signing_key_arn != null ? 1 : 0
+  # Gate on whether the key object is set, not on its ARN, which a caller may create in the same apply and so be unknown at plan.
+  count = var.create_iam && local.create_ai_gateway && var.ai_gateway_usage_signing_key != null ? 1 : 0
 
   name = "GatewayUsageSigning"
   role = aws_iam_role.gateway_task[0].id
