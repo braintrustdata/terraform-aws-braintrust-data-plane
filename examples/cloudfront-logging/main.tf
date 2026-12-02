@@ -3,9 +3,6 @@
 # Your existing Braintrust data plane module instantiation.
 # See examples/braintrust-data-plane for full configuration options.
 module "braintrust-data-plane" {
-  # Optional S3 Express marker storage. Application cutover uses BRAINSTORE_S3_EXPRESS_BUCKET.
-  # brainstore_s3_express_zone_id = "use1-az4"
-  # brainstore_s3_express_route_table_ids = [] # Set explicit client routes for an existing VPC.
   # Optional existing bootstrap-owned SSM/ECS transcript destination.
   # Does not enable sessions by itself. See docs/diagnostics-transcripts.md.
   # diagnostics_transcript_log_group_name = "/braintrust-byoc/example/diagnostics"

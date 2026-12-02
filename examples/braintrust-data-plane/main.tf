@@ -1,9 +1,6 @@
 # tflint-ignore-file: terraform_module_pinned_source
 
 module "braintrust-data-plane" {
-  # Optional S3 Express marker storage. Application cutover uses BRAINSTORE_S3_EXPRESS_BUCKET.
-  # brainstore_s3_express_zone_id = "use1-az4"
-  # brainstore_s3_express_route_table_ids = [] # Set explicit client routes for an existing VPC.
   # Optional existing bootstrap-owned SSM/ECS transcript destination.
   # Does not enable sessions by itself. See docs/diagnostics-transcripts.md.
   # diagnostics_transcript_log_group_name = "/braintrust-byoc/example/diagnostics"
@@ -97,6 +94,8 @@ module "braintrust-data-plane" {
   # postgres_maintenance_window = "Mon:08:00-Mon:11:00"
 
   ### Brainstore configuration
+
+  # brainstore_s3_express_zone_id = "use1-az4" # Optional S3 Express bucket
   # The module uses the supplied secret object or stores the license value in a new secret.
   brainstore_license_key                 = var.brainstore_license_key
   existing_brainstore_license_key_secret = var.existing_brainstore_license_key_secret
