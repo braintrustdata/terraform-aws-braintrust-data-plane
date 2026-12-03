@@ -2263,8 +2263,13 @@ variable "existing_code_bundle_s3_bucket_arn" {
 
 variable "existing_code_bundle_s3_bucket_kms_key_arn" {
   type        = string
-  description = "Optional ARN of the KMS key that encrypts the caller-provided code bundle bucket. When set, the Brainstore, API, and Loop runtime roles are granted permission to use this key. Only valid together with existing_code_bundle_s3_bucket_arn. Leave null when the bucket uses SSE-S3 (AES256)."
+  description = "Optional ARN of the KMS key that encrypts the caller-provided code bundle bucket. When set, the Brainstore, API, Loop runtime, and AutomationCron roles are granted permission to use this key. Only valid together with existing_code_bundle_s3_bucket_arn. Leave null when the bucket uses SSE-S3 (AES256)."
   default     = null
+
+  validation {
+    condition     = var.existing_code_bundle_s3_bucket_kms_key_arn == null || can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", coalesce(var.existing_code_bundle_s3_bucket_kms_key_arn, "arn:aws:kms:us-east-1:000000000000:key/placeholder")))
+    error_message = "existing_code_bundle_s3_bucket_kms_key_arn must be a complete KMS key ARN of the form arn:aws:kms:<region>:<account-id>:key/<key-id>."
+  }
 
   validation {
     condition     = var.existing_code_bundle_s3_bucket_kms_key_arn == null || var.existing_code_bundle_s3_bucket_arn != null

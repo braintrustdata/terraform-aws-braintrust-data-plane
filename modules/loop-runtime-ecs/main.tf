@@ -522,29 +522,45 @@ resource "aws_iam_role_policy" "code_bundle_access" {
   })
 }
 
-# The code-bundle and Brainstore buckets are encrypted with kms_key_arn when
-# module-owned, or with brainstore_s3_bucket_kms_key_arn and
+# The code-bundle bucket is encrypted with kms_key_arn, or with
 # code_bundle_s3_bucket_kms_key_arn when a caller provides an SSE-KMS bucket.
-# SSE-KMS reads/writes need key access in addition to the S3 grants above.
+# The Brainstore bucket is encrypted with kms_key_arn when module-owned, or
+# with brainstore_s3_bucket_kms_key_arn when a caller provides an SSE-KMS
+# bucket. SSE-KMS reads/writes need key access in addition to the S3 grants
+# above.
 resource "aws_iam_role_policy" "kms_access" {
   name = "LoopRuntimeKmsAccess"
   role = aws_iam_role.task.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
-      Resource = distinct(compact([
-        var.kms_key_arn,
-        var.brainstore_s3_bucket_kms_key_arn,
-        var.code_bundle_s3_bucket_kms_key_arn,
-      ]))
-      Condition = {
-        StringEquals = {
-          "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
+    Statement = concat(
+      [{
+        Effect = "Allow"
+        Action = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
+        Resource = var.brainstore_s3_bucket_kms_key_arn != null ? [
+          var.kms_key_arn,
+          var.brainstore_s3_bucket_kms_key_arn,
+        ] : [var.kms_key_arn]
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
+          }
         }
-      }
-    }]
+      }],
+      # A caller-provided code bundle bucket can be in another region, and S3
+      # calls KMS from the key's (= bucket's) region.
+      var.code_bundle_s3_bucket_kms_key_arn != null ? [{
+        Sid      = "CodeBundleExternalKmsAccess"
+        Effect   = "Allow"
+        Action   = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
+        Resource = var.code_bundle_s3_bucket_kms_key_arn
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "s3.${split(":", var.code_bundle_s3_bucket_kms_key_arn)[3]}.amazonaws.com"
+          }
+        }
+      }] : []
+    )
   })
 }
 
