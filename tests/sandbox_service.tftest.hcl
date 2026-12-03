@@ -133,6 +133,9 @@ run "private_cluster_and_safe_worker_release" {
   assert {
     condition = (
       !aws_vpc_endpoint.secrets_manager.private_dns_enabled &&
+      toset(aws_vpc_endpoint.secrets_manager.subnet_ids) == toset([var.private_subnet_ids[0]]) &&
+      toset(aws_lambda_function.release.vpc_config[0].subnet_ids) == toset([var.private_subnet_ids[0]]) &&
+      length(aws_eks_node_group.workers.subnet_ids) == 3 &&
       aws_vpc_security_group_ingress_rule.secrets_manager_from_system.referenced_security_group_id == aws_security_group.system.id &&
       aws_vpc_security_group_egress_rule.system_to_secrets_manager.referenced_security_group_id == aws_security_group.secrets_manager.id &&
       aws_lambda_function.release.environment[0].variables.AWS_ENDPOINT_URL_SECRETS_MANAGER == "https://vpce-secrets.example.internal" &&

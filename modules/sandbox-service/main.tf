@@ -19,10 +19,13 @@ locals {
   }
   # Installer tooling pins, matching the GKE module's VERSIONS.json convention.
   installer_versions = jsondecode(file("${path.module}/installer/VERSIONS.json"))
-  cluster_name       = "${var.deployment_name}-sandbox"
-  namespace          = "braintrust-sandbox"
-  hostname           = "nodes.${var.deployment_name}.sandbox.internal"
-  artifact_bucket    = "braintrust-cf-${data.aws_region.current.region}"
+  # The release installer runs only during applies, so it and its Secrets
+  # Manager endpoint share one subnet instead of paying for three interfaces.
+  installer_subnet_ids = [var.private_subnet_ids[0]]
+  cluster_name         = "${var.deployment_name}-sandbox"
+  namespace            = "braintrust-sandbox"
+  hostname             = "nodes.${var.deployment_name}.sandbox.internal"
+  artifact_bucket      = "braintrust-cf-${data.aws_region.current.region}"
   helm_values = {
     hostname              = local.hostname
     image                 = local.versions["sandbox-service"]
@@ -260,7 +263,6 @@ resource "aws_eks_node_group" "system" {
     aws_iam_role_policy_attachment.nodes,
     aws_iam_role_policy.cni,
     aws_iam_role_policy.public_registry,
-    aws_iam_role_policy.inspector,
     aws_vpc_security_group_ingress_rule.cluster_from_nodes,
     aws_vpc_security_group_ingress_rule.system_dns,
     aws_vpc_security_group_egress_rule.system_dns,

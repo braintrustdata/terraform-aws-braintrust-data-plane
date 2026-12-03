@@ -158,7 +158,7 @@ resource "aws_lambda_function" "release" {
     }
   }
   vpc_config {
-    subnet_ids         = var.private_subnet_ids
+    subnet_ids         = local.installer_subnet_ids
     security_group_ids = [aws_security_group.system.id, aws_security_group.public_egress.id]
   }
   logging_config {
@@ -218,7 +218,6 @@ resource "aws_eks_node_group" "workers" {
     aws_iam_role_policy_attachment.nodes,
     aws_iam_role_policy.cni,
     aws_iam_role_policy.public_registry,
-    aws_iam_role_policy.inspector,
     aws_eks_addon.vpc_cni,
     aws_vpc_security_group_ingress_rule.cluster_from_nodes,
     aws_vpc_security_group_egress_rule.worker_dns,

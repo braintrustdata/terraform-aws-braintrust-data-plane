@@ -64,7 +64,9 @@ endpoints override public DNS, authorize their required traffic in both the
 endpoint and node security groups and the subnet ACLs. The root exposes worker
 and system security group IDs for those caller-owned rules. Worker types must be
 available in the selected region and availability zones. This deployment adds EKS, EC2 and
-three-AZ Secrets Manager endpoint charges.
+single-subnet Secrets Manager endpoint charges. The release installer and that
+endpoint use the first sandbox subnet; an outage of its Availability Zone only
+delays applies that run the installer.
 
 Subnet and instance-type changes replace the worker pool. Terraform creates the
 new pool, updates the chart, then deletes the old pool. EKS forces termination of

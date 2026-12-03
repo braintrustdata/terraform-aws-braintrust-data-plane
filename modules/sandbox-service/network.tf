@@ -50,7 +50,7 @@ resource "aws_vpc_endpoint" "secrets_manager" {
   vpc_id              = var.vpc_id
   service_name        = "com.amazonaws.${data.aws_region.current.region}.secretsmanager"
   vpc_endpoint_type   = "Interface"
-  subnet_ids          = var.private_subnet_ids
+  subnet_ids          = local.installer_subnet_ids
   security_group_ids  = [aws_security_group.secrets_manager.id]
   private_dns_enabled = false
   policy = jsonencode({
