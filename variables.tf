@@ -853,10 +853,35 @@ variable "enable_loop_runtime" {
 variable "enable_sandbox_service" {
   type        = bool
   default     = false
-  description = "Deploy Sandbox Service and replace Loop Runtime's Lambda sandbox backend in one apply. Every chat starts a fresh service sandbox; files and processes are not migrated."
+  description = "Switch Loop Runtime's sandboxes to Sandbox Service. Requires create_sandbox_service. Every chat starts a fresh service sandbox; Lambda files and processes are not migrated."
   validation {
     condition     = !var.enable_sandbox_service || var.enable_loop_runtime
     error_message = "enable_sandbox_service requires enable_loop_runtime."
+  }
+  validation {
+    condition     = !var.enable_sandbox_service || var.create_sandbox_service
+    error_message = "enable_sandbox_service requires create_sandbox_service."
+  }
+}
+
+variable "create_sandbox_service" {
+  type        = bool
+  default     = false
+  description = "Deploy the Sandbox Service fleet (EKS cluster, workers and installers). Loop Runtime keeps its current sandboxes until enable_sandbox_service is true."
+  validation {
+    condition     = !var.create_sandbox_service || var.enable_loop_runtime
+    error_message = "create_sandbox_service requires enable_loop_runtime."
+  }
+}
+
+variable "create_loop_runtime_microvm" {
+  type        = bool
+  default     = true
+  nullable    = false
+  description = "Keep the Lambda MicroVM sandbox infrastructure while Loop Runtime is enabled. Set to false to remove it, after enable_sandbox_service has switched Loop and running MicroVMs have expired. New deployments on Sandbox Service set it to false."
+  validation {
+    condition     = var.create_loop_runtime_microvm || var.enable_sandbox_service || !var.enable_loop_runtime
+    error_message = "create_loop_runtime_microvm = false requires enable_sandbox_service, because Loop Runtime needs a sandbox backend."
   }
 }
 
@@ -899,9 +924,9 @@ variable "sandbox_service_authorized_security_groups" {
 variable "sandbox_service_existing_private_subnet_1_id" {
   type        = string
   default     = null
-  description = "Dedicated sandbox private subnet 1 in an existing main VPC. Required when enable_sandbox_service is true and create_vpc is false. The caller owns routes and subnet network ACLs."
+  description = "Dedicated sandbox private subnet 1 in an existing main VPC. Required when create_sandbox_service is true and create_vpc is false. The caller owns routes and subnet network ACLs."
   validation {
-    condition     = !var.enable_sandbox_service || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_1_id) != "", false)
+    condition     = !var.create_sandbox_service || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_1_id) != "", false)
     error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
   }
   validation {
@@ -913,9 +938,9 @@ variable "sandbox_service_existing_private_subnet_1_id" {
 variable "sandbox_service_existing_private_subnet_2_id" {
   type        = string
   default     = null
-  description = "Dedicated sandbox private subnet 2 in an existing main VPC. Required when enable_sandbox_service is true and create_vpc is false. The caller owns routes and subnet network ACLs."
+  description = "Dedicated sandbox private subnet 2 in an existing main VPC. Required when create_sandbox_service is true and create_vpc is false. The caller owns routes and subnet network ACLs."
   validation {
-    condition     = !var.enable_sandbox_service || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_2_id) != "", false)
+    condition     = !var.create_sandbox_service || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_2_id) != "", false)
     error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
   }
   validation {
@@ -927,9 +952,9 @@ variable "sandbox_service_existing_private_subnet_2_id" {
 variable "sandbox_service_existing_private_subnet_3_id" {
   type        = string
   default     = null
-  description = "Dedicated sandbox private subnet 3 in an existing main VPC. Required when enable_sandbox_service is true and create_vpc is false. The caller owns routes and subnet network ACLs."
+  description = "Dedicated sandbox private subnet 3 in an existing main VPC. Required when create_sandbox_service is true and create_vpc is false. The caller owns routes and subnet network ACLs."
   validation {
-    condition     = !var.enable_sandbox_service || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_3_id) != "", false)
+    condition     = !var.create_sandbox_service || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_3_id) != "", false)
     error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
   }
   validation {

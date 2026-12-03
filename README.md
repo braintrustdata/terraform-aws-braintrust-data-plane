@@ -320,12 +320,7 @@ The caller controls routes and, when DNS Firewall management is disabled, must r
 
 Sandbox Service is an optional private EKS worker fleet. Loop Runtime stays on
 ECS. This module requires AWS provider 6.37.0 or later; run `terraform init -upgrade`
-when upgrading an older provider lock. Enable the service in one apply:
-
-```hcl
-enable_loop_runtime    = true
-enable_sandbox_service = true
-```
+when upgrading an older provider lock.
 
 Sandbox Service follows the same release version as Loop Runtime. The module's
 normal release pins select the default; `loop_runtime_version_override` overrides
@@ -335,13 +330,41 @@ installer is part of this module; its Helm and Python dependency pins live in
 `modules/sandbox-service/installer/VERSIONS.json`.
 Use compatible API and Loop versions when overriding release versions.
 
-`enable_sandbox_service` defaults to false. Setting it to true deploys the EKS
-fleet, switches Loop to Firecracker and removes the Lambda sandbox infrastructure
-in the same apply. Every chat gets a fresh Sandbox Service environment. Existing
-files and running processes are discarded; there is no migration or drain of
-Lambda sandboxes. The service's private egress gateway is independent of Lambda.
-Selecting the Lambda backend again creates new Lambda infrastructure and fresh
-sandboxes; it cannot recover the previous environments.
+Three flags control the sandbox backend. Each has one job:
+
+| Input | Default | Job |
+| --- | --- | --- |
+| `create_sandbox_service` | `false` | Deploy the Firecracker fleet (EKS cluster, workers and installers) |
+| `enable_sandbox_service` | `false` | Switch Loop to Firecracker; requires `create_sandbox_service` |
+| `create_loop_runtime_microvm` | `true` | Keep the Lambda MicroVM infrastructure; `false` removes it and requires `enable_sandbox_service` |
+
+Every chat on Sandbox Service gets a fresh sandbox. Lambda files and running
+processes are not migrated.
+
+**Fresh start** (Loop not deployed yet). One apply; no Lambda sandbox
+infrastructure is created:
+
+```hcl
+enable_loop_runtime         = true
+create_sandbox_service      = true
+enable_sandbox_service      = true
+create_loop_runtime_microvm = false
+```
+
+**Migration from Loop on Lambda MicroVMs.** Three applies, so running MicroVMs
+are not attached when their network is removed:
+
+1. `create_sandbox_service = true`. The fleet runs beside the MicroVMs and Loop
+   keeps using Lambda. Check the cluster and workers.
+2. `enable_sandbox_service = true`. Loop switches; new chats use Firecracker.
+   The MicroVM infrastructure is still there, so setting this back to `false`
+   returns Loop to Lambda without recreating anything.
+3. After the MicroVMs expire (`loop_runtime_microvm_maximum_duration_seconds`,
+   8 hours by default), `create_loop_runtime_microvm = false`. Terraform removes
+   the Lambda sandbox infrastructure.
+
+Recreating the Lambda sandbox infrastructure later gives fresh sandboxes; it
+cannot recover earlier environments.
 
 With `create_vpc = true`, the module creates three dedicated worker subnets in
 the main VPC, using address blocks 4, 5 and 6 of its eight equal CIDR divisions.

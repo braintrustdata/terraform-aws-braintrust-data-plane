@@ -67,7 +67,9 @@ run "lambda_only_by_default" {
 run "service_replaces_lambda_in_managed_vpc" {
   command = plan
   variables {
+    create_loop_runtime_microvm      = false
     s3_vpc_endpoint_resource_org_ids = ["o-1234567890"]
+    create_sandbox_service           = true
     enable_sandbox_service           = true
   }
   assert {
@@ -84,6 +86,7 @@ run "service_replaces_lambda_in_managed_vpc" {
 run "service_reads_a_created_license_with_the_deployment_key" {
   command = plan
   variables {
+    create_sandbox_service = true
     enable_sandbox_service = true
     kms_key_arn            = "arn:aws:kms:us-east-1:123456789012:key/deployment"
   }
@@ -96,6 +99,7 @@ run "service_reads_a_created_license_with_the_deployment_key" {
 run "service_reads_an_existing_license_with_its_key" {
   command = plan
   variables {
+    create_sandbox_service                 = true
     enable_sandbox_service                 = true
     existing_brainstore_license_key_secret = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:existing-license", kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/license" }
   }
@@ -112,6 +116,7 @@ run "service_reads_an_existing_license_with_its_key" {
 run "service_reads_an_existing_license_with_the_default_key" {
   command = plan
   variables {
+    create_sandbox_service                 = true
     enable_sandbox_service                 = true
     existing_brainstore_license_key_secret = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:existing-license" }
   }
@@ -128,6 +133,7 @@ run "service_reads_an_existing_license_with_the_default_key" {
 run "exposes_client_tls_secret_arn" {
   command = plan
   variables {
+    create_sandbox_service = true
     enable_sandbox_service = true
   }
   override_module {
@@ -154,6 +160,7 @@ run "exposes_client_tls_secret_arn" {
 run "service_in_existing_vpc" {
   command = plan
   variables {
+    create_sandbox_service                       = true
     enable_sandbox_service                       = true
     create_vpc                                   = false
     existing_vpc_id                              = "vpc-0123456789abcdef0"
@@ -182,4 +189,95 @@ run "rejects_service_without_loop" {
     enable_loop_runtime    = false
   }
   expect_failures = [var.enable_sandbox_service]
+}
+
+# Staged migration: deploy the fleet beside Lambda, switch Loop while keeping the
+# MicroVM infrastructure, then remove it in a later apply.
+
+run "rejects_enable_without_create" {
+  command = plan
+  variables {
+    enable_sandbox_service = true
+  }
+  expect_failures = [var.enable_sandbox_service]
+}
+run "staged_fleet_keeps_loop_on_lambda" {
+  command = plan
+  variables {
+    create_sandbox_service = true
+  }
+  assert {
+    condition = (
+      length(module.sandbox_service) == 1 &&
+      length(module.main_vpc[0].sandbox_private_subnet_ids) == 3 &&
+      length(module.loop_runtime_sandbox_aws_microvm) == 1 &&
+      length(aws_vpc_security_group_egress_rule.sandbox_egress_gateway_to_loop) == 1 &&
+      output.sandbox_service_cluster_name != null
+    )
+    error_message = "create_sandbox_service must deploy the fleet while Loop keeps its Lambda sandboxes."
+  }
+}
+
+run "switch_retains_microvm_infrastructure" {
+  command = plan
+  variables {
+    create_sandbox_service      = true
+    enable_sandbox_service      = true
+    create_loop_runtime_microvm = true
+  }
+  assert {
+    condition = (
+      length(module.sandbox_service) == 1 &&
+      length(module.loop_runtime_sandbox_aws_microvm) == 1
+    )
+    error_message = "The Lambda infrastructure must stay until create_loop_runtime_microvm is false."
+  }
+}
+
+run "removing_microvm_requires_sandbox_service" {
+  command = plan
+  variables {
+    create_loop_runtime_microvm = false
+  }
+  expect_failures = [var.create_loop_runtime_microvm]
+}
+
+run "switch_can_remove_microvm_explicitly" {
+  command = plan
+  variables {
+    create_sandbox_service      = true
+    enable_sandbox_service      = true
+    create_loop_runtime_microvm = false
+  }
+  assert {
+    condition     = length(module.sandbox_service) == 1 && length(module.loop_runtime_sandbox_aws_microvm) == 0
+    error_message = "create_loop_runtime_microvm = false must remove the Lambda infrastructure once Loop uses Sandbox Service."
+  }
+}
+
+run "rejects_staged_fleet_without_loop" {
+  command = plan
+  variables {
+    create_sandbox_service = true
+    enable_loop_runtime    = false
+  }
+  expect_failures = [var.create_sandbox_service]
+}
+
+run "new_loop_deployment_never_creates_microvm_infrastructure" {
+  command = plan
+  variables {
+    create_loop_runtime_microvm = false
+    enable_loop_runtime         = true
+    create_sandbox_service      = true
+    enable_sandbox_service      = true
+  }
+  assert {
+    condition = (
+      length(module.loop_runtime_ecs) == 1 &&
+      length(module.sandbox_service) == 1 &&
+      length(module.loop_runtime_sandbox_aws_microvm) == 0
+    )
+    error_message = "A new Loop deployment on Sandbox Service must not create Lambda sandbox infrastructure."
+  }
 }

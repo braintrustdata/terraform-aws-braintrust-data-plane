@@ -14,10 +14,14 @@ module "braintrust-data-plane" {
   # global_ai_gateway_origin_domain = "gateway.braintrust.dev"
 
   # The optional Loop runtime is disabled by default.
-  enable_voice_sessions = false
-  enable_loop_runtime   = false
-  # Hard cutover: existing chats start fresh sandboxes on Sandbox Service.
-  enable_sandbox_service                     = false
+  enable_voice_sessions  = false
+  enable_loop_runtime    = false
+  enable_sandbox_service = false
+  # Firecracker sandboxes: create_sandbox_service deploys the fleet,
+  # enable_sandbox_service switches Loop to it, and create_loop_runtime_microvm
+  # = false removes the Lambda MicroVMs. See the README for both rollouts.
+  create_sandbox_service                     = false
+  create_loop_runtime_microvm                = true
   sandbox_service_instance_types             = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
   sandbox_checkpoint_retention_days          = 14
   sandbox_service_operator_role_arn          = null

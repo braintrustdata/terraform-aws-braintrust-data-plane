@@ -86,11 +86,12 @@ bucket is preserved outside the deployment. Disabling the service retains the
 bucket. Checkpoint objects expire after `sandbox_checkpoint_retention_days`
 (14 by default); shared base-image chunks do not expire.
 
-The root's `enable_sandbox_service` switch deploys the fleet and changes Loop's
-backend in one apply. Every chat starts a fresh Sandbox Service sandbox; existing
-Lambda files and processes are discarded. The Lambda sandbox infrastructure and
-its runtime lifecycle policy are removed. Enabling configures Loop's service
-image, mTLS files, private discovery and private egress URL. TLS
+The root's `create_sandbox_service` deploys this module, `enable_sandbox_service`
+switches Loop's backend to it, and `create_loop_runtime_microvm = false` removes
+the Lambda sandbox infrastructure; see the root README for both rollouts. Every
+chat starts a fresh Sandbox Service sandbox; existing Lambda files and processes
+are discarded. Enabling configures Loop's service image, mTLS files, private
+discovery and private egress URL. TLS
 uses native ECS secret injection into an initialization container; the Loop task
 role has no Secrets Manager access. Selecting a different backend creates fresh
 sandbox environments without recovering prior files or processes.

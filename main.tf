@@ -93,6 +93,10 @@ locals {
   # Sandbox Service reads the license itself, so it needs the key that encrypts
   # it: the caller's key for an existing secret, the deployment key otherwise.
   sandbox_service_license_kms_key_arn = local.use_existing_brainstore_license_secret ? local.brainstore_license_key_kms_key_arn : local.kms_key_arn
+  # Each sandbox flag has one job: create_* owns infrastructure lifetime and
+  # enable_sandbox_service selects Loop's backend.
+  create_sandbox_service      = var.create_sandbox_service
+  create_loop_runtime_microvm = local.create_loop_runtime && var.create_loop_runtime_microvm
   brainstore_license_key_secret_arn = !var.use_deployment_mode_external_eks ? (
     local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.arn : aws_secretsmanager_secret.brainstore_license_key[0].arn
   ) : ""
@@ -262,7 +266,7 @@ module "main_vpc" {
 
   deployment_name        = var.deployment_name
   vpc_name               = "main"
-  create_sandbox_subnets = var.enable_sandbox_service
+  create_sandbox_subnets = local.create_sandbox_service
   vpc_cidr               = var.vpc_cidr
 
   public_subnet_1_cidr                 = cidrsubnet(var.vpc_cidr, 3, 0)
@@ -278,7 +282,7 @@ module "main_vpc" {
   enable_brainstore_ec2_ssm            = var.enable_brainstore_ec2_ssm
   s3_vpc_endpoint_resource_org_ids     = var.s3_vpc_endpoint_resource_org_ids
   s3_vpc_endpoint_resource_account_ids = var.s3_vpc_endpoint_resource_account_ids
-  sandbox_service_chart_object_arn     = var.enable_sandbox_service ? module.sandbox_service[0].chart_object_arn : null
+  sandbox_service_chart_object_arn     = local.create_sandbox_service ? module.sandbox_service[0].chart_object_arn : null
   custom_tags                          = local.all_custom_tags
   permissions_boundary_arn             = var.permissions_boundary_arn
   flow_log                             = local.main_vpc_flow_log
@@ -623,7 +627,7 @@ module "loop_runtime_alb" {
 
 module "loop_runtime_sandbox_aws_microvm" {
   source = "./modules/loop-runtime-sandbox-aws-microvm"
-  count  = local.create_loop_runtime && !var.enable_sandbox_service ? 1 : 0
+  count  = local.create_loop_runtime_microvm ? 1 : 0
 
   deployment_name          = var.deployment_name
   permissions_boundary_arn = var.permissions_boundary_arn
@@ -652,7 +656,7 @@ module "loop_runtime_sandbox_aws_microvm" {
 
 module "sandbox_service" {
   source = "./modules/sandbox-service"
-  count  = var.enable_sandbox_service ? 1 : 0
+  count  = local.create_sandbox_service ? 1 : 0
 
   version_tag = local.loop_runtime_version
 
@@ -789,7 +793,7 @@ module "loop_runtime_ecs" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "sandbox_egress_gateway_to_loop" {
-  count                        = var.enable_sandbox_service ? 1 : 0
+  count                        = local.create_sandbox_service ? 1 : 0
   security_group_id            = module.sandbox_service[0].egress_gateway_security_group_id
   referenced_security_group_id = module.loop_runtime_ecs[0].task_security_group_id
   from_port                    = 4002
