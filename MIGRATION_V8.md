@@ -156,9 +156,21 @@ enable_loop_runtime = true
    create_loop_runtime_microvm = false
    ```
 
+## Database address
+
+v8 makes the database module optional. The address of a module-created database moves from `module.database` to `module.database[0]`. A `moved` block keeps that apply in place. Leave `create_database` unset, or set it to `true`, and the instance is not replaced.
+
+## Existing database
+
+`create_database = false` with `existing_postgres_connection` uses a database this module does not create. The module does not import that instance and does not change it. The caller opens the database port for the security groups listed under [Existing Postgres database](README.md#existing-postgres-database). The credentials secret must be in the deployment account and region, and the Terraform identity must be able to read it during plan.
+
+The CloudWatch companion module's RDS alarms still expect a module-owned instance. Leave those alarms off in this mode.
+
 ## Rollback
 
-Roll back to v7 with the v7 gateway defaults (the private gateway). v7 creates the same gateway resources, so nothing gateway-related is replaced. Keep the private gateway through the rollback; switching to the hosted gateway is a separate v7 change.
+Do not downgrade to v7 after a v8 apply. v7 has no reverse `moved` block for the database, so the plan destroys `module.database[0]` and creates `module.database`. That recreates the RDS instance.
+
+If you roll back anyway, use the v7 gateway defaults (the private gateway). v7 creates the same gateway resources, so nothing gateway-related is replaced. Keep the private gateway through the rollback; switching to the hosted gateway is a separate v7 change.
 
 Do not set `enable_ecs_api = false` on rollback: that recreates APIHandler, AIProxy, a new Function URL hostname, and API Gateway.
 

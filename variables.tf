@@ -533,9 +533,11 @@ variable "existing_postgres_connection" {
 
   validation {
     condition = var.existing_postgres_connection == null || (
-      try(var.existing_postgres_connection.port, 0) >= 1 && try(var.existing_postgres_connection.port, 0) <= 65535
+      try(var.existing_postgres_connection.port, 0) == floor(try(var.existing_postgres_connection.port, 0)) &&
+      try(var.existing_postgres_connection.port, 0) >= 1 &&
+      try(var.existing_postgres_connection.port, 0) <= 65535
     )
-    error_message = "existing_postgres_connection.port must be between 1 and 65535."
+    error_message = "existing_postgres_connection.port must be an integer between 1 and 65535."
   }
 
   validation {

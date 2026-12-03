@@ -43,6 +43,7 @@ resource "aws_instance" "bastion" {
     deployment_name             = var.deployment_name
     region                      = data.aws_region.current.region
     database_host               = var.database_host
+    database_port               = var.database_port
     database_secret_arn         = var.database_secret_arn
     redis_url_secret_arn        = var.redis_url_secret_arn
     redis_url_secret_version_id = var.redis_url_secret_version_id

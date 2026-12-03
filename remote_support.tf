@@ -12,6 +12,7 @@ module "remote_support" {
   deployment_name = var.deployment_name
 
   database_host                    = local.postgres_host
+  database_port                    = local.postgres_port
   database_secret_arn              = local.postgres_credentials_secret_arn
   database_credentials_kms_key_arn = local.database_credentials_kms_key_arn
   redis_url_secret_arn             = module.redis.redis_url_secret_arn
