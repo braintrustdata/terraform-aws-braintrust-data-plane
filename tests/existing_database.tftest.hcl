@@ -39,6 +39,19 @@ run "module_owned_database_is_default" {
   }
 }
 
+run "null_storage_iops_does_not_fail_plan" {
+  command = plan
+
+  variables {
+    postgres_storage_iops = null
+  }
+
+  assert {
+    condition     = output.monitoring_contract.rds.provisioned_iops_enabled == false
+    error_message = "null postgres_storage_iops must not enable provisioned IOPS monitoring"
+  }
+}
+
 run "existing_database_plans_without_creating_one" {
   command = plan
 
