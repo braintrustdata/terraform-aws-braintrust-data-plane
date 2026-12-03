@@ -428,7 +428,9 @@ configure_swap() {
   echo "vm.swappiness=$swappiness" | tee /etc/sysctl.d/99-swappiness.conf
   sysctl -w vm.swappiness=$swappiness
 }
+%{ if lookup(extra_env_vars, "BRAINSTORE_ENABLE_SWAP", "") != "false" ~}
 configure_swap || echo "swap setup failed" >&2
+%{ endif ~}
 
 %{ if custom_post_install_script != "" ~}
 echo "Running custom post-install script..."
