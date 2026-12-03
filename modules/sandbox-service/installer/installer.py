@@ -295,7 +295,7 @@ def wait_for_workers(kube, namespace, replicas, deadline):
                 and all(status.get(field, 0) == desired for field in ("replicas", "updatedReplicas", "readyReplicas"))):
             return
         if time.monotonic() >= deadline:
-            raise RuntimeError("Worker replicas did not become ready; inspect worker rollout events")
+            raise TimeoutError("Worker replicas did not become ready")
         time.sleep(5)
 
 
@@ -327,6 +327,12 @@ def release_values(config):
     values["tlsRevision"] = config["tls_revision"]
     return values
 
+
+ROLLOUT_ERROR = (
+    "Sandbox Service workers are not ready yet. The worker controller is still rolling them out, "
+    "and after a worker pool replacement it is still moving workers off the old pool, which keeps "
+    "running until they finish. Run the apply again to resume waiting."
+)
 
 DRAINING_ERROR = (
     "Sandbox Service workers are still draining active sandboxes. Terraform has not deleted the "
@@ -379,7 +385,7 @@ def uninstall(event, kube, binary, kubeconfig):
     if request_drain(kube, namespace):
         try:
             wait_for_workers(kube, namespace, 0, deadline)
-        except RuntimeError:
+        except TimeoutError:
             raise RuntimeError(DRAINING_ERROR.format(namespace=namespace)) from None
     print("Uninstalling Sandbox Service", flush=True)
     result = helm(binary, kubeconfig(), "uninstall", RELEASE_NAME, "--namespace", namespace,
@@ -446,6 +452,9 @@ def release_handler(event, context, secrets=None, eks=None, token_source=None, a
                       "--values", values, "--wait", "--atomic", "--timeout", f"{event['helm_timeout_seconds']}s", "--history-max", "5")
         if result.returncode:
             raise RuntimeError(f"Sandbox Service install failed (exit {result.returncode}): {result.stderr[-2000:]}")
-        wait_for_workers(kube, namespace, event["helm_values"].get("replicas", 1), deadline)
+        try:
+            wait_for_workers(kube, namespace, event["helm_values"].get("replicas", 1), deadline)
+        except TimeoutError:
+            raise RuntimeError(ROLLOUT_ERROR) from None
         print("Sandbox Service installed; TLS retained in Secrets Manager", flush=True)
     return {"release": RELEASE_NAME, "namespace": namespace}

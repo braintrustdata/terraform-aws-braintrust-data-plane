@@ -39,7 +39,9 @@ locals {
     # pool lets the controller drain workers left on a replaced pool before
     # Terraform deletes it.
     workerNodeSelector = { "eks.amazonaws.com/nodegroup" = aws_eks_node_group.workers.node_group_name }
-    # Finish a drain within the release installer's 780-second wait.
+    # A busy pool's drain usually fits the release installer's 780-second wait
+    # with node scale-up and worker startup. Otherwise the apply fails with the
+    # old pool still running, and a retry resumes the wait.
     controller = {
       env = [{ name = "SANDBOX_SERVICE_WORKER_DRAIN_TIMEOUT_SECONDS", value = "600" }]
     }

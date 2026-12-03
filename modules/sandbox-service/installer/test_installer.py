@@ -307,6 +307,13 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn(("PUT", self.CONTROLLER), self.kube.requests)
         self.assertEqual(self.suspended, [])
 
+    def test_install_timeout_asks_for_a_retry(self):
+        self.kube.worker_replicas = 0
+        with patch.object(installer.time, "sleep"), \
+                patch.object(installer.time, "monotonic", side_effect=[0, 10_000]), \
+                self.assertRaisesRegex(RuntimeError, "old pool, which keeps running.*Run the apply again"):
+            self.run_release(self.event("update"))
+
     def test_replacement_pool_suspends_az_rebalancing(self):
         self.run_release(self.event())
         event = self.event("update")

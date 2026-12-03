@@ -68,15 +68,17 @@ single-subnet Secrets Manager endpoint charges. The release installer and that
 endpoint use the first sandbox subnet; an outage of its Availability Zone only
 delays applies that run the installer.
 
-Subnet and instance-type changes replace the worker pool. Terraform creates the
-new pool, updates the chart, then deletes the old pool. EKS forces termination of
-each old node after five minutes, so sandboxes still running there stop. They
-restart from their last filesystem checkpoint without process state.
-Launch-template and Kubernetes-version changes roll the pool in place. The chart's
-worker PodDisruptionBudget allows no evictions, so the node group forces the
-update; EKS terminates each occupied worker after its 15-minute drain timeout.
-Image-only changes update the chart without touching nodes. Autoscaler scale-in
-does not honor the budget either and stops a worker after 15 minutes.
+Subnet, instance-type, launch-template and Kubernetes-version changes replace
+the worker pool. Terraform creates the new pool and the release installer points
+the chart at it. The worker controller then drains the old pool's workers, up to
+10 minutes each and concurrently, and Terraform deletes the old pool once the
+installer returns. Sandboxes still running when a drain times out stop, and
+restart from their last filesystem checkpoint without process state. Draining,
+node scale-up and worker startup usually fit the installer's 13-minute wait. When
+they don't, the apply fails with the old pool still running, and running it again
+resumes the wait. Image-only changes update the chart without touching nodes.
+Autoscaler scale-in does not honor the worker PodDisruptionBudget and stops a
+worker after 15 minutes.
 
 Filesystem retention uses a dedicated encrypted private S3 bucket and a worker
 Pod Identity scoped to its checkpoint prefix. Workers receive no API or
