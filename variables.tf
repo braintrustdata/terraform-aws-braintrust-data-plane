@@ -495,7 +495,7 @@ variable "postgres_multi_az" {
 }
 
 variable "postgres_replicate_source_db" {
-  description = "Advanced: ARN of an existing RDS instance to create the main database as a read replica of, for migrating a database into this module. Requires postgres_replicate_source_credentials_secret_arn. Remove after promoting the replica. While set, apply only the database module (e.g. -target=module.<name>.module.database): the schema-migration Lambda can't write to a replica and would fail the apply. Run the full apply after promotion. The replica needs the source's exact postgres_version, and postgres_max_storage_size must be 0 or at least postgres_storage_size. kms_key_arn may differ from the source's key; the replica is encrypted with it."
+  description = "Advanced: ARN of an existing RDS instance to create the main database as a read replica of, for migrating a database into this module. Requires postgres_replicate_source_credentials_secret_arn. Remove after promoting the replica. While set, apply only the database module (e.g. -target=module.<name>.module.database): the schema-migration Lambda can't write to a replica and would fail the apply. Run the full apply after promotion. The replica needs the source's exact postgres_version. It inherits the source's allocated storage, so set postgres_storage_size to that size, postgres_max_storage_size to 0 or at least 110% of it, and storage type, IOPS and throughput valid for it. kms_key_arn may differ from the source's key; the replica is encrypted with it."
   type        = string
   default     = null
 
@@ -506,7 +506,7 @@ variable "postgres_replicate_source_db" {
 }
 
 variable "postgres_replicate_source_credentials_secret_arn" {
-  description = "Advanced: ARN of a secret with JSON \"username\" and \"password\" fields holding the source database's master credentials. Seeds the module's database secret, and with it the instance credentials, when migrating with postgres_replicate_source_db. The password must be URL-safe (no reserved characters such as #, % or ?). Its value is only used when the database secret is first created, but the secret is read on every plan, so keep it readable until both inputs are removed."
+  description = "Advanced: ARN of a secret with JSON \"username\" and \"password\" fields holding the source database's master credentials. Seeds the module's database secret, and with it the instance credentials, when migrating with postgres_replicate_source_db. The secret must be in the deployment's Region. The password must be URL-safe (no reserved characters such as #, % or ?). Its value is only used when the database secret is first created, but the secret is read on every plan, so keep it readable until both inputs are removed."
   type        = string
   default     = null
 
