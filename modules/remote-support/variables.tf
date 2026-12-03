@@ -48,6 +48,12 @@ variable "database_secret_arn" {
   type        = string
 }
 
+variable "database_credentials_kms_key_arn" {
+  description = "Optional ARN of the customer-managed KMS key encrypting a caller-provided database credentials secret."
+  type        = string
+  default     = null
+}
+
 variable "redis_url_secret_arn" {
   description = "ARN of the Secrets Manager secret containing the fully-rendered Redis URL"
   type        = string

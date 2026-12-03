@@ -149,7 +149,7 @@ resource "aws_iam_role_policy" "bastion" {
 
   policy = jsonencode({ # nosemgrep
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect = "Allow"
         Action = [
@@ -210,7 +210,16 @@ resource "aws_iam_role_policy" "bastion" {
         ]
         Resource = [var.kms_key_arn]
       }
-    ]
+      ], var.database_credentials_kms_key_arn == null ? [] : [{
+        Effect   = "Allow"
+        Action   = "kms:Decrypt"
+        Resource = var.database_credentials_kms_key_arn
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "secretsmanager.${data.aws_region.current.region}.amazonaws.com"
+          }
+        }
+    }])
   })
 }
 

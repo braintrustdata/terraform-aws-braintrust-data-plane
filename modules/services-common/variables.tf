@@ -29,6 +29,12 @@ variable "database_secret_arn" {
   description = "The ARN of the secret containing database credentials"
 }
 
+variable "database_credentials_kms_key_arn" {
+  type        = string
+  description = "Optional ARN of the customer-managed KMS key encrypting a caller-provided database credentials secret. When set, the Brainstore role is granted kms:Decrypt for Secrets Manager."
+  default     = null
+}
+
 variable "function_secret_arn" {
   type        = string
   description = "Optional ARN of the function keyring secret read by Brainstore EC2."

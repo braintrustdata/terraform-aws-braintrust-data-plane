@@ -352,3 +352,11 @@ moved {
   from = module.gateway_ecs[0].aws_iam_role_policy.task_execution_observability_secrets[0]
   to   = module.gateway_ecs[0].aws_iam_role_policy.task_execution_secrets
 }
+
+# create_database makes the database module conditional. Existing stacks keep
+# the instance at module.database[0]. A module downgrade after this apply
+# recreates the RDS instance, because the previous module has no reverse move.
+moved {
+  from = module.database
+  to   = module.database[0]
+}
