@@ -391,7 +391,14 @@ def uninstall(event, kube, binary, kubeconfig):
     return {}
 
 
-def release_handler(event, context, secrets=None, eks=None, token_source=None):
+def suspend_az_rebalance(autoscaling, group):
+    # EKS drains a node before AZ rebalancing terminates it, but the worker
+    # PodDisruptionBudget refuses the eviction and the instance goes anyway.
+    print(f"Suspending AZ rebalancing on {group}", flush=True)
+    autoscaling.suspend_processes(AutoScalingGroupName=group, ScalingProcesses=["AZRebalance"])
+
+
+def release_handler(event, context, secrets=None, eks=None, token_source=None, autoscaling=None):
     os.umask(0o077)
     region = os.environ.get("AWS_REGION", "")
     eks = eks or boto3.client("eks")
@@ -415,6 +422,7 @@ def release_handler(event, context, secrets=None, eks=None, token_source=None):
         if action(event) == "delete":
             return uninstall(event, kube, binary, kubeconfig)
 
+        suspend_az_rebalance(autoscaling or boto3.client("autoscaling"), event["worker_autoscaling_group"])
         secrets = secrets or Secrets()
         print("Configuring namespace and credentials", flush=True)
         # This also waits for the installer's access entry to propagate.

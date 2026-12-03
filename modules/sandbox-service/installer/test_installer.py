@@ -199,12 +199,14 @@ class ReleaseTests(unittest.TestCase):
         self.kube = FakeKube()
         self.helm_calls = []
         self.helm_results = {}
+        self.suspended = []
 
     def event(self, action=None):
         event = {
             "cluster_name": "bt-test-sandbox",
             "namespace": "braintrust-sandbox",
             "node_group_name": "sandbox-123",
+            "worker_autoscaling_group": "eks-sandbox-123-abcd",
             "chart_url": CHART_URL,
             "helm": {"url": "https://get.helm.sh/helm.tgz", "sha256": "b" * 64},
             "helm_timeout_seconds": 780,
@@ -220,6 +222,12 @@ class ReleaseTests(unittest.TestCase):
         return event
 
     def run_release(self, event):
+        suspended = self.suspended
+
+        class Autoscaling:
+            def suspend_processes(self, **request):
+                suspended.append(request)
+
         class Eks:
             def describe_cluster(self, name):
                 return {"cluster": {"endpoint": "https://eks.example.internal",
@@ -242,7 +250,7 @@ class ReleaseTests(unittest.TestCase):
                 patch.object(installer, "helm_binary", return_value=Path("/bin/true")), \
                 patch.object(installer, "helm", side_effect=fake_helm), \
                 patch.object(installer, "download", return_value=b"chart"):
-            return installer.release_handler(event, None, secrets=self.secrets, eks=Eks(), token_source=lambda: "test-token")
+            return installer.release_handler(event, None, secrets=self.secrets, eks=Eks(), token_source=lambda: "test-token", autoscaling=Autoscaling())
 
     def secret_data(self, name):
         body = self.kube.objects[f"/api/v1/namespaces/braintrust-sandbox/secrets/{name}"]
@@ -265,6 +273,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(self.values["tlsRevision"], self.tls["tls_revision"])
         self.assertEqual(self.values["hostname"], "nodes.test.sandbox.internal")
         self.assertIn(("GET", "/apis/apps/v1/namespaces/braintrust-sandbox/statefulsets/sandbox-service"), self.kube.requests)
+        self.assertEqual(self.suspended, [{"AutoScalingGroupName": "eks-sandbox-123-abcd", "ScalingProcesses": ["AZRebalance"]}])
 
     def test_update_preserves_secret_metadata(self):
         self.run_release(self.event())
@@ -296,6 +305,14 @@ class ReleaseTests(unittest.TestCase):
                          ["--endpoint=https://nodes.test.sandbox.internal:9400", "--replicas=0", "--configuration-revision=3"])
         self.assertEqual(controller["metadata"]["resourceVersion"], "9")
         self.assertIn(("PUT", self.CONTROLLER), self.kube.requests)
+        self.assertEqual(self.suspended, [])
+
+    def test_replacement_pool_suspends_az_rebalancing(self):
+        self.run_release(self.event())
+        event = self.event("update")
+        event["worker_autoscaling_group"] = "eks-sandbox-456-efgh"
+        self.run_release(event)
+        self.assertEqual([request["AutoScalingGroupName"] for request in self.suspended], ["eks-sandbox-123-abcd", "eks-sandbox-456-efgh"])
 
     def test_delete_without_a_release_does_nothing(self):
         self.helm_results["status"] = (1, "Error: release: not found")

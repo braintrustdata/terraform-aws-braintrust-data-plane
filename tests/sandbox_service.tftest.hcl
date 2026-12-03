@@ -67,7 +67,10 @@ mock_provider "aws" {
     }
   }
   mock_resource "aws_eks_node_group" {
-    defaults = { node_group_name = "sandbox-test-workers" }
+    defaults = {
+      node_group_name = "sandbox-test-workers"
+      resources       = [{ autoscaling_groups = [{ name = "eks-sandbox-test-workers-0000" }], remote_access_security_group_id = "" }]
+    }
   }
 }
 
@@ -160,6 +163,7 @@ run "private_cluster_and_safe_worker_release" {
       aws_lambda_invocation.release.lifecycle_scope == "CRUD" &&
       aws_lambda_invocation.tls.lifecycle_scope == "CRUD" &&
       jsondecode(aws_lambda_invocation.release.input).node_group_name == aws_eks_node_group.workers.node_group_name &&
+      jsondecode(aws_lambda_invocation.release.input).worker_autoscaling_group == "eks-sandbox-test-workers-0000" &&
       jsondecode(aws_lambda_invocation.release.input).tls_revision == "test-revision" &&
       output.client_tls_secret_arn == "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
     )
@@ -168,10 +172,14 @@ run "private_cluster_and_safe_worker_release" {
   assert {
     condition = (
       jsondecode(aws_iam_role_policy.release.policy).Statement[0] == { Effect = "Allow", Action = "eks:DescribeCluster", Resource = aws_eks_cluster.sandbox.arn } &&
-      length([for statement in jsondecode(aws_iam_role_policy.release.policy).Statement : statement if can(regex("^(eks:|autoscaling:)", one(flatten([statement.Action])))) && statement.Action != "eks:DescribeCluster"]) == 0 &&
+      [for statement in jsondecode(aws_iam_role_policy.release.policy).Statement : statement.Action if can(regex("^(eks:|autoscaling:)", one(flatten([statement.Action]))))] == ["eks:DescribeCluster", "autoscaling:SuspendProcesses"] &&
+      jsondecode(aws_iam_role_policy.release.policy).Statement[2].Condition == {
+        StringEquals = { "autoscaling:ResourceTag/eks:cluster-name" = aws_eks_cluster.sandbox.name }
+        StringLike   = { "autoscaling:ResourceTag/eks:nodegroup-name" = "sandbox-*" }
+      } &&
       length(aws_eks_access_entry.operator) == 0
     )
-    error_message = "The installer may only describe its cluster; operator access is opt-in."
+    error_message = "The installer may only describe its cluster and suspend AZ rebalancing on its pools; operator access is opt-in."
   }
   assert {
     condition = (

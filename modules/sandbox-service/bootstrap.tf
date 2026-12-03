@@ -74,6 +74,17 @@ resource "aws_iam_role_policy" "release" {
         Action   = "secretsmanager:GetSecretValue"
         Resource = [aws_secretsmanager_secret.server_tls.arn, aws_secretsmanager_secret.client_tls.arn, var.brainstore_license_key_secret_arn]
       },
+      {
+        # AZ rebalancing terminates workers that still host sandboxes, so the
+        # installer suspends it on each worker pool's Auto Scaling group.
+        Effect   = "Allow"
+        Action   = "autoscaling:SuspendProcesses"
+        Resource = "arn:${data.aws_partition.current.partition}:autoscaling:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:autoScalingGroup:*:autoScalingGroupName/*"
+        Condition = {
+          StringEquals = { "autoscaling:ResourceTag/eks:cluster-name" = local.cluster_name }
+          StringLike   = { "autoscaling:ResourceTag/eks:nodegroup-name" = "sandbox-*" }
+        }
+      },
       ], var.brainstore_license_key_kms_key_arn == null ? [] : [{
         Effect   = "Allow"
         Action   = "kms:Decrypt"
@@ -262,6 +273,7 @@ resource "aws_lambda_invocation" "release" {
     cluster_name               = aws_eks_cluster.sandbox.name
     namespace                  = local.namespace
     node_group_name            = aws_eks_node_group.workers.node_group_name
+    worker_autoscaling_group   = one(one(aws_eks_node_group.workers.resources).autoscaling_groups).name
     installer_sha256           = filesha256(local.installer_package)
     chart_url                  = local.release_template.Outputs.SandboxServiceChartUrl.Value
     helm                       = { url = local.installer_versions.helm_url, sha256 = local.installer_versions.helm_sha256 }
