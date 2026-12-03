@@ -49,12 +49,11 @@ module "braintrust-data-plane" {
   enable_voice_sessions = false
   enable_loop_runtime   = false
   # Sandbox Service also requires the module-managed Loop runtime.
-  enable_sandbox_service = false
-  # Firecracker sandboxes: create_sandbox_service deploys the fleet,
-  # enable_sandbox_service switches Loop to it, and create_loop_runtime_microvm
-  # = false removes the Lambda MicroVMs. See the README for both rollouts.
-  create_sandbox_service                     = false
-  create_loop_runtime_microvm                = true
+  enable_sandbox_service = true
+  # Loop sandboxes default to Sandbox Service (Firecracker). Stacks still on
+  # Lambda MicroVMs pin the v7 values before upgrading; see MIGRATION_V8.md.
+  create_sandbox_service                     = true
+  create_loop_runtime_microvm                = false
   sandbox_service_instance_types             = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
   sandbox_checkpoint_retention_days          = 14
   sandbox_service_operator_role_arn          = null

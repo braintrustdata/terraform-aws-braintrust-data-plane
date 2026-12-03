@@ -20,6 +20,7 @@ Each major version may include required configuration changes or a multi-step ap
 
 - [Migrating from v5 to v6](MIGRATION_V6.md)
 - [Migrating from v6 to v7](MIGRATION_V7.md)
+- [Migrating from v7 to v8](MIGRATION_V8.md)
 
 ### Brainstore and API upgrades
 
@@ -330,38 +331,38 @@ installer is part of this module; its Helm and Python dependency pins live in
 `modules/sandbox-service/installer/VERSIONS.json`.
 Use compatible API and Loop versions when overriding release versions.
 
-Three flags control the sandbox backend. Each has one job:
+Three flags control the sandbox backend. Each has one job, and they have no
+effect while `enable_loop_runtime` is false:
 
 | Input | Default | Job |
 | --- | --- | --- |
-| `create_sandbox_service` | `false` | Deploy the Firecracker fleet (EKS cluster, workers and installers) |
-| `enable_sandbox_service` | `false` | Switch Loop to Firecracker; requires `create_sandbox_service` |
-| `create_loop_runtime_microvm` | `true` | Keep the Lambda MicroVM infrastructure; `false` removes it and requires `enable_sandbox_service` |
+| `create_sandbox_service` | `true` | Deploy the Firecracker fleet (EKS cluster, workers and installers) |
+| `enable_sandbox_service` | `true` | Run Loop's sandboxes on the fleet; requires `create_sandbox_service` |
+| `create_loop_runtime_microvm` | `false` | Create the Lambda MicroVM sandbox infrastructure; `false` requires `enable_sandbox_service` |
 
 Every chat on Sandbox Service gets a fresh sandbox. Lambda files and running
 processes are not migrated.
 
-**Fresh start** (Loop not deployed yet). One apply; no Lambda sandbox
-infrastructure is created:
+**Fresh start.** Enabling Loop uses the fleet by default. One apply; no Lambda
+sandbox infrastructure is created:
 
 ```hcl
-enable_loop_runtime         = true
-create_sandbox_service      = true
-enable_sandbox_service      = true
-create_loop_runtime_microvm = false
+enable_loop_runtime = true
 ```
 
-**Migration from Loop on Lambda MicroVMs.** Three applies, so running MicroVMs
-are not attached when their network is removed:
+**Migration from Loop on Lambda MicroVMs.** Pin the v7 behavior before upgrading
+to v8, then migrate in three applies so running MicroVMs are not attached when
+their network is removed. [MIGRATION_V8.md](MIGRATION_V8.md) has the exact values
+for each step:
 
-1. `create_sandbox_service = true`. The fleet runs beside the MicroVMs and Loop
-   keeps using Lambda. Check the cluster and workers.
-2. `enable_sandbox_service = true`. Loop switches; new chats use Firecracker.
-   The MicroVM infrastructure is still there, so setting this back to `false`
+1. Pin `create_sandbox_service = false`, `enable_sandbox_service = false` and
+   `create_loop_runtime_microvm = true`, then upgrade.
+2. `create_sandbox_service = true`. The fleet runs beside the MicroVMs and Loop
+   keeps using Lambda.
+3. `enable_sandbox_service = true`. Loop switches. Setting it back to `false`
    returns Loop to Lambda without recreating anything.
-3. After the MicroVMs expire (`loop_runtime_microvm_maximum_duration_seconds`,
-   8 hours by default), `create_loop_runtime_microvm = false`. Terraform removes
-   the Lambda sandbox infrastructure.
+4. After the MicroVMs expire (`loop_runtime_microvm_maximum_duration_seconds`,
+   8 hours by default), `create_loop_runtime_microvm = false`.
 
 Recreating the Lambda sandbox infrastructure later gives fresh sandboxes; it
 cannot recover earlier environments.

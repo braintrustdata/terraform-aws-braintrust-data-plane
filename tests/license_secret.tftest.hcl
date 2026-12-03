@@ -15,9 +15,14 @@ mock_provider "http" {
   source = "./tests/mocks/http"
 }
 variables {
-  deployment_name     = "bt-test"
-  braintrust_org_name = "test-org"
-  primary_org_name    = "test-org"
+  # Lambda MicroVM sandboxes, as v7 stacks pin them before upgrading. Sandbox
+  # Service behavior is covered in sandbox_service_network.tftest.hcl.
+  create_sandbox_service      = false
+  enable_sandbox_service      = false
+  create_loop_runtime_microvm = true
+  deployment_name             = "bt-test"
+  braintrust_org_name         = "test-org"
+  primary_org_name            = "test-org"
 }
 run "managed_license" {
   command = plan

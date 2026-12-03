@@ -35,6 +35,10 @@ module "dataplane" {
   braintrust_org_name = "test-org"
   primary_org_name    = "test-org"
   enable_loop_runtime = true
+  # Pin Lambda MicroVM sandboxes; this fixture tests license wiring.
+  create_sandbox_service      = false
+  enable_sandbox_service      = false
+  create_loop_runtime_microvm = true
 
   function_secret_keys      = { secret_arn = aws_secretsmanager_secret_version.keyrings["function"].secret_id }
   service_token_secret_keys = { secret_arn = aws_secretsmanager_secret_version.keyrings["service-token"].secret_id }

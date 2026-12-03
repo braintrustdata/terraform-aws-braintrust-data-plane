@@ -50,17 +50,34 @@ variables {
   enable_loop_runtime    = true
 }
 
-run "lambda_only_by_default" {
+run "firecracker_by_default" {
   command = plan
+  assert {
+    condition = (
+      length(module.sandbox_service) == 1 &&
+      length(module.loop_runtime_sandbox_aws_microvm) == 0 &&
+      length(module.loop_runtime_ecs) == 1 &&
+      local.loop_runtime_version == jsondecode(file("${path.module}/modules/loop-runtime-ecs/VERSIONS.json"))["loop-runtime"]
+    )
+    error_message = "Enabling Loop Runtime must default to Sandbox Service without Lambda sandbox infrastructure."
+  }
+}
+
+run "existing_lambda_deployment_keeps_microvms_with_pinned_flags" {
+  command = plan
+  variables {
+    create_sandbox_service      = false
+    enable_sandbox_service      = false
+    create_loop_runtime_microvm = true
+  }
   assert {
     condition = (
       length(module.sandbox_service) == 0 &&
       length(module.loop_runtime_sandbox_aws_microvm) == 1 &&
       length(module.loop_runtime_ecs) == 1 &&
-      local.loop_runtime_version == jsondecode(file("${path.module}/modules/loop-runtime-ecs/VERSIONS.json"))["loop-runtime"] &&
       output.sandbox_service_client_tls_secret_arn == null
     )
-    error_message = "Existing Loop deployments must retain their Lambda backend and runtime release by default."
+    error_message = "Pinning the v7 values must keep an existing Loop deployment on its Lambda backend."
   }
 }
 
@@ -182,13 +199,15 @@ run "service_in_existing_vpc" {
   }
 }
 
-run "rejects_service_without_loop" {
+run "sandbox_flags_have_no_effect_without_loop" {
   command = plan
   variables {
-    enable_sandbox_service = true
-    enable_loop_runtime    = false
+    enable_loop_runtime = false
   }
-  expect_failures = [var.enable_sandbox_service]
+  assert {
+    condition     = length(module.sandbox_service) == 0 && length(module.loop_runtime_sandbox_aws_microvm) == 0 && length(module.main_vpc[0].sandbox_private_subnet_ids) == 0
+    error_message = "The default sandbox flags must not create sandbox infrastructure without Loop Runtime."
+  }
 }
 
 # Staged migration: deploy the fleet beside Lambda, switch Loop while keeping the
@@ -197,14 +216,17 @@ run "rejects_service_without_loop" {
 run "rejects_enable_without_create" {
   command = plan
   variables {
-    enable_sandbox_service = true
+    create_sandbox_service      = false
+    create_loop_runtime_microvm = true
   }
   expect_failures = [var.enable_sandbox_service]
 }
 run "staged_fleet_keeps_loop_on_lambda" {
   command = plan
   variables {
-    create_sandbox_service = true
+    create_sandbox_service      = true
+    enable_sandbox_service      = false
+    create_loop_runtime_microvm = true
   }
   assert {
     condition = (
@@ -237,6 +259,8 @@ run "switch_retains_microvm_infrastructure" {
 run "removing_microvm_requires_sandbox_service" {
   command = plan
   variables {
+    create_sandbox_service      = false
+    enable_sandbox_service      = false
     create_loop_runtime_microvm = false
   }
   expect_failures = [var.create_loop_runtime_microvm]
@@ -253,15 +277,6 @@ run "switch_can_remove_microvm_explicitly" {
     condition     = length(module.sandbox_service) == 1 && length(module.loop_runtime_sandbox_aws_microvm) == 0
     error_message = "create_loop_runtime_microvm = false must remove the Lambda infrastructure once Loop uses Sandbox Service."
   }
-}
-
-run "rejects_staged_fleet_without_loop" {
-  command = plan
-  variables {
-    create_sandbox_service = true
-    enable_loop_runtime    = false
-  }
-  expect_failures = [var.create_sandbox_service]
 }
 
 run "new_loop_deployment_never_creates_microvm_infrastructure" {

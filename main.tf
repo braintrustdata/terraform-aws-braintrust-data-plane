@@ -95,7 +95,7 @@ locals {
   sandbox_service_license_kms_key_arn = local.use_existing_brainstore_license_secret ? local.brainstore_license_key_kms_key_arn : local.kms_key_arn
   # Each sandbox flag has one job: create_* owns infrastructure lifetime and
   # enable_sandbox_service selects Loop's backend.
-  create_sandbox_service      = var.create_sandbox_service
+  create_sandbox_service      = local.create_loop_runtime && var.create_sandbox_service
   create_loop_runtime_microvm = local.create_loop_runtime && var.create_loop_runtime_microvm
   brainstore_license_key_secret_arn = !var.use_deployment_mode_external_eks ? (
     local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.arn : aws_secretsmanager_secret.brainstore_license_key[0].arn
