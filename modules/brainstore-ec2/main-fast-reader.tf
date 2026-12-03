@@ -51,7 +51,8 @@ resource "aws_launch_template" "brainstore_fast_reader" {
     license_key_secret_version                    = var.license_key_secret_version
     brainstore_version_override                   = var.version_override == null ? "" : var.version_override
     brainstore_release_version                    = local.brainstore_release_version
-    cloudwatch_asg_metrics                        = false
+    cloudwatch_asg_metrics                        = local.writer_permit_autoscaling
+    cloudwatch_statsd_metrics                     = local.writer_permit_autoscaling
     monitoring_telemetry                          = var.monitoring_telemetry
     is_dedicated_reader_node                      = "true"
     is_dedicated_writer_node                      = "false"
