@@ -64,7 +64,7 @@ module "braintrust-data-plane" {
   #
   # Use an existing RDS instance instead of creating one. Do not set this
   # together with postgres_connection_override. The caller allows the module
-  # API and Brainstore security groups to reach the instance. The module does
+  # security groups listed in the README to reach the instance. The module does
   # not modify the instance, its password, or its security groups.
   # create_database = false
   # existing_postgres_connection = {

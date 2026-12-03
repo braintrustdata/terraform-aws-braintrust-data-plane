@@ -118,6 +118,11 @@ output "redis_security_group_id" {
   description = "ID of the security group for the Elasticache instance"
 }
 
+output "loop_runtime_task_security_group_id" {
+  value       = local.create_loop_runtime ? module.loop_runtime_ecs[0].task_security_group_id : null
+  description = "Security group ID of Loop runtime tasks. Null when Loop is disabled. Allow this group to reach Postgres when create_database is false and enable_loop_runtime is true."
+}
+
 output "lambda_security_group_id" {
   value       = !var.use_deployment_mode_external_eks ? module.services[0].lambda_security_group_id : null
   description = "ID of the security group for the Lambda functions"
@@ -277,7 +282,7 @@ output "monitoring_contract" {
       identifier               = var.create_database ? module.database[0].postgres_database_identifier : null
       allocated_storage_gib    = var.create_database ? module.database[0].postgres_allocated_storage_gib : null
       provisioned_iops         = var.create_database ? module.database[0].postgres_provisioned_iops : null
-      provisioned_iops_enabled = var.create_database && var.postgres_storage_iops != null && var.postgres_storage_iops > 0
+      provisioned_iops_enabled = var.create_database ? (var.postgres_storage_iops == null ? false : var.postgres_storage_iops > 0) : false
     }
 
     elasticache = module.redis.monitoring_target
