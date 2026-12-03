@@ -335,24 +335,52 @@ DRAINING_ERROR = (
 )
 
 
-def uninstall(event, kube, binary, kubeconfig, directory):
+CONTROLLER_DEPLOYMENT = "sandbox-worker-controller"
+CONTROLLER_CONTAINER = "worker-controller"
+
+
+def request_drain(kube, namespace):
+    """Set the worker controller's target to zero; it drains workers before removing them.
+
+    Patching the controller avoids downloading the chart during teardown, when
+    the S3 endpoint may no longer allow it. The configuration revision stays the
+    same, so the chart's pre-delete drain check compares the same revision.
+    """
+    path = f"/apis/apps/v1/namespaces/{namespace}/deployments/{CONTROLLER_DEPLOYMENT}"
+    deployment = kube.request(path, missing=True)
+    if deployment is None:
+        return False
+    containers = [c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == CONTROLLER_CONTAINER]
+    if len(containers) != 1:
+        raise RuntimeError("Sandbox Service worker controller container not found")
+    args = containers[0].get("args", [])
+    if "--replicas=0" in args:
+        return True
+    if not any(arg.startswith("--replicas=") for arg in args):
+        raise RuntimeError("Sandbox Service worker controller has no replica argument")
+    containers[0]["args"] = ["--replicas=0" if arg.startswith("--replicas=") else arg for arg in args]
+    kube.request(path, "PUT", deployment)
+    return True
+
+
+def uninstall(event, kube, binary, kubeconfig):
     """Request a drain, then uninstall. The chart's pre-delete hook refuses while workers are busy."""
     namespace = event["namespace"]
-    if helm(binary, kubeconfig(), "status", RELEASE_NAME, "--namespace", namespace).returncode:
-        print("Sandbox Service is not installed", flush=True)
-        return {}
+    status = helm(binary, kubeconfig(), "status", RELEASE_NAME, "--namespace", namespace)
+    if status.returncode:
+        # Only a confirmed missing release is safe to skip; anything else may
+        # be a transient API or authentication failure.
+        if "release: not found" in status.stderr:
+            print("Sandbox Service is not installed", flush=True)
+            return {}
+        raise RuntimeError(f"Sandbox Service status check failed (exit {status.returncode}): {status.stderr[-2000:]}")
     deadline = time.monotonic() + event["helm_timeout_seconds"]
     print("Requesting a worker drain", flush=True)
-    chart = directory / "sandbox-service.tgz"
-    chart.write_bytes(download(event["chart_url"], chart_sha256(event["chart_url"])))
-    result = helm(binary, kubeconfig(), "upgrade", RELEASE_NAME, str(chart), "--namespace", namespace,
-                  "--reuse-values", "--set", "replicas=0", "--history-max", "5")
-    if result.returncode:
-        raise RuntimeError(f"Sandbox Service drain request failed (exit {result.returncode}): {result.stderr[-2000:]}")
-    try:
-        wait_for_workers(kube, namespace, 0, deadline)
-    except RuntimeError:
-        raise RuntimeError(DRAINING_ERROR.format(namespace=namespace)) from None
+    if request_drain(kube, namespace):
+        try:
+            wait_for_workers(kube, namespace, 0, deadline)
+        except RuntimeError:
+            raise RuntimeError(DRAINING_ERROR.format(namespace=namespace)) from None
     print("Uninstalling Sandbox Service", flush=True)
     result = helm(binary, kubeconfig(), "uninstall", RELEASE_NAME, "--namespace", namespace,
                   "--wait", "--timeout", f"{max(60, int(deadline - time.monotonic()))}s")
@@ -385,7 +413,7 @@ def release_handler(event, context, secrets=None, eks=None, token_source=None):
             }))
 
         if action(event) == "delete":
-            return uninstall(event, kube, binary, kubeconfig, directory)
+            return uninstall(event, kube, binary, kubeconfig)
 
         secrets = secrets or Secrets()
         print("Configuring namespace and credentials", flush=True)

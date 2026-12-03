@@ -198,10 +198,10 @@ resource "aws_eks_node_group" "workers" {
   update_config {
     max_unavailable = 1
   }
-  # Launch template and Kubernetes version changes roll in place. The chart's
-  # worker PodDisruptionBudget allows no evictions, so without force every
-  # update would fail with PodEvictionFailure. EKS forces termination after
-  # its 15-minute drain; deleting a replaced pool forces it after 5 minutes.
+  # Launch template and Kubernetes version changes replace the pool (see
+  # lifecycle). The chart's worker PodDisruptionBudget allows no evictions, so
+  # an in-place roll would take EKS's full 15-minute drain per node. Force
+  # covers any update that still stays in place.
   force_update_version = true
   node_repair_config {
     enabled = false
@@ -212,6 +212,15 @@ resource "aws_eks_node_group" "workers" {
     create_before_destroy = true
     # The chart's node autoscaler owns desired capacity.
     ignore_changes = [scaling_config[0].desired_size]
+    # Replace instead of rolling: the release installer moves workers to the
+    # new pool and the controller drains the old one before it is deleted.
+    replace_triggered_by = [aws_launch_template.workers.latest_version, aws_eks_cluster.sandbox.version]
+  }
+
+  timeouts {
+    create = "60m"
+    update = "60m"
+    delete = "60m"
   }
 
   depends_on = [

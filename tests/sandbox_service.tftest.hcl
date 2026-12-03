@@ -232,7 +232,9 @@ run "private_cluster_and_safe_worker_release" {
   }
   assert {
     condition = (
-      !contains(keys(jsondecode(aws_lambda_invocation.release.input).helm_values), "workerNodeSelector") &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.workerNodeSelector == { "eks.amazonaws.com/nodegroup" = aws_eks_node_group.workers.node_group_name } &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.controller.env[0].value == "600" &&
+      aws_eks_node_group.system.node_group_name_prefix == "sandbox-system-" &&
       aws_eks_node_group.workers.labels["braintrust.io/workload"] == "sandbox-service" &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.filesystemRetention &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.checkpointStore == output.checkpoint_store &&

@@ -39,9 +39,13 @@ class FakeKube:
         self.objects = {}
         self.requests = []
         self.worker_replicas = 1
+        # Worker count once the controller has drained after a --replicas=0 patch.
+        self.drained_replicas = 0
 
     def request(self, path, method="GET", body=None, missing=False):
         self.requests.append((method, path))
+        if method == "PUT" and path.endswith("/deployments/sandbox-worker-controller"):
+            self.worker_replicas = self.drained_replicas
         if method == "GET":
             if path.endswith("/statefulsets/sandbox-service"):
                 count = self.worker_replicas
@@ -232,8 +236,6 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(config["users"][0]["user"]["token"], "test-token")
             if args[0] == "upgrade" and "--values" in args:
                 self.values = json.loads(Path(args[args.index("--values") + 1]).read_text())
-            if args[0] == "upgrade" and "replicas=0" in args:
-                self.kube.worker_replicas = self.drained_replicas
             return Result(*self.helm_results.get(args[0], (0, "")))
 
         with patch.object(installer, "Kube", return_value=self.kube), \
@@ -277,23 +279,40 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "license"):
             self.run_release(self.event())
 
-    def test_delete_drains_then_uninstalls(self):
-        self.drained_replicas = 0
-        self.assertEqual(self.run_release(self.event("delete")), {})
-        self.assertEqual([call[0] for call in self.helm_calls], ["status", "upgrade", "uninstall"])
-        drain = self.helm_calls[1]
-        self.assertIn("--reuse-values", drain)
-        self.assertEqual(drain[drain.index("--set") + 1], "replicas=0")
-        self.assertNotIn("--atomic", drain)
-        self.assertEqual([request for request in self.kube.requests if request[0] != "GET"], [])
+    CONTROLLER = "/apis/apps/v1/namespaces/braintrust-sandbox/deployments/sandbox-worker-controller"
+
+    def seed_controller(self):
+        self.kube.objects[self.CONTROLLER] = {"metadata": {"name": "sandbox-worker-controller", "resourceVersion": "9"}, "spec": {"template": {"spec": {"containers": [
+            {"name": "worker-controller", "args": ["--endpoint=https://nodes.test.sandbox.internal:9400", "--replicas=1", "--configuration-revision=3"]},
+        ]}}}}
+
+    def test_delete_drains_through_the_controller_then_uninstalls(self):
+        self.seed_controller()
+        with patch.object(installer, "download", side_effect=AssertionError("teardown must not download the chart")):
+            self.assertEqual(self.run_release(self.event("delete")), {})
+        self.assertEqual([call[0] for call in self.helm_calls], ["status", "uninstall"])
+        controller = self.kube.objects[self.CONTROLLER]
+        self.assertEqual(controller["spec"]["template"]["spec"]["containers"][0]["args"],
+                         ["--endpoint=https://nodes.test.sandbox.internal:9400", "--replicas=0", "--configuration-revision=3"])
+        self.assertEqual(controller["metadata"]["resourceVersion"], "9")
+        self.assertIn(("PUT", self.CONTROLLER), self.kube.requests)
 
     def test_delete_without_a_release_does_nothing(self):
         self.helm_results["status"] = (1, "Error: release: not found")
         self.assertEqual(self.run_release(self.event("delete")), {})
         self.assertEqual([call[0] for call in self.helm_calls], ["status"])
 
+    def test_delete_fails_when_status_is_unknown(self):
+        self.seed_controller()
+        self.helm_results["status"] = (1, "Error: Kubernetes cluster unreachable: the server has asked for the client to provide credentials")
+        with self.assertRaisesRegex(RuntimeError, "status check failed"):
+            self.run_release(self.event("delete"))
+        self.assertEqual([call[0] for call in self.helm_calls], ["status"])
+        self.assertNotIn(("PUT", self.CONTROLLER), self.kube.requests)
+
     def test_delete_fails_clearly_while_workers_drain(self):
-        self.drained_replicas = 1
+        self.seed_controller()
+        self.kube.drained_replicas = 1
         with patch.object(installer.time, "sleep"), \
                 patch.object(installer.time, "monotonic", side_effect=[0, 0, 10_000]), \
                 self.assertRaisesRegex(RuntimeError, "still draining"):
@@ -301,7 +320,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("uninstall", [call[0] for call in self.helm_calls])
 
     def test_delete_reports_a_refused_pre_delete_hook_as_draining(self):
-        self.drained_replicas = 0
+        self.seed_controller()
         self.helm_results["uninstall"] = (1, 'Error: pre-delete hooks failed: job "sandbox-check-drained" failed')
         with self.assertRaisesRegex(RuntimeError, "still draining"):
             self.run_release(self.event("delete"))

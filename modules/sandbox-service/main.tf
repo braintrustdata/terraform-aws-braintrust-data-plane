@@ -35,6 +35,14 @@ locals {
     workerEnv             = [{ name = "AWS_REGION", value = data.aws_region.current.region }]
     workerNodeReaderGroup = "braintrust:sandbox-worker-node-readers"
     gitResources          = true
+    # The chart already selects braintrust.io/workload. Pinning the current
+    # pool lets the controller drain workers left on a replaced pool before
+    # Terraform deletes it.
+    workerNodeSelector = { "eks.amazonaws.com/nodegroup" = aws_eks_node_group.workers.node_group_name }
+    # Finish a drain within the release installer's 780-second wait.
+    controller = {
+      env = [{ name = "SANDBOX_SERVICE_WORKER_DRAIN_TIMEOUT_SECONDS", value = "600" }]
+    }
     env = [
       { name = "BRAINSTORE_LICENSE_KEY", valueFrom = { secretKeyRef = { name = "sandbox-telemetry", key = "license-key" } } },
       { name = "BRAINSTORE_CONTROL_PLANE_TELEMETRY", value = join(",", [var.monitoring_telemetry, "metrics", "traces"]) },
@@ -60,7 +68,9 @@ locals {
       env = [{ name = "AWS_REGION", value = data.aws_region.current.region }]
     }
     nodeAutoscaler = {
-      enabled   = true
+      enabled = true
+      # Cluster Autoscaler should match the cluster's Kubernetes minor version.
+      image     = "registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0"
       extraArgs = ["--cloud-provider=aws"]
       env       = [{ name = "AWS_REGION", value = data.aws_region.current.region }]
     }
@@ -242,12 +252,14 @@ resource "aws_launch_template" "workers" {
 }
 
 resource "aws_eks_node_group" "system" {
-  cluster_name    = aws_eks_cluster.sandbox.name
-  node_role_arn   = aws_iam_role.nodes.arn
-  subnet_ids      = var.private_subnet_ids
-  ami_type        = "AL2023_x86_64_STANDARD"
-  instance_types  = ["t3.medium"]
-  node_group_name = "sandbox-system"
+  cluster_name   = aws_eks_cluster.sandbox.name
+  node_role_arn  = aws_iam_role.nodes.arn
+  subnet_ids     = var.private_subnet_ids
+  ami_type       = "AL2023_x86_64_STANDARD"
+  instance_types = ["t3.medium"]
+  # A generated name lets a subnet change create the replacement before the
+  # worker pool's create-before-destroy deletes this group.
+  node_group_name_prefix = "sandbox-system-"
   launch_template {
     id      = aws_launch_template.system.id
     version = aws_launch_template.system.latest_version
@@ -259,6 +271,9 @@ resource "aws_eks_node_group" "system" {
     desired_size = 1
   }
   tags = local.common_tags
+  lifecycle {
+    create_before_destroy = true
+  }
   depends_on = [
     aws_iam_role_policy_attachment.nodes,
     aws_iam_role_policy.cni,
