@@ -26,7 +26,8 @@ locals {
     PRIMARY_ORG_NAME           = var.primary_org_name
     ALLOWED_ORG_IDS            = var.allowed_org_ids
     BRAINTRUST_DEPLOYMENT_NAME = var.deployment_name
-    BRAINTRUST_LEGACY_IDS      = "true" # emit v3 spans in py+ts sdks. remove this setting when v4 migration is complete
+    API_DEPLOYMENT_TYPE        = "lambda" # reported as deployment_type by the API /version endpoint and api.status.env metric
+    BRAINTRUST_LEGACY_IDS      = "true"   # emit v3 spans in py+ts sdks. remove this setting when v4 migration is complete
 
     PG_URL             = local.postgres_url
     REDIS_HOST         = var.redis_host
