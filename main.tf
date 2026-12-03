@@ -434,9 +434,10 @@ module "services" {
   brainstore_automation_writer_hostname = module.brainstore[0].automation_writer_dns_name
 
   # Storage
-  code_bundle_bucket_arn      = module.storage.code_bundle_bucket_arn
-  lambda_responses_bucket_arn = module.storage.lambda_responses_bucket_arn
-  attachment_bucket_name      = local.attachment_s3_bucket_name
+  code_bundle_bucket_arn         = module.storage.code_bundle_bucket_arn
+  code_bundle_bucket_kms_key_arn = var.existing_code_bundle_s3_bucket_kms_key_arn
+  lambda_responses_bucket_arn    = module.storage.lambda_responses_bucket_arn
+  attachment_bucket_name         = local.attachment_s3_bucket_name
 
   # Service configuration
   braintrust_org_name                        = var.braintrust_org_name

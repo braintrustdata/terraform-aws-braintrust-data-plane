@@ -86,13 +86,17 @@ resource "aws_iam_role_policy" "automation_cron_topic_map_report_read" {
           Resource = "${var.code_bundle_bucket_arn}/bundles/topic_maps/*/*.report.json"
         }
       ],
-      # The code bundle bucket uses SSE-KMS with this key when set.
-      var.kms_key_arn != null ? [
+      # The code bundle bucket uses SSE-KMS with kms_key_arn when module-owned,
+      # or with code_bundle_bucket_kms_key_arn when a caller provides it.
+      var.kms_key_arn != null || var.code_bundle_bucket_kms_key_arn != null ? [
         {
-          Sid      = "TopicMapReportDecrypt"
-          Action   = ["kms:Decrypt"]
-          Effect   = "Allow"
-          Resource = var.kms_key_arn
+          Sid    = "TopicMapReportDecrypt"
+          Action = ["kms:Decrypt"]
+          Effect = "Allow"
+          Resource = distinct(compact([
+            var.kms_key_arn,
+            var.code_bundle_bucket_kms_key_arn,
+          ]))
           Condition = {
             StringEquals = {
               "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"

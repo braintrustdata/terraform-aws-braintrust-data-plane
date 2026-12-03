@@ -105,3 +105,72 @@ run "rejects_non_bucket_arn" {
 
   expect_failures = [var.existing_code_bundle_s3_bucket_arn]
 }
+
+# A root plan can't see child resources, so the AutomationCron runs plan
+# modules/services directly.
+run "automation_cron_decrypts_with_managed_key_only" {
+  command = plan
+  module { source = "./modules/services" }
+
+  variables {
+    braintrust_org_name         = "bt-test-org"
+    vpc_id                      = "vpc-12345678"
+    service_subnet_ids          = ["subnet-11111111", "subnet-22222222"]
+    postgres_username           = "bt"
+    postgres_password           = "bt-password"
+    postgres_host               = "db.example.internal"
+    use_redis_replication_group = false
+    redis_host                  = "redis.example.internal"
+    redis_port                  = "6379"
+    whitelisted_origins         = ["https://example.com"]
+    kms_key_arn                 = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+    code_bundle_bucket_arn      = "arn:aws:s3:::bt-test-code-bundles"
+    lambda_responses_bucket_arn = "arn:aws:s3:::bt-test-lambda-responses"
+    api_security_group_id       = "sg-12345678"
+    api_handler_role_arn        = "arn:aws:iam::123456789012:role/bt-test-APIHandlerRole"
+    function_tools_secret_key   = "test-secret-key"
+    use_quarantine_vpc          = false
+  }
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_iam_role_policy.automation_cron_topic_map_report_read.policy).Statement : s.Resource
+      if s.Sid == "TopicMapReportDecrypt"
+    ]) == [var.kms_key_arn]
+    error_message = "Without an external key, AutomationCron must decrypt with the managed key only."
+  }
+}
+
+run "automation_cron_decrypts_with_external_key" {
+  command = plan
+  module { source = "./modules/services" }
+
+  variables {
+    braintrust_org_name            = "bt-test-org"
+    vpc_id                         = "vpc-12345678"
+    service_subnet_ids             = ["subnet-11111111", "subnet-22222222"]
+    postgres_username              = "bt"
+    postgres_password              = "bt-password"
+    postgres_host                  = "db.example.internal"
+    use_redis_replication_group    = false
+    redis_host                     = "redis.example.internal"
+    redis_port                     = "6379"
+    whitelisted_origins            = ["https://example.com"]
+    kms_key_arn                    = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+    code_bundle_bucket_arn         = "arn:aws:s3:::external-code-bundle-bucket"
+    code_bundle_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+    lambda_responses_bucket_arn    = "arn:aws:s3:::bt-test-lambda-responses"
+    api_security_group_id          = "sg-12345678"
+    api_handler_role_arn           = "arn:aws:iam::123456789012:role/bt-test-APIHandlerRole"
+    function_tools_secret_key      = "test-secret-key"
+    use_quarantine_vpc             = false
+  }
+
+  assert {
+    condition = one([
+      for s in jsondecode(aws_iam_role_policy.automation_cron_topic_map_report_read.policy).Statement : s.Resource
+      if s.Sid == "TopicMapReportDecrypt"
+    ]) == [var.kms_key_arn, var.code_bundle_bucket_kms_key_arn]
+    error_message = "AutomationCron must decrypt with the external code bundle key as well as the managed key."
+  }
+}
