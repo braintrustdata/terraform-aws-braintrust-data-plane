@@ -130,7 +130,7 @@ The secret must contain JSON `username` and `password` fields, and it must be in
 
 `postgres_instance_type`, the other `postgres_*` sizing inputs, `database_subnet_ids`, `existing_database_subnet_group_name`, and `database_authorized_security_groups` apply only when `create_database` is true.
 
-The caller opens port 5432 on the existing instance for each security group this deployment actually uses:
+The caller opens the database port (5432 by default) on the existing instance for each security group this deployment actually uses:
 
 - `api_security_group_id`
 - `brainstore_security_group_id`
