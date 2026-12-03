@@ -169,6 +169,13 @@ cat <<EOF > /opt/aws/amazon-cloudwatch-agent/bin/config.json
           {"name":"mem_total","unit":"Bytes"}
         ],
         "metrics_collection_interval": 60
+%{ if cloudwatch_statsd_metrics ~}
+      },
+      "statsd": {
+        "service_address": "127.0.0.1:18125",
+        "metrics_collection_interval": 10,
+        "metrics_aggregation_interval": 10
+%{ endif ~}
       }
     }
   }
@@ -267,6 +274,9 @@ BRAINSTORE_LOG_AUTOMATIONS_OBJECTS=${skip_pg_for_brainstore_objects}
 %{ for env_key, env_value in extra_env_vars ~}
 ${env_key}=${env_value}
 %{ endfor ~}
+%{ if cloudwatch_statsd_metrics ~}
+BRAINSTORE_STATSD_ENDPOINT=127.0.0.1:18125
+%{ endif ~}
 EOF
 
 # ai_proxy_url_ssm_parameter is either a bare "<name>" or a version-pinned

@@ -970,6 +970,7 @@ module "brainstore" {
   extra_env_vars                                = var.brainstore_extra_env_vars
   extra_env_vars_writer                         = var.brainstore_extra_env_vars_writer
   writer_instance_count                         = var.brainstore_writer_instance_count
+  enable_writer_permit_autoscaling              = var.enable_brainstore_writer_permit_autoscaling
   writer_instance_type                          = var.brainstore_writer_instance_type
   automation_writer_instance_count              = var.brainstore_automation_writer_instance_count
   automation_writer_min_capacity                = var.brainstore_automation_writer_min_capacity

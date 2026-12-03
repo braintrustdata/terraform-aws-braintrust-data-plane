@@ -51,7 +51,8 @@ resource "aws_launch_template" "brainstore_writer" {
     license_key_secret_version                    = var.license_key_secret_version
     brainstore_version_override                   = var.version_override == null ? "" : var.version_override
     brainstore_release_version                    = local.brainstore_release_version
-    cloudwatch_asg_metrics                        = false
+    cloudwatch_asg_metrics                        = local.writer_permit_autoscaling
+    cloudwatch_statsd_metrics                     = local.writer_permit_autoscaling
     monitoring_telemetry                          = var.monitoring_telemetry
     is_dedicated_reader_node                      = "false"
     is_dedicated_writer_node                      = "true"
@@ -159,12 +160,14 @@ resource "aws_autoscaling_group" "brainstore_writer" {
   name_prefix               = "${var.deployment_name}-brainstore-writer"
   min_size                  = var.writer_instance_count
   max_size                  = var.writer_instance_count * 2
-  desired_capacity          = var.writer_instance_count
+  desired_capacity          = local.writer_permit_autoscaling ? null : var.writer_instance_count
+  enabled_metrics           = local.writer_permit_autoscaling ? ["GroupInServiceInstances", "GroupDesiredCapacity"] : []
   vpc_zone_identifier       = var.private_subnet_ids
   health_check_type         = "EBS,ELB"
   health_check_grace_period = 60
   target_group_arns         = [aws_lb_target_group.brainstore_writer[0].arn]
-  wait_for_elb_capacity     = var.writer_instance_count
+  wait_for_elb_capacity     = local.writer_permit_autoscaling ? null : var.writer_instance_count
+  min_elb_capacity          = local.writer_permit_autoscaling ? var.writer_instance_count : null
   launch_template {
     id      = aws_launch_template.brainstore_writer[0].id
     version = aws_launch_template.brainstore_writer[0].latest_version
