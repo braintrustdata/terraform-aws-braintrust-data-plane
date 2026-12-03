@@ -195,9 +195,9 @@ resource "aws_eks_node_group" "workers" {
     version = aws_launch_template.workers.latest_version
   }
   # The published chart selects and tolerates this label and taint.
-  labels = { "braintrust.io/workload" = "sandbox-service" }
+  labels = { "braintrust.dev/workload" = "sandbox-service" }
   taint {
-    key    = "braintrust.io/sandbox"
+    key    = "braintrust.dev/sandbox"
     value  = "true"
     effect = "NO_SCHEDULE"
   }

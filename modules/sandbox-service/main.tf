@@ -35,7 +35,7 @@ locals {
     workerEnv             = [{ name = "AWS_REGION", value = data.aws_region.current.region }]
     workerNodeReaderGroup = "braintrust:sandbox-worker-node-readers"
     gitResources          = true
-    # The chart already selects braintrust.io/workload. Pinning the current
+    # The chart already selects braintrust.dev/workload. Pinning the current
     # pool lets the controller drain workers left on a replaced pool before
     # Terraform deletes it.
     workerNodeSelector = { "eks.amazonaws.com/nodegroup" = aws_eks_node_group.workers.node_group_name }
@@ -264,7 +264,7 @@ resource "aws_eks_node_group" "system" {
     id      = aws_launch_template.system.id
     version = aws_launch_template.system.latest_version
   }
-  labels = { "braintrust.io/workload" = "sandbox-system" }
+  labels = { "braintrust.dev/workload" = "sandbox-system" }
   scaling_config {
     min_size     = 1
     max_size     = 1

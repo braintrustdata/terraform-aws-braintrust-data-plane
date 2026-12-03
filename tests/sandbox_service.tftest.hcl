@@ -158,8 +158,8 @@ run "private_cluster_and_safe_worker_release" {
   assert {
     condition = (
       aws_eks_node_group.workers.node_group_name_prefix == "sandbox-" &&
-      one(aws_eks_node_group.workers.taint).key == "braintrust.io/sandbox" &&
-      aws_eks_node_group.workers.labels["braintrust.io/workload"] == "sandbox-service" &&
+      one(aws_eks_node_group.workers.taint).key == "braintrust.dev/sandbox" &&
+      aws_eks_node_group.workers.labels["braintrust.dev/workload"] == "sandbox-service" &&
       aws_lambda_invocation.release.lifecycle_scope == "CRUD" &&
       aws_lambda_invocation.tls.lifecycle_scope == "CRUD" &&
       jsondecode(aws_lambda_invocation.release.input).node_group_name == aws_eks_node_group.workers.node_group_name &&
@@ -243,7 +243,7 @@ run "private_cluster_and_safe_worker_release" {
       jsondecode(aws_lambda_invocation.release.input).helm_values.workerNodeSelector == { "eks.amazonaws.com/nodegroup" = aws_eks_node_group.workers.node_group_name } &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.controller.env[0].value == "600" &&
       aws_eks_node_group.system.node_group_name_prefix == "sandbox-system-" &&
-      aws_eks_node_group.workers.labels["braintrust.io/workload"] == "sandbox-service" &&
+      aws_eks_node_group.workers.labels["braintrust.dev/workload"] == "sandbox-service" &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.filesystemRetention &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.checkpointStore == output.checkpoint_store &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.workerNodeReaderGroup == "braintrust:sandbox-worker-node-readers" &&
