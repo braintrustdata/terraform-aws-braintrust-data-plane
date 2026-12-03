@@ -44,6 +44,15 @@ variable "postgres_version" {
   default     = "17"
 }
 
+variable "postgres_parameters" {
+  description = "Additional or overriding parameters for the RDS parameter group, keyed by parameter name. Static parameters need apply_method = \"pending-reboot\" and take effect after a reboot."
+  type = map(object({
+    value        = string
+    apply_method = optional(string, "immediate")
+  }))
+  default = {}
+}
+
 variable "database_subnet_ids" {
   description = "Subnet IDs for the RDS instance."
   type        = list(string)
@@ -106,6 +115,12 @@ variable "backup_window" {
   description = "The daily time range (in UTC) during which automated RDS backups are created. Format: hh24:mi-hh24:mi."
   type        = string
   default     = "00:00-00:30"
+}
+
+variable "apply_immediately" {
+  description = "When true, RDS applies eligible changes immediately instead of during the next maintenance window. This includes queued modifications and can cause downtime."
+  type        = bool
+  default     = false
 }
 
 variable "maintenance_window" {

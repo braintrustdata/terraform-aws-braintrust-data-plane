@@ -437,6 +437,19 @@ variable "postgres_version" {
   default     = "17"
 }
 
+variable "postgres_parameters" {
+  description = <<-EOT
+    Additional or overriding parameters for the RDS parameter group, keyed by
+    parameter name. Values use the parameter's RDS units. Static parameters
+    need apply_method = "pending-reboot" and take effect after a reboot.
+  EOT
+  type = map(object({
+    value        = string
+    apply_method = optional(string, "immediate")
+  }))
+  default = {}
+}
+
 variable "postgres_connection_override" {
   description = <<-EOT
     Optional PostgreSQL connection override. Omitted fields continue using the
@@ -517,6 +530,12 @@ variable "postgres_backup_window" {
   default     = "00:00-00:30"
 }
 
+variable "postgres_apply_immediately" {
+  description = "When true, RDS applies eligible changes immediately instead of during the next maintenance window. This includes queued modifications and can cause downtime."
+  type        = bool
+  default     = false
+}
+
 variable "postgres_maintenance_window" {
   description = "The weekly time range (in UTC) during which system maintenance can occur. Format: ddd:hh24:mi-ddd:hh24:mi. Default is Mon 08:00-11:00 UTC (12am-3am PST)."
   type        = string
@@ -572,23 +591,6 @@ variable "redis_apply_immediately" {
 }
 ## Services
 
-variable "create_ai_gateway" {
-  description = "Create the private gateway infrastructure (internal ALB and ECS gateway service). External EKS deployments use the Helm gateway and ignore this input."
-  type        = bool
-  default     = true
-}
-
-variable "enable_ai_gateway" {
-  description = "Route API services and Loop through the private gateway. Requires create_ai_gateway. Existing deployments finish the v6 applies first; see MIGRATION_V7.md. A greenfield stack can set create_ai_gateway and enable_ai_gateway both true in one apply. Caller updates wait for the gateway ECS service to reach steady state. External EKS deployments use the Helm gateway and ignore this input."
-  type        = bool
-  default     = true
-
-  validation {
-    condition     = var.use_deployment_mode_external_eks || !var.enable_ai_gateway || var.create_ai_gateway
-    error_message = "enable_ai_gateway requires create_ai_gateway."
-  }
-}
-
 variable "container_insights" {
   description = "CloudWatch Container Insights setting for the ECS cluster. Valid values: enabled, disabled, enhanced."
   type        = string
@@ -620,7 +622,7 @@ variable "ai_gateway_cpu" {
 variable "ai_gateway_memory" {
   description = "Memory in MiB for the gateway ECS task definition"
   type        = number
-  default     = 4096
+  default     = 8192
 }
 
 variable "ai_gateway_min_capacity" {
@@ -629,12 +631,8 @@ variable "ai_gateway_min_capacity" {
   default     = 2
 
   validation {
-    condition = !(local.create_ai_gateway && (
-      local.enable_ai_gateway || local.enable_private_ai_gateway_origin || (
-        local.create_quarantine_gateway_privatelink && local.quarantine_proxy_url_override == null
-      )
-    )) || var.ai_gateway_min_capacity >= 1
-    error_message = "ai_gateway_min_capacity must be at least 1 when a gateway route is enabled."
+    condition     = !local.create_ai_gateway || var.ai_gateway_min_capacity >= 1
+    error_message = "ai_gateway_min_capacity must be at least 1. API services, Loop, and CloudFront /v1/proxy route through the private gateway."
   }
 }
 
@@ -663,7 +661,7 @@ variable "ai_gateway_target_cpu_utilization" {
 variable "ai_gateway_target_memory_utilization" {
   description = "Target average memory utilization percentage for gateway ECS autoscaling"
   type        = number
-  default     = 75
+  default     = 65
 
   validation {
     condition     = var.ai_gateway_target_memory_utilization > 0 && var.ai_gateway_target_memory_utilization <= 100
@@ -722,14 +720,59 @@ variable "ai_gateway_alb_drop_invalid_header_fields" {
   default     = false
 }
 
+variable "ai_gateway_usage_signing_key" {
+  description = "Optional KMS signing key for Gateway usage credentials. The receiving API must trust its public key; null keeps organization-scoped private ingestion."
+  type = object({
+    arn = string
+  })
+  default = null
+}
+
 variable "ai_gateway_extra_env_vars" {
-  description = "Extra environment variables for the gateway ECS container"
+  description = "Extra non-secret environment variables for the gateway ECS container. Do not put secret values here. Use ai_gateway_extra_secrets with Secrets Manager ARNs."
   type        = map(string)
   default     = {}
 
   validation {
-    condition     = !contains(keys(var.ai_gateway_extra_env_vars), "BRAINSTORE_LICENSE_KEY")
-    error_message = "Do not set BRAINSTORE_LICENSE_KEY in ai_gateway_extra_env_vars; use brainstore_license_key."
+    condition = length(setintersection(keys(var.ai_gateway_extra_env_vars), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "NATIVE_INFERENCE_SECRET_KEY",
+      "LAUNCHDARKLY_SDK_KEY",
+      "DD_API_KEY",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "PG_URL",
+      "REDIS_URL",
+      "CRON_OVERRIDE_SECRET_KEY",
+    ]))) == 0
+    error_message = "Do not set secret-shaped keys in ai_gateway_extra_env_vars. Use ai_gateway_extra_secrets for consumer secrets, or brainstore_license_key / existing_brainstore_license_key_secret for the license."
+  }
+}
+
+variable "ai_gateway_extra_secrets" {
+  description = "Extra ECS secrets for the gateway container. Each entry is a name plus a Secrets Manager valueFrom ARN, optionally pinned as ARN:::version-id. The secret must use the deployment KMS key or the default Secrets Manager key."
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  default = []
+
+  validation {
+    condition = alltrue([
+      for s in var.ai_gateway_extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom))
+    ])
+    error_message = "ai_gateway_extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.ai_gateway_extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "DD_API_KEY",
+      "BRAINTRUST_CUSTOM_CA_BUNDLE",
+      "COMPLETIONS_CACHE_REDIS_URL",
+      "AUTH_CACHE_REDIS_URL",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in ai_gateway_extra_secrets."
   }
 }
 
@@ -1021,10 +1064,45 @@ variable "braintrust_api_version_override" {
   }
 }
 
-variable "enable_ecs_api" {
+variable "enable_private_dataplane" {
   type        = bool
-  description = "Send customer traffic to the API ECS load balancer instead of API Gateway and the APIHandler and AIProxy Lambdas. v7 sends customer traffic to the API ECS load balancer by default. Set enable_ecs_api = false to keep customer traffic on Lambda. When true, those Lambdas, their public Function URL, and API Gateway are removed. Quarantine, database migration, CatchupETL, and the cron Lambdas stay. Quarantine then uses the CloudFront /v1/proxy URL via the quarantine VPC NAT gateway unless quarantine_proxy_url or use_private_gateway_quarantine_proxy sets one. A CloudFront WAF or source-IP allow list must admit that NAT address. Setting the flag back to false creates the Lambda path again, including a new Function URL hostname. API ECS infra is always created for standard (non-external-EKS) deployments. External EKS does not use this input. On v6 the default was false. Existing deployments finish the v6 applies before this upgrade. See MIGRATION_V7.md."
-  default     = true
+  description = "Private mode serves the data plane through the internal API ALB without CloudFront. It requires ECS, the private AI gateway, and a customer hostname and certificate. It supports module-managed or customer-supplied main and quarantine VPCs. A change to this setting causes an outage."
+  default     = false
+
+  validation {
+    condition     = !var.enable_private_dataplane || !var.use_deployment_mode_external_eks
+    error_message = "Private mode does not support external EKS."
+  }
+
+  validation {
+    condition = !var.enable_private_dataplane || (
+      try(trimspace(var.braintrust_api_alb_custom_domain) != "", false) &&
+      try(trimspace(var.braintrust_api_alb_certificate_arn) != "", false)
+    )
+    error_message = "Private mode requires braintrust_api_alb_custom_domain and braintrust_api_alb_certificate_arn."
+  }
+
+
+  validation {
+    condition     = !var.enable_private_dataplane || var.quarantine_proxy_url == null
+    error_message = "quarantine_proxy_url must be null in private mode. Private mode uses create_quarantine_api_access for the API endpoint."
+  }
+
+  validation {
+    condition     = !var.enable_private_dataplane || (var.custom_domain == null && var.custom_certificate_arn == null && var.waf_acl_id == null)
+    error_message = "Private mode does not support CloudFront domain, certificate, or WAF inputs. Private mode requires the API ALB domain and certificate inputs."
+  }
+}
+
+variable "enable_voice_sessions" {
+  type        = bool
+  description = "Enable hosted voice session creation and WebSocket connections on the background API ECS pool. Requires data plane release version 2.24.0 or later. Not supported with external EKS."
+  default     = false
+
+  validation {
+    condition     = !var.enable_voice_sessions || !var.use_deployment_mode_external_eks
+    error_message = "This module does not configure hosted voice for external EKS."
+  }
 }
 
 variable "braintrust_api_log_retention_days" {
@@ -1072,6 +1150,22 @@ variable "braintrust_api_max_count" {
   validation {
     condition     = var.braintrust_api_max_count >= var.braintrust_api_min_count
     error_message = "braintrust_api_max_count must be greater than or equal to braintrust_api_min_count."
+  }
+}
+
+variable "braintrust_api_deployment_maximum_percent" {
+  description = "Upper limit, as a percentage of desired count, on running braintrust-api ECS tasks during a rolling deployment. Lower values reduce the extra Fargate capacity a deployment launches but slow the rollout. Must be between 101 and 200, and must allow at least one extra task at the minimum task count."
+  type        = number
+  default     = 200
+
+  validation {
+    condition     = var.braintrust_api_deployment_maximum_percent > 100 && var.braintrust_api_deployment_maximum_percent <= 200
+    error_message = "braintrust_api_deployment_maximum_percent must be greater than 100 and at most 200."
+  }
+
+  validation {
+    condition     = floor(var.braintrust_api_min_count * var.braintrust_api_deployment_maximum_percent / 100) > var.braintrust_api_min_count
+    error_message = "braintrust_api_deployment_maximum_percent must allow at least one extra braintrust-api task during a deployment at braintrust_api_min_count. Raise the percentage or the minimum count."
   }
 }
 
@@ -1161,6 +1255,22 @@ variable "braintrust_api_ingest_max_count" {
   }
 }
 
+variable "braintrust_api_ingest_deployment_maximum_percent" {
+  description = "Upper limit, as a percentage of desired count, on running braintrust-api-ingest ECS tasks during a rolling deployment. Lower values reduce the extra Fargate capacity a deployment launches but slow the rollout. Must be between 101 and 200, and must allow at least one extra task at the minimum task count."
+  type        = number
+  default     = 200
+
+  validation {
+    condition     = var.braintrust_api_ingest_deployment_maximum_percent > 100 && var.braintrust_api_ingest_deployment_maximum_percent <= 200
+    error_message = "braintrust_api_ingest_deployment_maximum_percent must be greater than 100 and at most 200."
+  }
+
+  validation {
+    condition     = floor(var.braintrust_api_ingest_min_count * var.braintrust_api_ingest_deployment_maximum_percent / 100) > var.braintrust_api_ingest_min_count
+    error_message = "braintrust_api_ingest_deployment_maximum_percent must allow at least one extra braintrust-api-ingest task during a deployment at braintrust_api_ingest_min_count. Raise the percentage or the minimum count."
+  }
+}
+
 variable "braintrust_api_ingest_cpu_autoscaling" {
   description = "CPU target tracking autoscaling for the braintrust-api-ingest ECS service."
   type = object({
@@ -1247,6 +1357,22 @@ variable "braintrust_api_background_max_count" {
   }
 }
 
+variable "braintrust_api_background_deployment_maximum_percent" {
+  description = "Upper limit, as a percentage of desired count, on running braintrust-api-background ECS tasks during a rolling deployment. Lower values reduce the extra Fargate capacity a deployment launches but slow the rollout. Must be between 101 and 200, and must allow at least one extra task at the minimum task count."
+  type        = number
+  default     = 200
+
+  validation {
+    condition     = var.braintrust_api_background_deployment_maximum_percent > 100 && var.braintrust_api_background_deployment_maximum_percent <= 200
+    error_message = "braintrust_api_background_deployment_maximum_percent must be greater than 100 and at most 200."
+  }
+
+  validation {
+    condition     = floor(var.braintrust_api_background_min_count * var.braintrust_api_background_deployment_maximum_percent / 100) > var.braintrust_api_background_min_count
+    error_message = "braintrust_api_background_deployment_maximum_percent must allow at least one extra braintrust-api-background task during a deployment at braintrust_api_background_min_count. Raise the percentage or the minimum count."
+  }
+}
+
 variable "braintrust_api_background_cpu_autoscaling" {
   description = "CPU target tracking autoscaling for the braintrust-api-background ECS service."
   type = object({
@@ -1300,13 +1426,52 @@ variable "braintrust_api_background_event_loop_delay_autoscaling" {
 }
 
 variable "braintrust_api_extra_env_vars" {
-  description = "Extra environment variables for the API ECS container."
+  description = "Extra non-secret environment variables for the API ECS container. Do not put secret values here. Use braintrust_api_extra_secrets with Secrets Manager ARNs."
   type        = map(string)
   default     = {}
 
   validation {
-    condition     = !contains(keys(var.braintrust_api_extra_env_vars), "BRAINSTORE_LICENSE_KEY")
-    error_message = "Do not set BRAINSTORE_LICENSE_KEY in braintrust_api_extra_env_vars; use brainstore_license_key."
+    condition = length(setintersection(keys(var.braintrust_api_extra_env_vars), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "NATIVE_INFERENCE_SECRET_KEY",
+      "LAUNCHDARKLY_SDK_KEY",
+      "DD_API_KEY",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "PG_URL",
+      "REDIS_URL",
+      "CRON_OVERRIDE_SECRET_KEY",
+    ]))) == 0
+    error_message = "Do not set secret-shaped keys in braintrust_api_extra_env_vars. Use braintrust_api_extra_secrets for consumer secrets, or brainstore_license_key / existing_brainstore_license_key_secret for the license."
+  }
+}
+
+variable "braintrust_api_extra_secrets" {
+  description = "Extra ECS secrets for the API containers. Each entry is a name plus a Secrets Manager valueFrom ARN, optionally pinned as ARN:::version-id. The secret must use the deployment KMS key or the default Secrets Manager key."
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  default = []
+
+  validation {
+    condition = alltrue([
+      for s in var.braintrust_api_extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom))
+    ])
+    error_message = "braintrust_api_extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.braintrust_api_extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "DD_API_KEY",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "PG_URL",
+      "REDIS_URL",
+      "BRAINTRUST_CUSTOM_CA_BUNDLE",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in braintrust_api_extra_secrets."
   }
 }
 
@@ -1340,7 +1505,7 @@ variable "braintrust_api_authorized_cidr_blocks" {
 }
 
 variable "braintrust_api_alb_certificate_arn" {
-  description = "Optional ACM certificate ARN for the internal API ECS ALB. When set together with braintrust_api_alb_custom_domain, the ALB serves HTTPS on port 443 instead of plain HTTP on port 80, plain HTTP is disabled, and all API URLs use https://<braintrust_api_alb_custom_domain>. Defaults to plain HTTP."
+  description = "Optional ACM certificate ARN for the internal API ECS ALB. When set together with braintrust_api_alb_custom_domain, the ALB serves HTTPS on port 443 instead of plain HTTP on port 80, plain HTTP is disabled, and customer API URLs use https://<braintrust_api_alb_custom_domain>. Private mode also provides HTTP port 8000 for internal callbacks. Defaults to plain HTTP."
   type        = string
   default     = null
 }
@@ -1373,46 +1538,6 @@ variable "braintrust_api_url" {
   description = "Legacy API URL input for external EKS deployments. Configure the gateway API URL through Helm."
   type        = string
   default     = null
-}
-
-variable "api_handler_provisioned_concurrency" {
-  description = "The number API Handler instances to provision and keep alive. This reduces cold start times and improves latency, with some increase in cost."
-  type        = number
-  default     = 1
-}
-
-variable "api_handler_reserved_concurrent_executions" {
-  description = "The number of concurrent executions to reserve for the API Handler. Setting this will prevent the API Handler from throttling other lambdas in your account. Note this will take away from your global concurrency limit in your AWS account."
-  type        = number
-  default     = -1 # -1 means no reserved concurrency. Use up to the max concurrency limit in your AWS account.
-}
-
-variable "api_handler_memory_limit" {
-  type        = number
-  description = "The maximum memory in MB for the API Handler."
-  default     = 10240
-
-  validation {
-    condition     = var.api_handler_memory_limit > 0 && var.api_handler_memory_limit <= 10240
-    error_message = "The maximum supported value by AWS Lambda is 10240 MB (10 GB)."
-  }
-}
-
-variable "ai_proxy_reserved_concurrent_executions" {
-  description = "The number of concurrent executions to reserve for the AI Proxy. Setting this will prevent the AI Proxy from throttling other lambdas in your account. Note this will take away from your global concurrency limit in your AWS account."
-  type        = number
-  default     = -1 # -1 means no reserved concurrency. Use up to the max concurrency limit in your AWS account.
-}
-
-variable "ai_proxy_memory_limit" {
-  type        = number
-  description = "The maximum memory in MB for the AI Proxy."
-  default     = 10240
-
-  validation {
-    condition     = var.ai_proxy_memory_limit > 0 && var.ai_proxy_memory_limit <= 10240
-    error_message = "The maximum supported value by AWS Lambda is 10240 MB (10 GB)."
-  }
 }
 
 variable "disable_billing_telemetry_aggregation" {
@@ -1573,7 +1698,7 @@ variable "custom_domain" {
 }
 
 variable "quarantine_proxy_url" {
-  description = "Optional explicit QUARANTINE_PROXY_URL on API ECS for quarantine UDF LLM calls. Always wins over auto-selection. When null, precedence is the module-created PrivateLink endpoint, then the AI Proxy Function URL while that Lambda exists, then the CloudFront /v1/proxy URL in ECS mode. That CloudFront path follows the configured /v1/proxy origin, including a hosted gateway. Existing quarantine VPCs can use module-created PrivateLink; public URLs require outbound connectivity. See use_private_gateway_quarantine_proxy."
+  description = "Optional explicit QUARANTINE_PROXY_URL on API ECS for quarantine UDF LLM calls. Always wins over auto-selection. When null, precedence is the module-created PrivateLink endpoint, then the CloudFront /v1/proxy URL. CloudFront always serves that path from the private gateway. Existing quarantine VPCs can use module-created PrivateLink; public URLs require outbound connectivity. See use_private_gateway_quarantine_proxy."
   type        = string
   default     = null
 
@@ -1584,15 +1709,21 @@ variable "quarantine_proxy_url" {
   }
 }
 
-variable "use_private_gateway_quarantine_proxy" {
-  description = "Create quarantine-to-gateway PrivateLink (internal NLB→gateway ALB and interface endpoint) in managed or existing main and quarantine VPCs. Must be false in external EKS mode, where Helm owns the Gateway. Requires create_ai_gateway. Creating PrivateLink also requires enable_quarantine_vpc; otherwise, an explicit quarantine_proxy_url is required unless use_global_ai_gateway_origin is true. For PrivateLink, both VPCs must be in the provider's account and region, with private subnets in matching availability zones. When the endpoint is created, API ECS uses http://<vpce-dns>/v1/proxy unless quarantine_proxy_url overrides it; an override does not suppress resource creation. False (default) retains URL selection from the explicit override, AI Proxy Function URL, or ECS-mode CloudFront fallback. Skips PrivateLink creation and automatic endpoint URL selection when use_global_ai_gateway_origin is true. Adds NLB and interface endpoint costs when created."
+variable "create_quarantine_api_access" {
+  description = "Private mode can provide quarantine access to the API and AI Gateway through one API ALB endpoint. This input defaults to false. Public mode ignores this input. Private mode requires enable_quarantine_vpc when this input is true. The API release must support QUARANTINE_API_ACCESS_ENABLED and QUARANTINE_API_URL."
   type        = bool
   default     = false
 
   validation {
-    condition     = var.use_deployment_mode_external_eks || !var.use_private_gateway_quarantine_proxy || var.create_ai_gateway
-    error_message = "use_private_gateway_quarantine_proxy requires create_ai_gateway."
+    condition     = !var.enable_private_dataplane || !var.create_quarantine_api_access || var.enable_quarantine_vpc
+    error_message = "Private quarantine API access requires enable_quarantine_vpc."
   }
+}
+
+variable "use_private_gateway_quarantine_proxy" {
+  description = "Create quarantine-to-gateway PrivateLink through an internal NLB, the gateway ALB, and an interface endpoint. Supports managed or existing main and quarantine VPCs. Private mode ignores this flag and uses create_quarantine_api_access. Must be false in external EKS mode, where Helm owns the gateway. PrivateLink requires enable_quarantine_vpc. Otherwise, quarantine_proxy_url is required. Both VPCs must use the provider account and region, with private subnets in the same availability zones. API ECS uses http://<vpce-dns>/v1/proxy unless quarantine_proxy_url overrides it. An override does not suppress resource creation. False retains URL selection from quarantine_proxy_url or the CloudFront /v1/proxy fallback, except in private mode. The NLB and interface endpoint add costs."
+  type        = bool
+  default     = false
 
   validation {
     condition     = !var.use_deployment_mode_external_eks || !var.use_private_gateway_quarantine_proxy
@@ -1683,6 +1814,12 @@ variable "brainstore_instance_type" {
   default     = "m8gd.4xlarge"
 }
 
+variable "brainstore_legacy_filesystem_tuning" {
+  type        = bool
+  description = "Preserve legacy ext4 formatting, mount options, and kernel settings. Set to false to enable XFS and tuned writeback and reclaim settings for Brainstore EC2 nodes."
+  default     = true
+}
+
 variable "brainstore_instance_count" {
   type        = number
   description = "The number of Brainstore reader instances to provision"
@@ -1703,8 +1840,67 @@ variable "brainstore_writer_instance_type" {
 
 variable "brainstore_automation_writer_instance_count" {
   type        = number
-  description = "The number of dedicated automation writer nodes to create"
+  description = "Legacy automation writer minimum. Used when brainstore_automation_writer_min_capacity is unset."
   default     = 0
+
+  validation {
+    condition     = var.brainstore_automation_writer_instance_count >= 0 && floor(var.brainstore_automation_writer_instance_count) == var.brainstore_automation_writer_instance_count
+    error_message = "brainstore_automation_writer_instance_count must be a non-negative integer."
+  }
+}
+
+variable "brainstore_automation_writer_min_capacity" {
+  type        = number
+  description = "Minimum automation writer count (at least 1). Set with brainstore_automation_writer_max_capacity, or omit both to use brainstore_automation_writer_instance_count."
+  default     = null
+
+  validation {
+    condition     = var.brainstore_automation_writer_min_capacity == null ? true : (var.brainstore_automation_writer_min_capacity >= 1 && floor(var.brainstore_automation_writer_min_capacity) == var.brainstore_automation_writer_min_capacity)
+    error_message = "brainstore_automation_writer_min_capacity must be a positive integer."
+  }
+}
+
+variable "brainstore_automation_writer_max_capacity" {
+  type        = number
+  description = "Maximum automation writer count (at least 1). Set with brainstore_automation_writer_min_capacity, or omit both to use twice brainstore_automation_writer_instance_count."
+  default     = null
+
+  validation {
+    condition     = (var.brainstore_automation_writer_min_capacity == null) == (var.brainstore_automation_writer_max_capacity == null)
+    error_message = "brainstore_automation_writer_min_capacity and brainstore_automation_writer_max_capacity must both be set or both be null."
+  }
+
+  validation {
+    condition     = var.brainstore_automation_writer_max_capacity == null ? true : (var.brainstore_automation_writer_max_capacity >= 1 && floor(var.brainstore_automation_writer_max_capacity) == var.brainstore_automation_writer_max_capacity)
+    error_message = "brainstore_automation_writer_max_capacity must be a positive integer."
+  }
+
+  validation {
+    condition     = var.brainstore_automation_writer_max_capacity == null ? true : var.brainstore_automation_writer_max_capacity >= coalesce(var.brainstore_automation_writer_min_capacity, var.brainstore_automation_writer_instance_count)
+    error_message = "brainstore_automation_writer_max_capacity must be greater than or equal to the effective automation writer minimum capacity."
+  }
+}
+
+variable "brainstore_automation_writer_target_cpu_utilization" {
+  type        = number
+  description = "Target average CPU utilization percentage for dedicated Brainstore automation writer autoscaling."
+  default     = 50
+
+  validation {
+    condition     = var.brainstore_automation_writer_target_cpu_utilization >= 1 && var.brainstore_automation_writer_target_cpu_utilization <= 100
+    error_message = "brainstore_automation_writer_target_cpu_utilization must be between 1 and 100."
+  }
+}
+
+variable "brainstore_automation_writer_target_memory_utilization" {
+  type        = number
+  description = "Target average memory utilization percentage for dedicated Brainstore automation writer autoscaling."
+  default     = 50
+
+  validation {
+    condition     = var.brainstore_automation_writer_target_memory_utilization >= 1 && var.brainstore_automation_writer_target_memory_utilization <= 100
+    error_message = "brainstore_automation_writer_target_memory_utilization must be between 1 and 100."
+  }
 }
 
 variable "brainstore_automation_writer_instance_type" {
@@ -1733,8 +1929,30 @@ variable "brainstore_port" {
 
 variable "brainstore_license_key" {
   type        = string
-  description = "The license key for the Brainstore instance"
+  description = "License value for a module-managed secret. existing_brainstore_license_key_secret takes precedence when supplied."
   default     = null
+  sensitive   = true
+
+  validation {
+    condition = var.use_deployment_mode_external_eks || var.existing_brainstore_license_key_secret != null || (
+      try(trimspace(var.brainstore_license_key), "") != ""
+    )
+    error_message = "Provide a nonempty brainstore_license_key or existing_brainstore_license_key_secret. External EKS uses Helm for license delivery."
+  }
+}
+
+variable "existing_brainstore_license_key_secret" {
+  description = "Existing license secret and optional KMS key. The module does not change or delete this secret."
+  type = object({
+    arn         = string
+    kms_key_arn = optional(string)
+  })
+  default = null
+
+  validation {
+    condition     = var.existing_brainstore_license_key_secret == null ? true : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$", var.existing_brainstore_license_key_secret.arn))
+    error_message = "existing_brainstore_license_key_secret.arn must be a Secrets Manager secret ARN."
+  }
 }
 
 variable "brainstore_version_override" {
@@ -1825,7 +2043,6 @@ variable "ai_gateway_bedrock_assume_role_arns" {
     When empty (default), AssumeRole remains unrestricted (Resource "*") for backward compatibility.
     When set, only matching role ARNs may be assumed. Exact ARNs and IAM Resource patterns are both accepted, for example:
       ["arn:aws:iam::123456789012:role/braintrust-bedrock-role"]
-    Only applies when create_ai_gateway is true.
   EOT
   default     = []
 
@@ -1997,8 +2214,6 @@ variable "brainstore_cache_file_size_fast_reader" {
 
 variable "service_extra_env_vars" {
   type = object({
-    APIHandler               = map(string)
-    AIProxy                  = map(string)
     CatchupETL               = map(string)
     BillingCron              = map(string)
     MigrateDatabaseFunction  = map(string)
@@ -2008,8 +2223,6 @@ variable "service_extra_env_vars" {
   })
   description = "Extra environment variables to set for services"
   default = {
-    APIHandler               = {}
-    AIProxy                  = {}
     CatchupETL               = {}
     BillingCron              = {}
     MigrateDatabaseFunction  = {}
@@ -2023,6 +2236,7 @@ variable "internal_observability_api_key" {
   type        = string
   description = "Support for internal observability agent. Do not set this unless instructed by support."
   default     = ""
+  sensitive   = true
 }
 
 variable "internal_observability_env_name" {
@@ -2049,42 +2263,8 @@ variable "permissions_boundary_arn" {
   default     = null
 }
 
-variable "use_global_ai_proxy" {
-  description = "Whether to use the global Cloudflare prox. Don't enable this unless instructed by Braintrust."
-  type        = bool
-  default     = false
-}
-
-variable "use_global_ai_gateway_origin" {
-  description = "Whether to route /v1/proxy traffic to gateway.braintrust.dev. Don't enable this unless instructed by Braintrust."
-  type        = bool
-  default     = false
-}
-
-variable "use_private_ai_gateway_origin" {
-  description = "Route CloudFront /v1/proxy to the private gateway ALB via a VPC origin. Requires create_ai_gateway. Mutually exclusive with use_global_ai_gateway_origin. External EKS deployments use the Helm gateway and ignore this input."
-  type        = bool
-  default     = true
-
-  validation {
-    condition     = var.use_deployment_mode_external_eks || !(var.use_global_ai_gateway_origin && var.use_private_ai_gateway_origin)
-    error_message = "use_global_ai_gateway_origin and use_private_ai_gateway_origin cannot both be true. If use_global_ai_gateway_origin is true, set use_private_ai_gateway_origin to false."
-  }
-
-  validation {
-    condition     = var.use_deployment_mode_external_eks || !var.use_private_ai_gateway_origin || var.create_ai_gateway
-    error_message = "use_private_ai_gateway_origin requires create_ai_gateway."
-  }
-}
-
-variable "global_ai_gateway_origin_domain" {
-  description = "Gateway origin domain to use when use_global_ai_gateway_origin is enabled. Don't change this unless instructed by Braintrust."
-  type        = string
-  default     = "gateway.braintrust.dev"
-}
-
 variable "use_deployment_mode_external_eks" {
-  description = "Enable EKS deployment mode. When true, disables lambdas, ec2, and ingress submodules. It assumes an EKS deployment is being done outside of terraform."
+  description = "Enable EKS deployment mode. When true, disables the Lambda, EC2, ECS, and ingress submodules. It assumes an EKS deployment is being done outside of terraform."
   type        = bool
   default     = false
 }
@@ -2120,9 +2300,16 @@ variable "enable_brainstore_ec2_ssm" {
 }
 
 variable "custom_tags" {
-  description = "Custom tags to apply to all created resources"
+  description = "Custom tags to apply to all created resources. The BraintrustIAMOwner key (in any letter case) is reserved for the module and can't be set."
   type        = map(string)
   default     = {}
+  nullable    = false
+
+  validation {
+    # Tag keys on IAM roles and users are case-insensitive, so a differently cased key would collide with the owner tag.
+    condition     = !contains([for key in keys(var.custom_tags) : lower(key)], "braintrustiamowner")
+    error_message = "custom_tags must not contain the BraintrustIAMOwner key, in any letter case. It's reserved for module-managed IAM ownership and is set to \"braintrust\" on every IAM role, managed policy and instance profile the module creates."
+  }
 }
 
 variable "brainstore_custom_post_install_script" {

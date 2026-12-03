@@ -1,49 +1,3 @@
-locals {
-  api_handler_role_name = basename(var.api_handler_role_arn)
-}
-
-# This stays because it is lambda specific
-resource "aws_iam_role_policy_attachment" "vpc_access" {
-  role       = local.api_handler_role_name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
-}
-
-# Additional policies for API handler that are lambda-specific
-resource "aws_iam_role_policy_attachment" "api_handler_lambda_policies" {
-  role       = local.api_handler_role_name
-  policy_arn = aws_iam_policy.api_handler_lambda_policies.arn
-}
-
-resource "aws_iam_policy" "api_handler_lambda_policies" {
-  name = "${var.deployment_name}-APIHandler-Lambdas"
-  policy = jsonencode({ # nosemgrep
-    Statement = [
-      {
-        Sid    = "CloudWatchLogs"
-        Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:PutLogEvents"]
-        Effect = "Allow"
-        Resource = [
-          # Old naming scheme
-          "arn:aws:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/*",
-          "arn:aws:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/*:*",
-          # New naming scheme
-          "arn:aws:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:log-group:/braintrust/${var.deployment_name}/*:*",
-          "arn:aws:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:log-group:/braintrust/${var.deployment_name}/*",
-        ]
-      },
-      {
-        Sid      = "CatchupETLInvoke"
-        Action   = ["lambda:InvokeFunction"]
-        Effect   = "Allow"
-        Resource = aws_lambda_function.catchup_etl.arn
-      }
-    ]
-    Version = "2012-10-17"
-  })
-
-  tags = local.common_tags
-}
-
 # Dedicated execution role for AutomationCron so it does not share the broad APIHandlerRole.
 resource "aws_iam_role" "automation_cron_role" {
   name = "${var.deployment_name}-AutomationCronRole"
@@ -63,7 +17,7 @@ resource "aws_iam_role" "automation_cron_role" {
 
   permissions_boundary = var.permissions_boundary_arn
 
-  tags = local.common_tags
+  tags = local.iam_tags
 }
 
 resource "aws_iam_role_policy_attachment" "automation_cron_vpc_access" {
@@ -124,7 +78,7 @@ resource "aws_iam_role" "quarantine_pruner_role" {
 
   permissions_boundary = var.permissions_boundary_arn
 
-  tags = local.common_tags
+  tags = local.iam_tags
 }
 
 resource "aws_iam_role_policy_attachment" "quarantine_pruner_vpc_access" {
@@ -194,7 +148,7 @@ resource "aws_iam_role" "default_role" {
 
   permissions_boundary = var.permissions_boundary_arn
 
-  tags = local.common_tags
+  tags = local.iam_tags
 }
 
 resource "aws_iam_role_policy_attachment" "lambda_vpc_access" {
@@ -220,7 +174,7 @@ resource "aws_iam_role" "billing_cron" {
 
   permissions_boundary = var.permissions_boundary_arn
 
-  tags = local.common_tags
+  tags = local.iam_tags
 }
 
 resource "aws_iam_role_policy_attachment" "billing_cron_vpc_access" {
@@ -246,7 +200,7 @@ resource "aws_iam_role" "catchup_etl" {
 
   permissions_boundary = var.permissions_boundary_arn
 
-  tags = local.common_tags
+  tags = local.iam_tags
 }
 
 resource "aws_iam_role_policy_attachment" "catchup_etl_vpc_access" {
@@ -272,7 +226,7 @@ resource "aws_iam_role" "migrate_database" {
 
   permissions_boundary = var.permissions_boundary_arn
 
-  tags = local.common_tags
+  tags = local.iam_tags
 }
 
 resource "aws_iam_role_policy_attachment" "migrate_database_vpc_access" {
@@ -333,7 +287,7 @@ resource "aws_iam_role" "quarantine_warmup" {
   })
 
   permissions_boundary = var.permissions_boundary_arn
-  tags                 = local.common_tags
+  tags                 = local.iam_tags
 }
 
 resource "aws_iam_role_policy_attachment" "quarantine_warmup_vpc_access" {

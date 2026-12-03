@@ -15,6 +15,7 @@ variables {
   loop_runtime_http_listener_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/bt-test-loop/1111111111111111/1111111111111111"
   database_url_secret_arn        = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database"
   redis_url_secret_arn           = "arn:aws:secretsmanager:us-east-1:123456789012:secret:redis"
+  redis_url_secret_version_id    = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
   function_tools_secret_arn      = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-tools"
   brainstore_s3_bucket_name      = "bt-test-brainstore"
   brainstore_s3_bucket_arn       = "arn:aws:s3:::bt-test-brainstore"
@@ -90,6 +91,10 @@ run "scales_and_drains_runtime_by_default" {
     )
     error_message = "The runtime must drain for 90 seconds within the container's 120-second stop timeout."
   }
+
+  variables {
+    brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+  }
 }
 
 run "custom_scaling_keeps_fixed_drain" {
@@ -98,6 +103,8 @@ run "custom_scaling_keeps_fixed_drain" {
     source = "./modules/loop-runtime-ecs"
   }
   variables {
+    brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+
     container_image                 = "public.ecr.aws/braintrust/loop-runtime:v1.2.3"
     target_cpu_utilization          = 65
     target_memory_utilization       = 75
@@ -121,6 +128,8 @@ run "rejects_capacity_metric_override" {
     source = "./modules/loop-runtime-ecs"
   }
   variables {
+    brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+
     extra_env_vars = {
       LOOP_RUNTIME_CAPACITY_METRIC_SERVICE_NAME = "another-service"
     }
@@ -134,6 +143,8 @@ run "rejects_drain_timeout_override" {
     source = "./modules/loop-runtime-ecs"
   }
   variables {
+    brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+
     extra_env_vars = {
       LOOP_RUNTIME_DRAIN_TIMEOUT_SECONDS = "300"
     }

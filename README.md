@@ -7,7 +7,10 @@ For the latest guidance, always refer to the official Braintrust documentation:
 - [Upgrade your deployment](https://docs.braintrust.dev/admin/self-hosting/upgrade/routine)
 - [Data Plane 2.0 upgrade guide](https://docs.braintrust.dev/admin/self-hosting/upgrade/v2)
 
-This module is used to create the VPC, Databases, Lambdas, and associated resources for the self-hosted Braintrust data plane.
+For Braintrust-managed deployments, review the
+[AWS BYOC access model](managed-byoc/README.md).
+
+This module is used to create the VPC, databases, API and gateway ECS services, Brainstore, and associated resources for the self-hosted Braintrust data plane.
 
 ## Major versions
 
@@ -17,6 +20,7 @@ Each major version may include required configuration changes or a multi-step ap
 
 - [Migrating from v5 to v6](MIGRATION_V6.md)
 - [Migrating from v6 to v7](MIGRATION_V7.md)
+- [Migrating from v7 to v8](MIGRATION_V8.md)
 
 ### Brainstore and API upgrades
 
@@ -24,13 +28,11 @@ A normal `terraform apply` waits for the reader and, when enabled, fast-reader B
 
 For the gated reader fleets, the helper checks the exact numbered launch-template version, ASG and target health, and termination of old instances. Healthy instances from the previous version do not satisfy it. Refreshes can temporarily double capacity to preserve availability. API deployments remain blocked if a gated refresh fails, health checks fail, or the final attempt reaches its 14-minute waiting budget. Terraform automatically invokes the controller a second time during the same apply after the first waiting budget expires, resuming the active refresh with another 14-minute budget. The final invocation also rechecks readiness when the first attempt completes. Fix any reported failure and rerun `terraform apply`; the gate rechecks AWS state and resumes an active refresh. Each retry gets a fresh waiting budget and inspects live AWS state.
 
-The module installs the deployment Lambda from a regional Braintrust artifact using the active API release tag: the ECS API version when `enable_ecs_api` is true, or the API Lambda version otherwise. The corresponding `braintrust_api_version_override` or `lambda_version_tag_override` is respected. Customers need only Terraform and its providers; no local scripts, build tools, CloudFormation stack, or additional service credentials are required. The Terraform identity needs `lambda:InvokeFunction` on the deployment function, in addition to its existing resource-management permissions. Lambda logs include fleet progress and refresh IDs under `/braintrust/<deployment>/<deployment>-BrainstoreDeployment`.
+The module installs the deployment Lambda from a regional Braintrust artifact using the ECS API release tag. `braintrust_api_version_override` is respected. Customers need only Terraform and its providers; no local scripts, build tools, CloudFormation stack, or additional service credentials are required. The Terraform identity needs `lambda:InvokeFunction` on the deployment function, in addition to its existing resource-management permissions. Lambda logs include fleet progress and refresh IDs under `/braintrust/<deployment>/<deployment>-BrainstoreDeployment`.
 
-This ordering applies only to the module-managed reader and fast-reader Brainstore EC2 fleets. External EKS deployments retain their own rollout process. Bootstrap resources, including database migrations and the AI Proxy Lambda, remain available before Brainstore starts. Existing API versions must remain compatible with the new Brainstore version during the rollout. Manual ASG replacements sharing an existing target group are rejected while old targets remain; they are outside the in-place launch-template rollout path.
+This ordering applies only to the module-managed reader and fast-reader Brainstore EC2 fleets. External EKS deployments retain their own rollout process. Bootstrap resources, including database migrations, remain available before Brainstore starts. Existing API versions must remain compatible with the new Brainstore version during the rollout. Manual ASG replacements sharing an existing target group are rejected while old targets remain; they are outside the in-place launch-template rollout path.
 
 ## How to use this module
-
-Dedicated automation writers get an internal NLB and an API endpoint when `brainstore_automation_writer_instance_count > 0`. The application decides which queries use this endpoint. Deployments without an automation writer pool continue using the normal writer URL.
 
 To use this module, **copy the [`examples/braintrust-data-plane`](examples/braintrust-data-plane) directory to a new Terraform directory in your own repository**. Follow the instructions in the [`README.md`](examples/braintrust-data-plane/README.md) file in that directory to configure the module for your environment.
 
@@ -38,9 +40,78 @@ The default configuration is a large production-sized deployment. Please conside
 
 Before the first deployment in a new AWS account, run `./scripts/create-service-linked-roles.sh` with credentials for that account. When creating a KMS key, the module reads `AWSServiceRoleForAutoScaling` during planning and fails if it is missing; the Terraform identity needs `iam:GetRole` for that role. The role remains account-owned and is not created or deleted by this module. Supplying an existing `kms_key_arn` skips this module-managed KMS check; the key owner remains responsible for its Auto Scaling permissions.
 
+## Brainstore license secret
+
+The module uses one license secret for Brainstore EC2, API ECS, Gateway ECS, and Loop runtime.
+A supplied `existing_brainstore_license_key_secret` object takes precedence over `brainstore_license_key`.
+The caller owns that secret and its value.
+
+```hcl
+existing_brainstore_license_key_secret = {
+  arn         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:brainstore-license-AbCdEf"
+  kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+}
+```
+
+The secret must contain the license as a plain string and have one `AWSCURRENT` version.
+The secret must use the deployment region.
+`kms_key_arn` is optional when the secret uses the default Secrets Manager key.
+
+This example assumes that the version resource uses the secret ARN as its `secret_id`:
+
+```hcl
+existing_brainstore_license_key_secret = {
+  arn = aws_secretsmanager_secret_version.license.secret_id
+}
+```
+
+Terraform reads version metadata with `secretsmanager:ListSecretVersionIds`. It does not read the existing license value.
+
+Runtime roles receive access to the secret and the supplied KMS key.
+For cross-account secrets, the caller controls the secret resource policy and KMS key policy.
+
+Without a secret object, the module stores `brainstore_license_key` in a new secret under the deployment KMS key.
+This path retains the supplied value in Terraform state.
+
+ECS uses native secret injection. Brainstore fetches the value at startup.
+With a caller-owned secret, this module keeps the value outside Terraform state.
+
+A Terraform apply after a license rotation updates the pinned version in each consumer.
+The version change triggers ECS deployments and Brainstore instance refreshes.
+A secret rotation alone does not update tasks or instances before that apply.
+
+External EKS creates no license secret because Helm owns license delivery.
+
 ## Module Configuration
 
 All module input variables and outputs are documented inline in the module's Terraform files (see `variables.tf`, `outputs.tf`, and the submodules for details).
+
+### Private data plane
+
+Private mode serves the data plane through an internal API ALB instead of CloudFront which is public.
+See the [private data plane example](examples/braintrust-data-plane-private/) for requirements, configuration, and deployment steps.
+We still recommend a public dataplane for ease of deployment however a private one is fully supported as long as all prerequisites are met. 
+
+### Automation writers
+
+Set `brainstore_automation_writer_min_capacity` and `brainstore_automation_writer_max_capacity` to size the dedicated automation writer pool. Both must be positive integers. Enabled pools use a private NLB; otherwise, automation queries use the normal writer endpoint.
+
+Set both capacity inputs or neither. When both are unset, the minimum uses `brainstore_automation_writer_instance_count` (default 0), and the maximum uses twice that count. A legacy count of 0 disables the pool when both capacity inputs are unset.
+
+`brainstore_automation_writer_target_cpu_utilization` and `brainstore_automation_writer_target_memory_utilization` both default to 50%, with a 900-second warmup. Both targets can be overridden. Either policy can scale out; both must agree to scale in. Autoscaling owns desired capacity after creation.
+
+#### Upgrade impact
+
+Existing enabled automation writer pools begin autoscaling on upgrade without configuration changes. For example, a legacy `brainstore_automation_writer_instance_count = 2` allows the pool to grow from 2 to 4 instances, potentially increasing EC2 costs. A legacy count of 0 remains disabled when both capacity inputs are unset.
+
+To retain a fixed-size pool of 2 instances, set both bounds in your upgrade configuration:
+
+```hcl
+brainstore_automation_writer_min_capacity = 2
+brainstore_automation_writer_max_capacity = 2
+```
+
+Upgrading an enabled pool also triggers a rolling instance refresh to publish ASG-level memory metrics. Equal bounds prevent autoscaling growth, but the existing rolling refresh preferences can still temporarily double capacity to preserve availability, incurring additional EC2 costs during the rollout.
 
 ### Organization access configuration
 
@@ -52,6 +123,30 @@ allowed_org_ids  = "00000000-0000-4000-8000-000000000001,00000000-0000-4000-8000
 ```
 
 `allowed_org_ids` is a comma-separated list of Braintrust Org IDs, not org names. Do not include spaces. You can find an org ID by hovering over the org name in the Braintrust UI. If you keep `braintrust_org_name` set to a specific org name for compatibility, that org is allowed by name today; include its Braintrust Org ID in `allowed_org_ids` for forward compatibility. `braintrust_org_name` remains supported for compatibility, but Braintrust plans to move toward ID-based configuration.
+
+### Elasticache for Redis resources
+
+This module supports both `aws_elasticache_cluster` (legacy) and `aws_elasticache_replication_group` resource for deploying Elasticache for Redis with enhanced security features. The default deploys `aws_elasticache_cluster` to prevent accidental resource replacement on existing deployments. Stronger security defaults are available with `aws_elasticache_replication_group`.
+
+> [!IMPORTANT]
+> Module v6.1.0 introduced support for `aws_elasticache_replication_group`, but it did not enable encryption at rest and used the default KMS key for encryption. If you deployed v6.1.0 **and** enabled `aws_elasticache_replication_group`, the replication group will be destroyed and replaced with a new one.
+
+Encryption in transit and at rest, as well as auth token support, are available by setting `use_redis_replication_group` to `true` in the module invocation. **This is safe for new deployments.** Setting `use_redis_replication_group` to `true` on an existing deployment will replace the `aws_elasticache_cluster` with an `aws_elasticache_replication_group`. This should be considered a downtime event.
+
+#### Redis auth token management
+
+When `use_redis_replication_group` is enabled, Terraform generates a random auth token, configures the replication group with `auth_token_update_strategy = SET`, and stores a fully-rendered `rediss://` URL (including the token) in Secrets Manager. Clients (API ECS, gateway, Loop, Brainstore, and the support bastion) load that URL from Secrets Manager. Lambdas that cannot use Secrets Manager still receive an inline authenticated URL.
+
+**Token rotation is not supported yet.** Leave the generated token in place. The auth-token secret uses `ignore_changes` on `secret_string` (same anti-churn pattern as RDS password secrets), so Terraform will not push a new token on apply. Do not hand-edit the auth-token or Redis URL secrets and expect apply to rotate ElastiCache safely — that path can rewrite clients back to a stale token. Coordinated rotation (ElastiCache `ModifyReplicationGroup` + secret updates + client rollouts) will come in a later module change.
+
+#### Upgrading to this release
+
+Expect apply impact on **every** stack, not only replication-group users. Ship this as a **minor** module bump and put rollback notes in the GitHub release notes:
+
+- New ECS task definitions for API, ingest, background, gateway, and Loop (pinned Redis URL secret version) → rolling service deployments
+- Brainstore launch-template user-data change → autoscaling instance refresh
+- Support bastion replacement when `enable_braintrust_support_shell_access` is enabled (`user_data_replace_on_change = true`)
+- Existing replication-group stacks that predate at-rest encryption / customer-managed KMS: Redis **replace** (`at_rest_encryption_enabled` and `kms_key_id` are ForceNew). Plan for Redis downtime. A downgrade can replace Redis again.
 
 ### BTQL audit logging
 
@@ -91,36 +186,24 @@ Leave the default enabled for existing deployments. Changing it from `true` to
 the same permission the SCP may prohibit; it is not a supported ownership
 handoff for an existing deployment.
 
-## Private AI gateway cutover
+## AI gateway
 
-A new stack that sets nothing gets ECS ingress and the private gateway. These inputs default to `true`:
+Every standard deployment runs the API on ECS and a private AI gateway in your VPC. There is no option to run without one or to use the hosted Braintrust gateway instead. The module creates an internal ALB and gateway ECS service, sets `GATEWAY_URL` on API ECS, and routes CloudFront `/v1/proxy` and Loop through it. The gateway infrastructure adds AWS charges.
 
-```hcl
-enable_ecs_api                = true
-create_ai_gateway             = true
-enable_ai_gateway             = true
-use_private_ai_gateway_origin = true
-```
+Requests for Braintrust native inference models still go from the private gateway to the Braintrust gateway, which serves those models. Other model calls go from your VPC to the provider.
 
-Set `enable_ecs_api = false` to keep customer traffic on Lambda. The three gateway flags still default to `true`, so that is Lambda ingress plus the private gateway.
-
-`create_ai_gateway` creates the internal ALB and gateway ECS service. `enable_ai_gateway` selects that gateway for API services and Loop.
-`use_private_ai_gateway_origin` routes CloudFront `/v1/proxy` traffic to the private gateway through a VPC origin.
-Existing deployments must finish the v6 applies before this upgrade. See [Migrating from v6 to v7](MIGRATION_V7.md). The gateway infrastructure adds AWS charges.
-Terraform waits for the gateway ECS service to reach steady state before caller updates.
-The service uses the ALB `/health` check. A failed initial deployment blocks cutover and leaves existing callers on their previous configuration.
+CloudFront `/v1/proxy` never routes to the API ECS load balancer. Existing deployments must finish the v7 ECS cutover before upgrading to v8. See [Migrating from v7 to v8](MIGRATION_V8.md).
+Private data planes (`enable_private_dataplane = true`) route `/v1/proxy` to the gateway through the API ALB instead of CloudFront. The [private example](examples/braintrust-data-plane-private/README.md#private-request-paths) describes the request paths.
+Terraform waits for the private gateway ECS service to reach steady state before caller updates.
+The service uses the ALB `/health` check. A failed initial deployment leaves existing callers on their previous configuration.
 
 The CloudFront private origin and the module-managed quarantine PrivateLink endpoint also wait for gateway ECS steady state.
 Quarantine PrivateLink remains opt-in through `use_private_gateway_quarantine_proxy`.
-An enabled gateway route requires `ai_gateway_min_capacity` of at least one.
+The private gateway requires `ai_gateway_min_capacity` of at least one.
 
-External EKS deployments ignore `enable_ecs_api` and the three gateway inputs. Helm manages the gateway in that mode.
-Terraform does not create the gateway or enable its routes when `use_deployment_mode_external_eks = true`.
-Stacks that already built a gateway with Terraform must move to the Helm gateway and repoint before upgrading. The upgrade destroys that ALB, ECS service, and ECS cluster.
+External EKS deployments do not create the API ECS or gateway services. Helm manages them in that mode.
 
-For standard deployments, all three inputs must be `false` to disable the private gateway and its CloudFront origin.
-
-The gateway's default API address is the private API ECS load balancer, including while customer traffic stays on Lambda.
+The gateway's default API address is the private API ECS load balancer.
 An API address from organization authentication replaces that default.
 The API ECS service already exists in standard deployments. Its listener accepts traffic from the gateway task security group.
 The listener uses HTTP by default or HTTPS with the configured API ALB certificate and domain.
@@ -131,6 +214,52 @@ The gate checks service startup. It does not test authenticated inference or hea
 Caller-supplied network paths retain their own readiness requirements.
 Existing deployments retain their resource addresses. The change adds one ingress rule for the gateway on the API ALB.
 The separate gateway authorization map preserves the existing legacy rules and follows the separate Loop authorization maps in adjacent modules.
+
+`ai_gateway_usage_signing_key = { arn = "<KMS key ARN>" }` enables signed Gateway
+usage ingestion and grants the Gateway task `kms:Sign` for that key using RS256.
+Use an RSA KMS key with `SIGN_VERIFY` usage whose key policy permits the Gateway task role.
+The destination follows the data plane's API callback URL.
+Use Gateway and API versions that support signed usage ingestion, and configure
+`GATEWAY_USAGE_SIGNING_PUBLIC_KEY` on the receiving API through
+`braintrust_api_extra_env_vars` with the matching base64-encoded SPKI public key before enabling the signer.
+Leave this input `null` (the default) for organization-scoped private ingestion.
+
+## Hosted voice sessions
+
+Hosted voice sessions are disabled by default. Set `enable_voice_sessions = true`
+to enable them. Voice requires data plane release version 2.24.0 or later.
+
+Session creation (`POST /v1/project/*/simulated_user/*/session`) and WebSocket
+connections (`GET /v1/voice_session/*/connect`) use the existing background API
+pool alongside evals. Public deployments route these paths through CloudFront to
+the API ALB. Private deployments route
+them through both API ALB listeners. Existing client connectivity and network
+authorization still apply. This module does not configure hosted voice for
+external EKS.
+
+Only background workers receive `VOICE_SESSION_WS_BASE_URL`, derived from the
+public API domain (custom or generated CloudFront hostname), or the private API
+HTTPS domain, with the `wss://` scheme. `WEB_CONCURRENCY` remains configurable.
+The shared pool uses `braintrust_api_background_min_count` and
+`braintrust_api_background_max_count`. When voice is enabled, it also receives a
+120-second container stop timeout and a voice occupancy scaling target of 60%,
+alongside existing resource policies.
+
+Enabling voice accepts that routine scale-in and task rollouts can interrupt
+active calls. Active sessions do not use ECS task scale-in protection. The default
+300-second target deregistration delay is shorter than the 600-second call limit.
+The 120-second container stop timeout allows finalization but does not guarantee
+call completion.
+
+Enabling voice requires a Terraform apply and a compatible API image; a data-plane
+image update alone does not add these routes. The admission kill switch in
+[braintrustdata/braintrust#26004](https://github.com/braintrustdata/braintrust/pull/26004)
+is a separate API rollout and requires LaunchDarkly configuration. It does not
+enable infrastructure or change this module's default.
+
+Before enabling a deployment, verify session creation, WebSocket connection,
+recordings, and call finalization during a background-task rollout while evals
+continue to run. Live rollout and autoscaling validation are still required.
 
 ## Loop runtime
 
@@ -144,28 +273,11 @@ Restricted sandbox egress requires Loop runtime **2.16.0 or later**, which serve
 The module selects the runtime image and matching MicroVM guest artifact by default.
 Set `loop_runtime_version_override` to pin both to a specific release, such as `"v2.16.0"`.
 
-When `enable_ai_gateway` is true, Loop sends model requests to the private AI gateway.
-Otherwise, Loop uses the hosted gateway or the CloudFront API proxy.
+Loop sends model requests to the private AI gateway.
 
 Loop connects to MicroVM endpoints through an interface VPC endpoint in the main VPC.
 The endpoint policy allows connections only to MicroVMs in the deployment account.
 The public MicroVM endpoint remains available because AWS does not support its removal.
-
-### Startup dependencies and upgrades
-
-Loop ingress rules are owned by the database, Redis, Brainstore, and gateway
-modules. Their internal `loop_runtime_security_groups` maps are separate from
-baseline `authorized_security_groups`: Loop waits for Gateway startup, which
-indirectly waits for database migration. Combining the maps would delay the
-migration Lambda's own database access until after migration succeeds.
-The database connection address waits for baseline ingress, but not Loop
-ingress. This changes creation order without broadening network permissions.
-
-State moves preserve existing Loop rules from their original Loop-module
-addresses. Downgrading after these moves is not safe without a reviewed state
-migration: older versions can
-destroy/recreate the rules. These address changes require a major release and
-the corresponding migration guide before publication.
 
 ### Sandbox isolation
 
@@ -219,7 +331,6 @@ This script will dump the logs for the given deployment and services to the `log
 # ./scripts/dump-logs.sh <deployment_name> [--minutes N] [--service <svc1,svc2,...|all>]
 
 ./scripts/dump-logs.sh bt-sandbox
-Fetching logs for the last 60 minutes for APIHandler...
 Fetching logs for the last 60 minutes for braintrust-api...
 Fetching logs for the last 60 minutes for braintrust-api-ingest...
 Fetching logs for the last 60 minutes for braintrust-api-background...
@@ -228,7 +339,6 @@ Fetching logs for the last 60 minutes for brainstore...
 ✅ Saved logs for braintrust-api to logs-bt-sandbox/braintrust-api.log
 ✅ Saved logs for braintrust-api-ingest to logs-bt-sandbox/braintrust-api-ingest.log
 ✅ Saved logs for braintrust-api-background to logs-bt-sandbox/braintrust-api-background.log
-✅ Saved logs for APIHandler to logs-bt-sandbox/APIHandler.log
 ```
 
 ### create-service-linked-roles.sh
@@ -241,7 +351,7 @@ Required for new AWS accounts to ensure IAM service-linked roles are created.
 
 ### VPCs
 
-This module creates two VPCs by default:
+This module creates two VPCs by default, three if Loop is enabled:
 
 - `main` VPC: This is the main VPC that contains the Braintrust services.
 - `quarantine` VPC: This is a "quarantine" VPC where user defined functions run in an isolated environment. The Braintrust API server spawns lambda functions in this VPC.
@@ -282,34 +392,18 @@ module-managed quarantine VPC.
 
 ### Quarantine LLM calls through PrivateLink
 
-`use_private_gateway_quarantine_proxy = true` connects Quarantine to the private
-Gateway through an internal NLB and interface endpoint. It supports managed,
-existing, and mixed main/quarantine VPCs using the existing VPC/subnet inputs.
-The default remains `false`. Setting it to `true` requires `create_ai_gateway`;
-creating the path also requires `enable_quarantine_vpc`. With quarantine disabled,
-an explicit `quarantine_proxy_url` is required unless the global origin is enabled.
-External EKS deployments must leave this flag `false`; Helm owns their Gateway.
-NLB and endpoint charges apply when the path is created.
+PrivateLink connects quarantine LLM requests to the gateway through an internal NLB and interface endpoint.
+NLB and interface endpoint charges apply. Other outbound connectivity remains necessary.
 
-For PrivateLink, both VPCs must be in the provider's account and region, with
-three distinct private subnets per VPC in matching AZs. The module validates
-subnet membership and AZ coverage. Routes, network ACLs, and DNS remain the caller's responsibility
-for existing VPCs; DNS must resolve the endpoint hostname and network ACLs must
-permit the connection and return traffic.
+| Deployment mode | PrivateLink selection |
+| --- | --- |
+| Public | `use_private_gateway_quarantine_proxy = true`, with quarantine enabled and the global gateway origin disabled. |
+| Private | `create_quarantine_api_access = true`, with quarantine enabled. |
 
-When PrivateLink is created, API ECS receives `http://<vpce-dns>/v1/proxy` unless
-`quarantine_proxy_url` overrides it. Private DNS remains disabled, and
-`use_global_ai_gateway_origin` skips this path. With quarantine enabled and the
-global origin disabled, existing-VPC deployments already using the flag with a
-manual URL will now create PrivateLink resources while retaining that override;
-set the flag to `false` to use only the manual connection.
+The [private example](examples/braintrust-data-plane-private/README.md#existing-vpcs) lists existing VPC inputs and network requirements.
 
-Existing resource addresses are preserved. Disabling the feature requires a
-reachable fallback for continued LLM connectivity. Deployments using PrivateLink
-with existing VPCs should disable the feature on the newer version before
-downgrading to a version without that support. This covers Quarantine
-LLM calls; other outbound connectivity and external application wiring remain
-separate requirements.
+In public mode, verify that the fallback is reachable before you disable PrivateLink.
+Before a downgrade without existing VPC support, disable PrivateLink on a compatible version in public mode.
 
 ### Existing ElastiCache subnet group
 
@@ -333,13 +427,10 @@ the group.
 
 Setting a different subnet-group name replaces the Redis cluster or replication
 group and causes downtime; review the plan before applying. Terraform updates the
-Redis URL secret with the replacement endpoint. The secret-value change alone
-does not redeploy API ECS or Loop services. After the replacement and secret update
-complete, force a new deployment of all enabled API ECS services (API, ingest, and
-background) and the Loop service so their tasks load the updated secret.
-Brainstore's updated user data triggers an autoscaling instance refresh, and
-Lambdas that embed `redis_host` update during the apply. The gateway embeds the
-Redis host in its task environment, so it also updates during the apply.
+Redis URL secret with the replacement endpoint. ECS (API, gateway, Loop) pins the
+secret version in task `valueFrom`, and Brainstore/bastion pin it in user data, so
+the new version forces task-definition updates and instance refresh. Lambdas that
+embed `redis_host` update during the apply.
 
 Switching to an external group also removes the old module-managed subnet group.
 Do not set this input to the module's own group name to transfer ownership: that
@@ -363,6 +454,10 @@ provider "aws" {
 ```
 
 The `deployment_name` variable is also used to prefix the names of the resources created by the module wherever possible. It will also be applied as a tag named `BraintrustDeploymentName` to all resources created by the module.
+
+#### IAM ownership tag
+
+Release `v7.3.0` tags every IAM role, managed policy and instance profile that the module creates with `BraintrustIAMOwner = "braintrust"`. We use it to tell module-managed IAM apart from IAM that you create yourself. The module reserves the key, so it rejects `BraintrustIAMOwner` in `custom_tags` at plan time in any letter case. Don't change the tag by hand. See [Migrating to v7](MIGRATION_V7.md#v730-iam-ownership-tag) for the upgrade steps.
 
 ### CloudFront Access Logging
 
@@ -465,33 +560,8 @@ For example, `braintrust/brainstore/<account>/<region>/<bucket>/2026/08/12/...`.
 
 ### Using an Existing VPC
 
-The module supports using an existing VPC instead of creating a new dedicated one for the Braintrust services. This is useful when you want to integrate Braintrust into your existing network infrastructure.
-
-The passed in VPC must have the following resources:
-
-- At least 3 private subnets in different availability zones
-- At least 1 public subnet
-- Internet gateway and NAT gateway with proper route tables configured for private subnets
-
-Important note: The module will still create and manage security groups for the services.
-
-To use an existing VPC, set `create_vpc = false` and provide the required VPC details:
-
-```hcl
-module "braintrust-data-plane" {
-  source = "github.com/braintrustdata/terraform-braintrust-data-plane"
-
-  # ... your existing configuration ...
-
-  # Use existing VPC
-  create_vpc = false
-  existing_vpc_id                        = "vpc-xxxxxxxxx"
-  existing_private_subnet_1_id           = "subnet-xxxxxxxxx"
-  existing_private_subnet_2_id           = "subnet-yyyyyyyyy"
-  existing_private_subnet_3_id           = "subnet-zzzzzzzzz"
-  existing_public_subnet_1_id            = "subnet-aaaaaaaaa"
-}
-```
+Both public and private modes support existing main and quarantine VPCs, including mixed configurations.
+The [existing VPC section](examples/braintrust-data-plane-private/README.md#existing-vpcs) lists inputs, subnet requirements, and customer responsibilities.
 
 ## Development Setup
 

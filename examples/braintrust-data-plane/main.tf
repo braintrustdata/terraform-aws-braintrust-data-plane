@@ -13,7 +13,8 @@ module "braintrust-data-plane" {
 
   # This is primarily used for tagging and naming resources in your AWS account.
   # Do not change this after deployment. RDS and S3 resources can not be renamed.
-  deployment_name = "braintrust"
+  deployment_name              = "braintrust"
+  ai_gateway_usage_signing_key = null
 
   # Braintrust org to allow by name. For multi-org or ID-only access, use "*"
   # and set primary_org_name for service-token management.
@@ -34,7 +35,8 @@ module "braintrust-data-plane" {
   # btql_audit_logs_best_effort_org_ids = []
 
   # The optional Loop runtime is disabled by default.
-  enable_loop_runtime = false
+  enable_voice_sessions = false
+  enable_loop_runtime   = false
   # Managed sandbox VPC only; accepts /16 through /21 and creates six /24 subnets.
   # loop_runtime_sandbox_vpc_cidr = "10.255.0.0/16"
 
@@ -74,6 +76,12 @@ module "braintrust-data-plane" {
   # If false, you will need to manually upgrade the minor version of the PostgreSQL engine.
   postgres_auto_minor_version_upgrade = true
 
+  # Additional or overriding RDS parameter group values, in RDS units.
+  # Static parameters need apply_method = "pending-reboot".
+  # postgres_parameters = {
+  #   max_wal_size = { value = "16384" }
+  # }
+
   # Multi-AZ RDS instance. Enabling increases cost but provides higher availability.
   # Recommended for critical production environments. Doubles the cost of the RDS instance.
   # postgres_multi_az                     = false
@@ -86,8 +94,9 @@ module "braintrust-data-plane" {
   # postgres_maintenance_window = "Mon:08:00-Mon:11:00"
 
   ### Brainstore configuration
-  # The license key for the Brainstore instance. You can get this from the Braintrust UI in Settings > API URL.
-  brainstore_license_key = var.brainstore_license_key
+  # The module uses the supplied secret object or stores the license value in a new secret.
+  brainstore_license_key                 = var.brainstore_license_key
+  existing_brainstore_license_key_secret = var.existing_brainstore_license_key_secret
 
   # The number of Brainstore reader instances to provision
   # Recommended Graviton instance type with 16GB of memory
@@ -106,6 +115,12 @@ module "braintrust-data-plane" {
 
   # Automation writers are optional. Enable only when instructed by Braintrust.
   brainstore_automation_writer_instance_count = 0
+  # Set both bounds to enable autoscaling:
+  # brainstore_automation_writer_min_capacity = 1
+  # brainstore_automation_writer_max_capacity = 4
+  # Targets apply only when the automation writer pool is enabled.
+  brainstore_automation_writer_target_cpu_utilization    = 50
+  brainstore_automation_writer_target_memory_utilization = 50
 
   ### Redis configuration
   # Reuse a subnet group in the data plane VPC; null creates one (default).
@@ -186,19 +201,8 @@ module "braintrust-data-plane" {
 
   ### Advanced configuration
 
-  # The maximum number of concurrent executions to reserve and constrain Braintrust lambdas to.
-  # If you run Braintrust in a dedicated account you can leave these at "-1" (unlimited).
-  # If you run Braintrust in a shared account you should set these to a reasonable limit to avoid
-  # impacting other non-Braintrust Lambdas. Recommended 100 to 1000 for production in a shared account.
-  # api_handler_reserved_concurrent_executions = -1
-  # ai_proxy_reserved_concurrent_executions    = -1
-
-  # Only use this when instructed to by the Braintrust team.
-  # use_global_ai_gateway_origin   = false
-  # global_ai_gateway_origin_domain = "gateway.braintrust.dev"
-
   # Opt in to quarantine → module-managed Gateway PrivateLink. Default false.
-  # Creating the path requires create_ai_gateway and enable_quarantine_vpc; VPCs
+  # Creating the path requires enable_quarantine_vpc; VPCs
   # may each be managed or existing, with private subnets in matching AZs.
   # API ECS receives the URL. External EKS requires this flag to remain false.
   # An explicit quarantine_proxy_url wins without suppressing resource creation.
@@ -232,13 +236,29 @@ module "braintrust-data-plane" {
 
   # Uncomment these to set extra environment variables for the services.
   # Only use this when instructed to by the Braintrust team.
+  # Non-secret env only. Put Secrets Manager ARNs in *_extra_secrets.
+  # ai_gateway_extra_env_vars = {
+  #   NATIVE_INFERENCE_ENVIRONMENT = "eu"
+  # }
+  # ai_gateway_extra_secrets = [
+  #   {
+  #     name      = "NATIVE_INFERENCE_SECRET_KEY"
+  #     valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:native-inference-AbCdEf"
+  #     # Pin a version to roll the service on rotate:
+  #     # valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:native-inference-AbCdEf:::01234567-89ab-cdef-0123-456789abcdef"
+  #   }
+  # ]
+  # braintrust_api_extra_secrets = [
+  #   {
+  #     name      = "LAUNCHDARKLY_SDK_KEY"
+  #     valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:launchdarkly-XyZ123"
+  #   }
+  # ]
   # brainstore_extra_env_vars = {}
   #
   # brainstore_extra_env_vars_writer = {}
   #
   # service_extra_env_vars = {
-  #   APIHandler               = {}
-  #   AIProxy                  = {}
   #   BillingCron              = {}
   #   CatchupETL               = {}
   #   MigrateDatabaseFunction  = {}

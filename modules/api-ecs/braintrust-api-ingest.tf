@@ -18,6 +18,9 @@ resource "aws_ecs_task_definition" "braintrust_api_ingest" {
 
   container_definitions = local.api_container_definitions[local.braintrust_api_ingest_name]
 
+  # Ensure GetSecretValue is granted before a revision that references secrets is registered.
+  depends_on = [aws_iam_role_policy.task_execution_secrets]
+
   tags = merge({
     Name = "${var.deployment_name}-${local.braintrust_api_ingest_name}"
   }, local.common_tags)
@@ -48,6 +51,7 @@ resource "aws_ecs_service" "braintrust_api_ingest" {
   enable_execute_command            = var.enable_execute_command
   health_check_grace_period_seconds = 60
   wait_for_steady_state             = true
+  deployment_maximum_percent        = var.braintrust_api_ingest_deployment_maximum_percent
 
   # This causes instant rollbacks on first deploy. Must be off.
   sigint_rollback = false
@@ -71,7 +75,14 @@ resource "aws_ecs_service" "braintrust_api_ingest" {
 
   # Path rules associate this target group with the ALB, which ECS requires
   # before CreateService will attach the service.
-  depends_on = [terraform_data.brainstore_deployment, aws_lb_listener_rule.alb_path_routes]
+  # Also wait for task-exec secret IAM before rolling tasks that resolve secrets.
+  # Require migrate to finish before new API ECS tasks start (same contract as API Handler).
+  depends_on = [
+    terraform_data.brainstore_deployment,
+    terraform_data.database_migration,
+    aws_lb_listener_rule.alb_path_routes,
+    aws_iam_role_policy.task_execution_secrets,
+  ]
 
   lifecycle {
     create_before_destroy = false

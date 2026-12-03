@@ -8,6 +8,17 @@ variable "kms_key_arn" {
   description = "KMS key ARN used to encrypt gateway resources that support customer-managed KMS keys."
 }
 
+variable "brainstore_s3_bucket_arn" {
+  type        = string
+  description = "ARN of the Brainstore S3 bucket for usage-event WAL markers."
+}
+
+variable "brainstore_s3_bucket_kms_key_arn" {
+  type        = string
+  description = "Optional KMS key ARN for a caller-provided Brainstore bucket. Defaults to kms_key_arn for the module-managed bucket."
+  default     = null
+}
+
 variable "permissions_boundary_arn" {
   type        = string
   description = "ARN of the IAM permissions boundary to apply to all IAM roles created by this module."
@@ -70,7 +81,7 @@ variable "cpu" {
 variable "memory" {
   type        = number
   description = "Memory (MiB) for the gateway task definition."
-  default     = 4096
+  default     = 8192
 }
 
 variable "min_capacity" {
@@ -104,7 +115,7 @@ variable "target_cpu_utilization" {
 variable "target_memory_utilization" {
   type        = number
   description = "Target average memory utilization percentage for gateway ECS service autoscaling."
-  default     = 75
+  default     = 65
 
   validation {
     condition     = var.target_memory_utilization > 0 && var.target_memory_utilization <= 100
@@ -155,6 +166,12 @@ variable "internal_observability_api_key_secret_arn" {
   default     = ""
 }
 
+variable "internal_observability_api_key_secret_version" {
+  type        = string
+  description = "Version ID of the observability API key secret. Included in the task definition so rotating the key forces a new revision and service rollout."
+  default     = ""
+}
+
 variable "internal_observability_enabled" {
   type        = bool
   description = "Whether to enable internal Datadog observability for gateway ECS."
@@ -181,12 +198,49 @@ variable "internal_observability_trace_disabled_plugins" {
 
 variable "extra_env_vars" {
   type        = map(string)
-  description = "Extra environment variables to inject into the gateway container."
+  description = "Extra non-secret environment variables to inject into the gateway container. Use extra_secrets for Secrets Manager ARNs."
   default     = {}
 
   validation {
-    condition     = !contains(keys(var.extra_env_vars), "BRAINSTORE_LICENSE_KEY")
-    error_message = "Do not set BRAINSTORE_LICENSE_KEY in extra_env_vars; use brainstore_license_key."
+    condition = length(setintersection(keys(var.extra_env_vars), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "NATIVE_INFERENCE_SECRET_KEY",
+      "LAUNCHDARKLY_SDK_KEY",
+      "DD_API_KEY",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "PG_URL",
+      "REDIS_URL",
+      "CRON_OVERRIDE_SECRET_KEY",
+    ]))) == 0
+    error_message = "Do not set secret-shaped keys in extra_env_vars. Use extra_secrets for consumer secrets, or brainstore_license_key_secret_arn for the license."
+  }
+}
+
+variable "extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Extra ECS secrets for the gateway container. valueFrom is a Secrets Manager ARN, optionally pinned as ARN:::version-id. The secret must use the deployment KMS key or the default Secrets Manager key."
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for s in var.extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom))
+    ])
+    error_message = "extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "DD_API_KEY",
+      "BRAINTRUST_CUSTOM_CA_BUNDLE",
+      "COMPLETIONS_CACHE_REDIS_URL",
+      "AUTH_CACHE_REDIS_URL",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in extra_secrets."
   }
 }
 
@@ -213,6 +267,18 @@ variable "url_security_allow_cidrs" {
   default     = ""
 }
 
+variable "org_name" {
+  type        = string
+  description = "Organization name allowed to use this gateway (ORG_NAME). '*' allows any name, subject to allowed_org_ids."
+  default     = "*"
+}
+
+variable "allowed_org_ids" {
+  type        = string
+  description = "Comma-separated organization IDs allowed to use this gateway (ALLOWED_ORG_IDS), in addition to a specific org_name. Empty adds no ID restriction when org_name is '*'."
+  default     = ""
+}
+
 variable "braintrust_app_url" {
   type        = string
   description = "Braintrust application URL used by the gateway."
@@ -225,14 +291,14 @@ variable "braintrust_api_url" {
   default     = "https://api.braintrust.dev"
 }
 
-variable "use_redis_replication_group" {
-  type        = bool
-  description = "Sets COMPLETIONS_CACHE_REDIS_URL and AUTH_CACHE_REDIS_URL with the appropriate scheme (rediss:// for replication group, redis:// for legacy cluster)"
+variable "redis_url_secret_arn" {
+  type        = string
+  description = "ARN of the Secrets Manager secret containing the fully-rendered Redis URL. Injected into COMPLETIONS_CACHE_REDIS_URL and AUTH_CACHE_REDIS_URL via the ECS task execution role unless the caller overrides that name in extra_env_vars."
 }
 
-variable "redis_host" {
+variable "redis_url_secret_version_id" {
   type        = string
-  description = "Redis endpoint host used by the gateway auth cache."
+  description = "Secrets Manager version id for the Redis URL secret. Pinned in ECS valueFrom so secret content changes create a new task definition revision."
 }
 
 variable "redis_port" {
@@ -256,9 +322,25 @@ variable "custom_tags" {
   default     = {}
 }
 
-variable "brainstore_license_key" {
+variable "brainstore_license_key_secret_arn" {
   type        = string
-  description = "License key for the Brainstore instance. Used for telemetry authorization."
+  description = "Secrets Manager secret ARN for the Brainstore license."
+
+  validation {
+    condition     = var.brainstore_license_key_secret_arn == null ? false : trimspace(var.brainstore_license_key_secret_arn) != ""
+    error_message = "Provide brainstore_license_key_secret_arn for the license."
+  }
+}
+
+variable "brainstore_license_key_secret_version" {
+  type        = string
+  description = "License secret version ID. A version change forces a new task revision and service deployment."
+  default     = ""
+}
+
+variable "brainstore_license_key_kms_key_arn" {
+  type        = string
+  description = "Customer-managed KMS key ARN for the existing license secret."
   default     = null
 }
 
@@ -305,4 +387,24 @@ variable "diagnostics_transcript_log_group_name" {
     condition     = var.diagnostics_transcript_log_group_name == null ? true : can(regex("^[A-Za-z0-9_./#-]{1,512}$", var.diagnostics_transcript_log_group_name))
     error_message = "diagnostics_transcript_log_group_name must be a nonempty exact CloudWatch log group name, without wildcards."
   }
+}
+
+variable "additional_target_group_arns" {
+  type        = map(string)
+  description = "Additional target groups for the application port, keyed by load balancer name."
+  default     = {}
+}
+
+variable "authorized_security_groups" {
+  type        = map(string)
+  description = "Additional load balancer security groups that can access the application port."
+  default     = {}
+}
+
+variable "usage_signing_key" {
+  description = "Optional KMS key for signing Gateway usage credentials accepted by the receiving API."
+  type = object({
+    arn = string
+  })
+  default = null
 }

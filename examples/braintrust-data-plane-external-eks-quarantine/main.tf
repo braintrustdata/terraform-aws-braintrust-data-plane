@@ -35,16 +35,17 @@ module "braintrust-data-plane" {
   # for forward compatibility.
   allowed_org_ids = ""
 
-  # Brainstore license key (required)
-  brainstore_license_key = var.brainstore_license_key
-
   # Enable external EKS deployment mode
   # When true, disables lambdas, ec2, and ingress submodules.
   # It assumes an EKS deployment is being done outside of terraform.
   use_deployment_mode_external_eks = true
+  # brainstore_automation_writer_min_capacity, brainstore_automation_writer_max_capacity,
+  # brainstore_automation_writer_target_cpu_utilization, and
+  # brainstore_automation_writer_target_memory_utilization apply only to module-managed EC2, not EKS.
 
   # Loop runtime is not supported with external EKS deployments.
-  enable_loop_runtime = false
+  enable_voice_sessions = false
+  enable_loop_runtime   = false
   # Managed sandbox VPC only; accepts /16 through /21 and creates six /24 subnets.
   # loop_runtime_sandbox_vpc_cidr = "10.255.0.0/16"
 
@@ -104,6 +105,12 @@ module "braintrust-data-plane" {
   # If false, you will need to manually upgrade the minor version of the PostgreSQL engine.
   postgres_auto_minor_version_upgrade = true
 
+  # Additional or overriding RDS parameter group values, in RDS units.
+  # Static parameters need apply_method = "pending-reboot".
+  # postgres_parameters = {
+  #   max_wal_size = { value = "16384" }
+  # }
+
   # Multi-AZ RDS instance. Enabling increases cost but provides higher availability.
   # Recommended for critical production environments. Doubles the cost of the RDS instance.
   # postgres_multi_az = false
@@ -124,10 +131,6 @@ module "braintrust-data-plane" {
 
   # Redis engine version
   redis_version = "7.0"
-
-  # Only use this when instructed to by the Braintrust team.
-  # use_global_ai_gateway_origin   = false
-  # global_ai_gateway_origin_domain = "gateway.braintrust.dev"
 
   # External EKS requires this flag to remain false. Helm owns the Gateway
   # and proxy URL wiring; Terraform does not create this PrivateLink path.
@@ -205,7 +208,7 @@ module "braintrust-data-plane" {
   # external_attachment_s3_bucket_kms_key_arns   = ["arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"]
 
   # Opt-in: bound AI Gateway Bedrock AssumeRole to approved role ARNs or IAM patterns (default: unrestricted).
-  # Only applies when create_ai_gateway is true.
+  # Ignored in external EKS mode, where Helm owns the gateway.
   # ai_gateway_bedrock_assume_role_arns = ["arn:aws:iam::123456789012:role/braintrust-bedrock-role"]
 
   # Opt-in: restrict S3 VPC gateway endpoint (org and account lists compose; empty = unrestricted).
