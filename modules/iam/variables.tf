@@ -349,6 +349,12 @@ variable "custom_ca_bundle_kms_key_arn" {
   default     = null
 }
 
+variable "database_credentials_kms_key_arn" {
+  type        = string
+  description = "Optional ARN of the customer-managed KMS key encrypting a caller-provided database credentials secret. When set, the Brainstore role is granted kms:Decrypt for Secrets Manager."
+  default     = null
+}
+
 variable "existing_brainstore_license_key_secret" {
   description = "Existing license secret and optional KMS key. Leave null when the root module created the secret and passes it in created_resources."
   type = object({
