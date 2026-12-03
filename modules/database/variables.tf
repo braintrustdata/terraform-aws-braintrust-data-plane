@@ -146,3 +146,15 @@ variable "custom_tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "replicate_source_db" {
+  description = "ARN of an existing RDS instance to create the main database as a read replica of. The replica inherits username, password and db_name from the source. Remove after promoting."
+  type        = string
+  default     = null
+}
+
+variable "replicate_source_credentials_secret_arn" {
+  description = "ARN of a secret with JSON \"username\" and \"password\" fields holding the source database's master credentials. Seeds the database secret instead of a random password. Its value is only used when the secret is first created, but it is read on every plan while set."
+  type        = string
+  default     = null
+}
