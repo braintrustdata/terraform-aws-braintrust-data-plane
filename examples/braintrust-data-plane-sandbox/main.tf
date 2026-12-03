@@ -68,7 +68,7 @@ module "braintrust-data-plane" {
   postgres_storage_iops       = null
   postgres_storage_throughput = null
 
-  postgres_version                    = "15"
+  postgres_version                    = "17"
   postgres_auto_minor_version_upgrade = true
 
   # Additional or overriding RDS parameter group values, in RDS units.
