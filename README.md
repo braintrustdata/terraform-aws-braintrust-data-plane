@@ -126,9 +126,21 @@ existing_postgres_connection = {
 }
 ```
 
-The secret must contain JSON `username` and `password` fields. Set `credentials_kms_key_arn` when a customer-managed key encrypts it. The module reads that secret, stores a connection URL in a secret of its own, and grants Brainstore and the bastion `GetSecretValue` on the caller secret. It does not write a new version of the caller secret and does not change the instance, its password, its parameter group, or its security groups. The caller allows the module API and Brainstore security groups to reach the instance.
+The secret must contain JSON `username` and `password` fields, and it must be in the same account and region as the deployment. Terraform reads it while planning, so the identity that runs Terraform needs `secretsmanager:GetSecretValue` on that secret. Set `credentials_kms_key_arn` when a customer-managed key encrypts it, and allow that same identity `kms:Decrypt` on the key. The secret policy and the key policy have to allow the identity too. The module reads that secret, stores a connection URL in a secret of its own, and grants Brainstore and the bastion `GetSecretValue` on the caller secret. It does not write a new version of the caller secret and does not change the instance, its password, its parameter group, or its security groups.
 
-Upgrading to a module version with this flag moves `module.database` to `module.database[0]` in place. Downgrading that module after the apply recreates the RDS instance.
+`postgres_instance_type`, the other `postgres_*` sizing inputs, `database_subnet_ids`, `existing_database_subnet_group_name`, and `database_authorized_security_groups` apply only when `create_database` is true.
+
+The caller opens port 5432 on the existing instance for each security group this deployment actually uses:
+
+- `api_security_group_id`
+- `brainstore_security_group_id`
+- `lambda_security_group_id`, for the database migration function and for the API handler while traffic stays on Lambda
+- `loop_runtime_task_security_group_id`, when `enable_loop_runtime` is true
+- `remote_support_security_group_id`, when `enable_braintrust_support_shell_access` is true
+
+The [CloudWatch module](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane-cloudwatch) still requires `monitoring_contract` version 2 and builds RDS alarms from the module-owned instance id and storage size. Leave its RDS alarms off when `create_database` is false. Those fields are null in that mode, and the CloudWatch module does not skip them.
+
+Upgrading to v8 moves `module.database` to `module.database[0]` in place. See [Migrating from v7 to v8](MIGRATION_V8.md). Downgrading after that apply recreates the RDS instance.
 
 ## Module Configuration
 

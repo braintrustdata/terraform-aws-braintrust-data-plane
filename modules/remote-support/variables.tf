@@ -43,6 +43,12 @@ variable "database_host" {
   type        = string
 }
 
+variable "database_port" {
+  description = "Port of the database"
+  type        = number
+  default     = 5432
+}
+
 variable "database_secret_arn" {
   description = "ARN of the database credentials secret"
   type        = string
