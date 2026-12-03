@@ -114,6 +114,22 @@ A secret rotation alone does not update tasks or instances before that apply.
 
 External EKS creates no license secret because Helm owns license delivery.
 
+## Existing Postgres database
+
+Set `create_database = false` to use an RDS instance this module does not create. `postgres_connection_override` does not do this: it only changes the host or credentials of the instance the module still creates, which is how a deployment points services at RDS Proxy.
+
+```hcl
+create_database = false
+existing_postgres_connection = {
+  host                   = "database.example.internal"
+  credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-AbCdEf"
+}
+```
+
+The secret must contain JSON `username` and `password` fields. Set `credentials_kms_key_arn` when a customer-managed key encrypts it. The module reads that secret, stores a connection URL in a secret of its own, and grants Brainstore and the bastion `GetSecretValue` on the caller secret. It does not write a new version of the caller secret and does not change the instance, its password, its parameter group, or its security groups. The caller allows the module API and Brainstore security groups to reach the instance.
+
+Upgrading to a module version with this flag moves `module.database` to `module.database[0]` in place. Downgrading that module after the apply recreates the RDS instance.
+
 ## Module Configuration
 
 All module input variables and outputs are documented inline in the module's Terraform files (see `variables.tf`, `outputs.tf`, and the submodules for details).

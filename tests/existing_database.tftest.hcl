@@ -1,0 +1,136 @@
+# Plan-mode tests for create_database = false.
+#
+# The credentials secret is expected to contain JSON username/password fields.
+# The module must not create an RDS instance in this mode.
+
+mock_provider "aws" {
+  source = "./tests/mocks/aws"
+}
+
+mock_provider "random" {}
+
+mock_provider "http" {
+  source = "./tests/mocks/http"
+}
+
+variables {
+  braintrust_org_name    = "test-org"
+  primary_org_name       = "test-org"
+  deployment_name        = "bt-test"
+  brainstore_license_key = "test-license"
+}
+
+run "module_owned_database_is_default" {
+  command = plan
+
+  assert {
+    condition     = var.create_database == true
+    error_message = "create_database must default to true"
+  }
+
+  assert {
+    condition     = var.existing_postgres_connection == null
+    error_message = "existing_postgres_connection must default to null"
+  }
+
+  assert {
+    condition     = length(module.database) == 1
+    error_message = "the default plan must create the database module"
+  }
+}
+
+run "existing_database_plans_without_creating_one" {
+  command = plan
+
+  variables {
+    create_database = false
+    existing_postgres_connection = {
+      host                    = "database.example.internal"
+      credentials_secret_arn  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-test"
+      credentials_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+    }
+  }
+
+  assert {
+    condition     = length(module.database) == 0
+    error_message = "an existing database must not create the database module"
+  }
+
+  assert {
+    condition     = local.postgres_host == "database.example.internal"
+    error_message = "services must use the caller-provided host"
+  }
+
+  assert {
+    condition     = local.postgres_port == 5432
+    error_message = "the caller-provided port must default to 5432"
+  }
+
+  assert {
+    condition     = local.postgres_credentials_secret_arn == "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-test"
+    error_message = "services must use the caller-provided credentials secret"
+  }
+
+  assert {
+    condition     = output.postgres_database_identifier == null
+    error_message = "the module must not report an identifier for a database it does not create"
+  }
+
+  assert {
+    condition     = output.rds_security_group_id == null
+    error_message = "the module must not report a security group for a database it does not create"
+  }
+
+  assert {
+    condition     = length(aws_secretsmanager_secret.database_url_override) == 1
+    error_message = "the module must store its own connection URL secret"
+  }
+}
+
+run "existing_database_custom_port" {
+  command = plan
+
+  variables {
+    create_database = false
+    existing_postgres_connection = {
+      host                   = "database.example.internal"
+      port                   = 5433
+      credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-test"
+    }
+  }
+
+  assert {
+    condition     = local.postgres_port == 5433
+    error_message = "services must use the caller-provided port"
+  }
+}
+
+run "rejects_existing_connection_when_creating_database" {
+  command = plan
+
+  variables {
+    existing_postgres_connection = {
+      host                   = "database.example.internal"
+      credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-test"
+    }
+  }
+
+  expect_failures = [var.existing_postgres_connection]
+}
+
+run "rejects_override_without_a_module_database" {
+  command = plan
+
+  variables {
+    create_database = false
+    existing_postgres_connection = {
+      host                   = "database.example.internal"
+      credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-test"
+    }
+    postgres_connection_override = {
+      host = "proxy.example.internal"
+    }
+  }
+
+  expect_failures = [var.postgres_connection_override]
+}
