@@ -35,6 +35,18 @@ variable "database_secret_arn" {
   description = "The ARN of the secret containing database credentials"
 }
 
+variable "function_secret_arn" {
+  type        = string
+  description = "Optional ARN of the function keyring secret read by Brainstore EC2."
+  default     = null
+}
+
+variable "service_token_secret_arn" {
+  type        = string
+  description = "Optional ARN of the service token keyring secret read by Brainstore EC2."
+  default     = null
+}
+
 variable "brainstore_custom_ca_bundle_secret_arn" {
   type        = string
   description = "Optional ARN of the secret containing the PEM-encoded custom CA bundle for Brainstore EC2."
@@ -45,6 +57,18 @@ variable "brainstore_custom_ca_bundle_kms_key_arn" {
   type        = string
   description = "Optional ARN of the customer-managed KMS key encrypting the custom CA bundle secret for Brainstore EC2."
   default     = null
+}
+
+variable "brainstore_license_key_secret_arn" {
+  type        = string
+  description = "ARN of the Secrets Manager secret containing the Brainstore license key. Empty when unused."
+  default     = ""
+}
+
+variable "internal_observability_api_key_secret_arn" {
+  type        = string
+  description = "ARN of the Secrets Manager secret containing the Datadog API key. Empty when unused."
+  default     = ""
 }
 
 variable "permissions_boundary_arn" {
@@ -109,6 +133,18 @@ variable "attachment_s3_bucket_kms_key_arn" {
   type        = string
   description = "The ARN of the KMS key used to encrypt the caller-provided attachment S3 bucket. When set, the API role is granted KMS permissions on this key. Null when the bucket uses SSE-S3 or no attachment bucket is configured."
   default     = null
+}
+
+variable "external_attachment_s3_bucket_arns" {
+  type        = list(string)
+  description = "ARNs of caller-owned S3 buckets that traces link to as external attachments. When non-empty, the API role is granted s3:GetObject on their objects."
+  default     = []
+}
+
+variable "external_attachment_s3_bucket_kms_key_arns" {
+  type        = list(string)
+  description = "ARNs of the KMS keys that encrypt the external attachment buckets. When non-empty, the API role is granted kms:Decrypt on them through S3."
+  default     = []
 }
 
 variable "service_additional_policy_arns" {
@@ -195,4 +231,10 @@ variable "diagnostics_transcript_log_group_name" {
     condition     = var.diagnostics_transcript_log_group_name == null ? true : can(regex("^[A-Za-z0-9_./#-]{1,512}$", var.diagnostics_transcript_log_group_name))
     error_message = "diagnostics_transcript_log_group_name must be a nonempty exact CloudWatch log group name, without wildcards."
   }
+}
+
+variable "brainstore_license_key_kms_key_arn" {
+  type        = string
+  description = "Customer-managed KMS key ARN for the existing license secret."
+  default     = null
 }

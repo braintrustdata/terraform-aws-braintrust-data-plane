@@ -1,0 +1,65 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
+"""Exercise Brainstore's keyring bootstrap with mocked Secrets Manager values."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+
+
+def main():
+    template = (Path(__file__).resolve().parent.parent / "modules/brainstore-ec2/templates/user_data.sh.tpl").read_text()
+    bootstrap = template[template.index("if ! FUNCTION_SECRET_KEY="):template.index('%{ if custom_ca_bundle_secret_arn')]
+    bootstrap = bootstrap.replace("${function_secret_arn}", "function").replace("${service_token_secret_arn}", "service-token")
+    assignments = "\n".join(
+        line for line in template.splitlines()
+        if line.startswith(("FUNCTION_SECRET_KEY=", "SERVICE_TOKEN_SECRET_KEY="))
+    )
+    script = """
+get_secret_value_with_retry() {
+  case "$1" in
+    function) printf '%s' "$FUNCTION_KEYRING_JSON" ;;
+    service-token) printf '%s' "$SERVICE_TOKEN_KEYRING_JSON" ;;
+    *) return 1 ;;
+  esac
+}
+""" + bootstrap + "\ncat <<EOF\n" + assignments + "\nEOF\n"
+    keyrings = {
+        name: {
+            "active_key_name": "current",
+            "legacy_key_name": "old",
+            "keys": {"old": {"value": "legacy-key"}, "current": {"value": value}},
+        }
+        for name, value in [("FUNCTION_SECRET_KEY", "function-key"), ("SERVICE_TOKEN_SECRET_KEY", "service-token-key")]
+    }
+    # Verify both multiline keyrings become valid single-line environment values while compact JSON and legacy keys remain usable.
+    for values in [
+        {name: f"legacy-{name}" for name in keyrings},
+        {name: json.dumps(value, separators=(",", ":")) for name, value in keyrings.items()},
+        {name: json.dumps(value, indent=2) for name, value in keyrings.items()},
+    ]:
+        result = subprocess.run(
+            ["bash", "-eu", "-c", script], text=True, capture_output=True, check=True,
+            env=os.environ | {
+                "FUNCTION_KEYRING_JSON": values["FUNCTION_SECRET_KEY"],
+                "SERVICE_TOKEN_KEYRING_JSON": values["SERVICE_TOKEN_SECRET_KEY"],
+            },
+        )
+        lines = result.stdout.splitlines()
+        assert len(lines) == 2, result.stdout
+        actual = dict(line.split("=", 1) for line in lines)
+        assert actual.keys() == values.keys(), actual
+        for name, value in actual.items():
+            if values[name].startswith("{"):
+                assert json.loads(value) == keyrings[name], (name, value)
+            else:
+                assert value == values[name], (name, value)
+    print("Brainstore keyrings: legacy keys, compact JSON, and multiline JSON pass for both environment variables.")
+
+
+if __name__ == "__main__":
+    main()
