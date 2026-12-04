@@ -177,6 +177,19 @@
         "arn:<AWS_PARTITION>:events:<AWS_REGION>:<AWS_ACCOUNT_ID>:rule/<MANAGED_RESOURCE_PREFIX>*-billing-cron-schedule",
         "arn:<AWS_PARTITION>:events:<AWS_REGION>:<AWS_ACCOUNT_ID>:rule/<MANAGED_RESOURCE_PREFIX>*-catchup-etl-schedule"
       ]
+    },
+    {
+      "Sid": "ReadDatabaseInsights",
+      "Effect": "Allow",
+      "Action": [
+        "pi:DescribeDimensionKeys",
+        "pi:GetDimensionKeyDetails",
+        "pi:GetResourceMetadata",
+        "pi:GetResourceMetrics",
+        "pi:ListAvailableResourceDimensions",
+        "pi:ListAvailableResourceMetrics"
+      ],
+      "Resource": "arn:<AWS_PARTITION>:pi:<AWS_REGION>:<AWS_ACCOUNT_ID>:metrics/rds/*"
     }
   ]
 }

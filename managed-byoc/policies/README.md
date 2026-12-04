@@ -34,6 +34,11 @@ CLI/API calls instead of broadening access for console convenience.
 
 Inspection covers data-plane infrastructure, including networking, capacity,
 quotas, and EKS metadata.
+Inspection reads RDS Performance Insights in the bootstrap account and Region,
+so Observer and Diagnostics can see Top SQL and Top waits in the CloudWatch
+Database Insights console. These reads include SQL statement text. Braintrust
+data-plane SQL does not contain customer data. The grant has no write, report,
+or tagging actions.
 Scheduler inspection includes target configuration and input. Keep secrets and
 customer payloads out of schedule input; metadata access is not a content filter.
 

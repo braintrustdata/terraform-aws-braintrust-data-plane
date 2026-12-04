@@ -1,7 +1,7 @@
 {
   "schema_version": "braintrust.byoc.aws-bootstrap-contract/v1",
   "profile": "customer",
-  "revision": "aws-customer-2026-11-23-data-plane-licenses.1",
+  "revision": "aws-customer-2026-12-02-database-insights.1",
   "audience": "customer",
   "status": "reference",
   "deployment_ready": false,
@@ -49,7 +49,7 @@
     "policies/deployment-services-policy.json": "2575dc98c0f186761bd4c65621b73329bc4943194571fc1991b460828f0d19aa",
     "policies/deployment-workload-policy.json": "cbb7ebc372216ee64ec022466b1b711bdcd6b47aaa781608902d4cffeec40778",
     "policies/diagnostics-policy.json": "6ac7bf28ca9f05c3f8221055858b71fc33aa4514000b2a0cdbf1f494890d9a60",
-    "policies/inspection-policy.json": "23840a696148890897cf6c222be3358dc42009bd43b57b0dd0e356d98db78d07",
+    "policies/inspection-policy.json": "afeff5b6f12e3ecff5a629120bfbd06c14ea44bb5f244d96529729d562e0adb1",
     "policies/inspection-services-policy.json": "a6d07f1f5202a477df4856af5e9dc931f74993e71dca6b25189e774d7e6863f3",
     "policies/runtime-permissions-boundary.json": "a96d40f84a891c72be53ba8ffdf0154ba9fb4102ec4f25755496d1ffcda8f5f4",
     "trust-policies/deployment-role-trust-policy.json": "60174dd1b7ca61292ff0fafdc45910b3d4dc0406150546294e66c17b45e74baf",

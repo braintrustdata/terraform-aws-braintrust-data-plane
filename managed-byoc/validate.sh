@@ -21,7 +21,7 @@ command -v rg >/dev/null
 if [[ "$package_dir" == "$source_dir" ]]; then
   command -v shasum >/dev/null
   jq -e '.profile == "customer" and .audience == "customer" and
-    .revision == "aws-customer-2026-11-23-data-plane-licenses.1" and
+    .revision == "aws-customer-2026-12-02-database-insights.1" and
     .status == "reference" and .deployment_ready == false and
     .diagnostics_activation_mode == "temporary-trust" and
     .default_deprovision_mode == "retain-data" and
@@ -381,10 +381,13 @@ if [[ "$package_dir" == "$source_dir" ]]; then
       "cloudwatch:*", "lambda:*", "logs:*"] |
       all(. as $action | $actions | index($action) == null))'
   assert_policy inspection-policy.json '
-    [.Statement[].Action | if type == "array" then .[] else . end] |
-    all(. != "ec2:Describe*" and . != "ecs:Describe*" and . != "autoscaling:Describe*" and
+    ([.Statement[].Action | if type == "array" then .[] else . end] |
+      all(. != "ec2:Describe*" and . != "ecs:Describe*" and . != "autoscaling:Describe*" and
         . != "ec2:DescribeInstanceAttribute" and . != "ec2:DescribeLaunchTemplateVersions" and
-        . != "ecs:DescribeTaskDefinition" and . != "autoscaling:DescribeLaunchConfigurations")'
+        . != "ecs:DescribeTaskDefinition" and . != "autoscaling:DescribeLaunchConfigurations")) and
+    ([.Statement[] | select(.Sid == "ReadDatabaseInsights") |
+      .Effect == "Allow" and .Resource == "arn:aws:pi:us-east-1:111122223333:metrics/rds/*" and
+      (.Action | all(test("^pi:(Describe|Get|List)")))] == [true])'
   assert_policy runtime-permissions-boundary.json '
     ([.Statement[] | select(.Sid == "AllowInternalRuntimeRoleAssumptions") |
       .Action == "sts:AssumeRole" and (.Resource | length) == 2 and
