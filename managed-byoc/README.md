@@ -107,7 +107,7 @@ flowchart TD
 | Deployment state | Exact state prefix | No | No direct grant |
 | Secret values | Licenses under the shared license path and prefixed module secrets | No | Through workloads; no direct Secrets Manager grant |
 | Sensitive workload configuration | Yes | No | Yes |
-| Application S3 objects or database rows | No direct content grant beyond state/artifacts | No | Through workload access |
+| Application S3 objects or database rows | Matching Brainstore S3 Express objects via read/write sessions; otherwise state/artifacts only | No | Through workload access |
 | CloudWatch application log events | No direct grant | No | Matching application groups |
 | Other service content | EC2 console output, RDS logs, and SQS messages under broad lifecycle grants | No | Through permitted configuration, logs, and workloads |
 | Host/container sessions | No interactive grant | No | Managed Brainstore SSM shells and ECS Exec |

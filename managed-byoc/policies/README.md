@@ -100,9 +100,11 @@ secrets. Its additional discovery grants cover the installer, nodes, autoscaler,
 and DNS controller. These are workload grants, not standing human cluster access.
 
 For optional Brainstore S3 Express storage, Deployment can create and configure
-matching directory buckets and usage access points. The boundary permits
-`s3express:CreateSession` on those resources; a workload still needs its own IAM
-grant. This ceiling is not restricted to a particular runtime role.
+matching directory buckets and usage access points. Its `s3express:CreateSession`
+grant also permits read/write sessions on matching directory buckets, allowing
+direct object access. The runtime boundary permits `s3express:CreateSession` on
+those buckets and access points; a workload still needs its own IAM grant. This
+ceiling is not restricted to a particular runtime role.
 The SCP blocks directory-bucket deletion. Including these permissions neither
 enables S3 Express nor establishes support for its teardown in every deployment
 workflow; confirm lifecycle support before enabling it.
