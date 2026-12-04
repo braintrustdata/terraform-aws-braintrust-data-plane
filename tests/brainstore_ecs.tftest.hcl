@@ -83,9 +83,10 @@ run "reader_fleet" {
   assert {
     condition = (
       aws_launch_template.host.metadata_options[0].http_put_response_hop_limit == 1 &&
+      aws_ecs_task_definition.brainstore.network_mode == "host" &&
       aws_autoscaling_group.host.force_delete
     )
-    error_message = "Bridge-mode containers must not reach IMDS, and the ASG must delete despite scale-in protection."
+    error_message = "Only host-network containers may reach IMDS, Brainstore must be one, and the ASG must delete despite scale-in protection."
   }
 
   assert {
@@ -166,10 +167,10 @@ run "datadog_agent_daemon" {
 
   assert {
     condition = (
-      { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_OTLP_HTTP_ENDPOINT"] == "http://172.17.0.1:4318" &&
+      { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_OTLP_HTTP_ENDPOINT"] == "http://localhost:4318" &&
       { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_OTLP_TELEMETRY"] == "metrics"
     )
-    error_message = "Bridge-mode readers must send only metrics to the host's Datadog agent."
+    error_message = "Readers must send only metrics to the host's Datadog agent."
   }
 }
 

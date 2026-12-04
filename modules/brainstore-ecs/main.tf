@@ -106,13 +106,10 @@ data "aws_ec2_instance_type" "host" {
   }
 }
 
-# Datadog runs as a daemon on the host, which bridge-mode containers reach at
-# the docker0 gateway address, not localhost.
 module "datadog_agent_telemetry" {
   source = "../datadog-agent-telemetry"
 
-  env_vars  = var.internal_observability_enabled ? merge({ BRAINSTORE_CONTROL_PLANE_TELEMETRY = var.monitoring_telemetry }, local.default_otlp_env_vars, var.extra_env_vars) : {}
-  otlp_host = "172.17.0.1"
+  env_vars = var.internal_observability_enabled ? merge({ BRAINSTORE_CONTROL_PLANE_TELEMETRY = var.monitoring_telemetry }, local.default_otlp_env_vars, var.extra_env_vars) : {}
 }
 
 resource "aws_ecs_cluster" "this" {
@@ -143,9 +140,11 @@ resource "aws_ecs_task_definition" "brainstore" {
 
   family                   = local.name
   requires_compatibilities = ["EC2"]
-  network_mode             = "bridge"
-  execution_role_arn       = aws_iam_role.task_execution.arn
-  task_role_arn            = aws_iam_role.task.arn
+  # Host networking, like the Brainstore EC2 readers: with an IMDS hop limit
+  # of 1, Brainstore still reads EC2 metadata and tags for its telemetry.
+  network_mode       = "host"
+  execution_role_arn = aws_iam_role.task_execution.arn
+  task_role_arn      = aws_iam_role.task.arn
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -194,14 +193,6 @@ resource "aws_ecs_task_definition" "brainstore" {
 
     environment = [for name, value in local.env_vars : { name = name, value = value }]
     secrets     = local.container_secrets
-
-    healthCheck = {
-      command     = ["CMD-SHELL", "curl -f http://localhost:${local.container_port}/ || exit 1"]
-      interval    = 30
-      retries     = 3
-      startPeriod = 10
-      timeout     = 5
-    }
 
     logConfiguration = {
       logDriver = "awslogs"

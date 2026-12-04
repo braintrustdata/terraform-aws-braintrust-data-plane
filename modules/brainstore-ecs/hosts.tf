@@ -28,8 +28,9 @@ resource "aws_launch_template" "host" {
     }
   }
 
-  # Hop limit 1 keeps bridge-mode containers off IMDS and the host role. The
-  # Datadog agent uses host networking, so it still reads EC2 tags there.
+  # Hop limit 1 keeps bridge-mode containers off IMDS and the host role.
+  # Brainstore and the Datadog agent use host networking, so they still read
+  # EC2 metadata and tags.
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
