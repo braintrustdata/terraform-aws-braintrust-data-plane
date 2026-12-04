@@ -147,35 +147,35 @@ run "loop_runtime_ecs" {
   module { source = "./modules/loop-runtime-ecs" }
 
   variables {
-    deployment_name                         = "bt-manifest"
-    kms_key_arn                             = "arn:aws-manifest:kms:us-east-1:123456789012:key/test"
-    vpc_id                                  = "vpc-0123456789abcdef0"
-    private_subnet_ids                      = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
-    ecs_cluster_arn                         = "arn:aws-manifest:ecs:us-east-1:123456789012:cluster/bt-manifest"
-    ecs_cluster_name                        = "bt-manifest"
-    container_image                         = "123456789012.dkr.ecr.us-east-1.amazonaws.com/loop-runtime:test"
-    target_group_arn                        = "arn:aws-manifest:elasticloadbalancing:us-east-1:123456789012:targetgroup/loop-runtime/1234567890123456"
-    alb_security_group_id                   = "sg-0123456789abcdef2"
-    loop_runtime_http_listener_arn          = "arn:aws-manifest:elasticloadbalancing:us-east-1:123456789012:listener/app/loop-runtime/1234567890123456/1234567890123456"
-    database_url_secret_arn                 = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:database"
-    redis_url_secret_arn                    = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:redis"
-    redis_url_secret_version_id             = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    function_tools_secret_arn               = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-tools"
-    brainstore_s3_bucket_name               = "bt-manifest-brainstore"
-    brainstore_s3_bucket_arn                = "arn:aws-manifest:s3:::bt-manifest-brainstore"
-    brainstore_s3_bucket_kms_key_arn        = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000004"
-    code_bundle_bucket                      = "bt-manifest-code"
-    code_bundle_bucket_arn                  = "arn:aws-manifest:s3:::bt-manifest-code"
-    brainstore_reader_url                   = "http://brainstore.example.internal:9000"
-    ai_proxy_url                            = "https://api.example.com/v1/proxy"
-    braintrust_api_url                      = "https://api.example.com"
-    sandbox_egress_gateway_target_group_arn = "arn:aws-manifest:elasticloadbalancing:us-east-1:123456789012:targetgroup/loop-egress/1234567890123456"
-    brainstore_license_key_secret_arn       = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:license"
-    brainstore_license_key_secret_version   = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    brainstore_license_key_kms_key_arn      = "arn:aws-manifest:kms:us-east-1:123456789012:key/license"
-    enable_execute_command                  = true
-    diagnostics_transcript_log_group_name   = "/braintrust-byoc/bt-manifest/diagnostics"
-    additional_task_role_policy_json        = run.loop_microvm.task_role_policy_json
+    deployment_name                          = "bt-manifest"
+    kms_key_arn                              = "arn:aws-manifest:kms:us-east-1:123456789012:key/test"
+    vpc_id                                   = "vpc-0123456789abcdef0"
+    private_subnet_ids                       = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    ecs_cluster_arn                          = "arn:aws-manifest:ecs:us-east-1:123456789012:cluster/bt-manifest"
+    ecs_cluster_name                         = "bt-manifest"
+    container_image                          = "123456789012.dkr.ecr.us-east-1.amazonaws.com/loop-runtime:test"
+    target_group_arn                         = "arn:aws-manifest:elasticloadbalancing:us-east-1:123456789012:targetgroup/loop-runtime/1234567890123456"
+    alb_security_group_id                    = "sg-0123456789abcdef2"
+    loop_runtime_http_listener_arn           = "arn:aws-manifest:elasticloadbalancing:us-east-1:123456789012:listener/app/loop-runtime/1234567890123456/1234567890123456"
+    database_url_secret_arn                  = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:database"
+    redis_url_secret_arn                     = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:redis"
+    redis_url_secret_version_id              = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    function_tools_secret_arn                = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-tools"
+    brainstore_s3_bucket_name                = "bt-manifest-brainstore"
+    brainstore_s3_bucket_arn                 = "arn:aws-manifest:s3:::bt-manifest-brainstore"
+    brainstore_s3_bucket_kms_key_arn         = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000004"
+    code_bundle_bucket                       = "bt-manifest-code"
+    code_bundle_bucket_arn                   = "arn:aws-manifest:s3:::bt-manifest-code"
+    brainstore_reader_url                    = "http://brainstore.example.internal:9000"
+    ai_proxy_url                             = "https://api.example.com/v1/proxy"
+    braintrust_api_url                       = "https://api.example.com"
+    sandbox_egress_gateway_target_group_arns = { "Loop Sandbox Egress Gateway" = "arn:aws-manifest:elasticloadbalancing:us-east-1:123456789012:targetgroup/loop-egress/1234567890123456" }
+    brainstore_license_key_secret_arn        = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:license"
+    brainstore_license_key_secret_version    = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    brainstore_license_key_kms_key_arn       = "arn:aws-manifest:kms:us-east-1:123456789012:key/license"
+    enable_execute_command                   = true
+    diagnostics_transcript_log_group_name    = "/braintrust-byoc/bt-manifest/diagnostics"
+    additional_task_role_policy_json         = run.loop_microvm.task_role_policy_json
   }
 
   override_resource {
