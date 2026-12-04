@@ -1120,6 +1120,60 @@ resource "terraform_data" "iam_ownership_mode" {
   }
 }
 
+# Cross-input checks for external IAM mode that can't be variable validations. A
+# validation on create_iam that reads another input makes create_iam depend on
+# whatever produces that input, and modules/iam reads create_iam. When the caller
+# creates that input in the same apply, every external role lookup then waits for
+# it and runs at apply, with its checks. Nothing depends on this resource, so its
+# preconditions defer nothing. The run
+# reads_external_roles_at_plan_with_caller_created_inputs and
+# scripts/check-external-mode-plan fail if a lookup moves to apply.
+#
+# Don't add a validation that reads an input a caller can create in the same apply
+# to any input that modules/iam's lookups read, or that one of their validations
+# reads, such as create_iam or enable_private_dataplane. Put the check here. The
+# tradeoff is that a condition unknown at plan fails at apply, after the changes
+# that don't wait for this resource, and a -target run that skips it skips the check.
+resource "terraform_data" "external_iam_requirements" {
+  count = var.create_iam ? 0 : 1
+
+  lifecycle {
+    precondition {
+      condition     = !var.enable_quarantine_vpc || var.existing_quarantine_vpc_id != null
+      error_message = "create_iam = false doesn't support a managed quarantine VPC. Set existing_quarantine_vpc_id and the three existing quarantine private subnet IDs."
+    }
+    precondition {
+      condition     = !(var.main_vpc_flow_log.enabled || var.quarantine_vpc_flow_log.enabled)
+      error_message = "create_iam = false doesn't support module-managed Flow Logs. S3 delivery needs the bucket policy before the flow log exists."
+    }
+  }
+}
+
+# Cross-input checks for private mode that can't be variable validations, for the
+# same reason as above: modules/iam reads enable_private_dataplane, and the ALB
+# certificate, CloudFront certificate or WAF ACL are often created in the same apply.
+resource "terraform_data" "private_dataplane_requirements" {
+  count = var.enable_private_dataplane ? 1 : 0
+
+  lifecycle {
+    precondition {
+      condition = (
+        try(trimspace(var.braintrust_api_alb_custom_domain) != "", false) &&
+        try(trimspace(var.braintrust_api_alb_certificate_arn) != "", false)
+      )
+      error_message = "Private mode requires braintrust_api_alb_custom_domain and braintrust_api_alb_certificate_arn."
+    }
+    precondition {
+      condition     = var.quarantine_proxy_url == null
+      error_message = "quarantine_proxy_url must be null in private mode. Private mode uses create_quarantine_api_access for the API endpoint."
+    }
+    precondition {
+      condition     = var.custom_domain == null && var.custom_certificate_arn == null && var.waf_acl_id == null
+      error_message = "Private mode does not support CloudFront domain, certificate, or WAF inputs. Private mode requires the API ALB domain and certificate inputs."
+    }
+  }
+}
+
 module "brainstore" {
   source = "./modules/brainstore-ec2"
   count  = local.create_brainstore_ec2 ? 1 : 0

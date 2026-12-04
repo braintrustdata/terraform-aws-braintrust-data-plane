@@ -1175,24 +1175,6 @@ variable "enable_private_dataplane" {
     condition     = !var.enable_private_dataplane || !var.use_deployment_mode_external_eks
     error_message = "Private mode does not support external EKS."
   }
-
-  validation {
-    condition = !var.enable_private_dataplane || (
-      try(trimspace(var.braintrust_api_alb_custom_domain) != "", false) &&
-      try(trimspace(var.braintrust_api_alb_certificate_arn) != "", false)
-    )
-    error_message = "Private mode requires braintrust_api_alb_custom_domain and braintrust_api_alb_certificate_arn."
-  }
-
-  validation {
-    condition     = !var.enable_private_dataplane || var.quarantine_proxy_url == null
-    error_message = "quarantine_proxy_url must be null in private mode. Private mode uses create_quarantine_api_access for the API endpoint."
-  }
-
-  validation {
-    condition     = !var.enable_private_dataplane || (var.custom_domain == null && var.custom_certificate_arn == null && var.waf_acl_id == null)
-    error_message = "Private mode does not support CloudFront domain, certificate, or WAF inputs. Private mode requires the API ALB domain and certificate inputs."
-  }
 }
 
 variable "enable_voice_sessions" {
@@ -2406,18 +2388,8 @@ variable "create_iam" {
   }
 
   validation {
-    condition     = var.create_iam || !(var.main_vpc_flow_log.enabled || var.quarantine_vpc_flow_log.enabled)
-    error_message = "create_iam = false doesn't support module-managed Flow Logs. S3 delivery needs the bucket policy before the flow log exists."
-  }
-
-  validation {
     condition     = var.create_iam || !var.create_vpc
     error_message = "create_iam = false doesn't support a managed main VPC. Set create_vpc = false and supply existing_vpc_id and the existing subnet IDs."
-  }
-
-  validation {
-    condition     = var.create_iam || !var.enable_quarantine_vpc || var.existing_quarantine_vpc_id != null
-    error_message = "create_iam = false doesn't support a managed quarantine VPC. Set existing_quarantine_vpc_id and the three existing quarantine private subnet IDs."
   }
 
   validation {
