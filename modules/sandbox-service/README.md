@@ -76,7 +76,10 @@ installer returns. Sandboxes still running when a drain times out stop, and
 restart from their last filesystem checkpoint without process state. Draining,
 node scale-up and worker startup usually fit the installer's 13-minute wait. When
 they don't, the apply fails with the old pool still running, and running it again
-resumes the wait. Image-only changes update the chart without touching nodes.
+resumes the wait. Launch-template and Kubernetes-version changes also replace the
+single system node; the controller, external-dns and node autoscaler move to the
+new node when the old one is deleted. Image-only changes update the chart without
+touching nodes.
 Autoscaler scale-in does not honor the worker PodDisruptionBudget and stops a
 worker after 15 minutes.
 

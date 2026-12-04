@@ -275,6 +275,9 @@ resource "aws_eks_node_group" "system" {
   tags = local.common_tags
   lifecycle {
     create_before_destroy = true
+    # Replace the single system node, as the worker pool does, so a cluster
+    # upgrade does not leave its kubelet behind.
+    replace_triggered_by = [aws_launch_template.system.latest_version, aws_eks_cluster.sandbox.version]
   }
   depends_on = [
     aws_iam_role_policy_attachment.nodes,
