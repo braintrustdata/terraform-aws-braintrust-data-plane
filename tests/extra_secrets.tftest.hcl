@@ -51,6 +51,7 @@ run "api_ecs_extra_secret" {
     billing_telemetry_log_level           = "info"
     quarantine_proxy_url                  = ""
     task_role_arn                         = "arn:aws:iam::123456789012:role/api-task"
+    task_execution_role_arn               = "arn:aws:iam::123456789012:role/bt-test-api-ecs-task-exec"
     task_security_group_id                = "sg-0123456789abcdef0"
 
     braintrust_api_cpu_autoscaling = {
@@ -135,11 +136,6 @@ run "api_ecs_extra_secret" {
     ])
     error_message = "API extra secrets must be injected beside the license secret."
   }
-
-  assert {
-    condition     = strcontains(aws_iam_role_policy.task_execution_secrets.policy, "arn:aws:secretsmanager:us-east-1:123456789012:secret:launchdarkly-XyZ123") && !strcontains(aws_iam_role_policy.task_execution_secrets.policy, "01234567-89ab-cdef-0123-456789abcdef")
-    error_message = "API execution IAM must allow the secret ARN without the version suffix."
-  }
 }
 
 run "gateway_ecs_extra_secret" {
@@ -152,7 +148,8 @@ run "gateway_ecs_extra_secret" {
   variables {
     deployment_name                           = "bt-test"
     kms_key_arn                               = "arn:aws:kms:us-east-1:123456789012:key/test"
-    brainstore_s3_bucket_arn                  = "arn:aws:s3:::bt-test-brainstore"
+    task_execution_role_arn                   = "arn:aws:iam::123456789012:role/bt-test-gateway-task-exec"
+    task_role_arn                             = "arn:aws:iam::123456789012:role/bt-test-gateway-task"
     vpc_id                                    = "vpc-0123456789abcdef0"
     private_subnet_ids                        = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
     ecs_cluster_arn                           = "arn:aws:ecs:us-east-1:123456789012:cluster/bt-test"
@@ -185,11 +182,6 @@ run "gateway_ecs_extra_secret" {
   assert {
     condition     = one([for c in jsondecode(aws_ecs_task_definition.gateway.container_definitions) : one([for secret in c.secrets : secret.valueFrom if secret.name == "NATIVE_INFERENCE_SECRET_KEY"]) if c.name == "gateway"]) == "arn:aws:secretsmanager:us-east-1:123456789012:secret:native-inference-AbCdEf" && one([for c in jsondecode(aws_ecs_task_definition.gateway.container_definitions) : one([for secret in c.secrets : secret.valueFrom if secret.name == "BRAINSTORE_LICENSE_KEY"]) if c.name == "gateway"]) == "arn:aws:secretsmanager:us-east-1:123456789012:secret:license:::aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     error_message = "Gateway extra secrets must be injected beside the license secret."
-  }
-
-  assert {
-    condition     = strcontains(aws_iam_role_policy.task_execution_secrets.policy, "arn:aws:secretsmanager:us-east-1:123456789012:secret:native-inference-AbCdEf")
-    error_message = "Gateway execution IAM must allow the consumer secret."
   }
 }
 

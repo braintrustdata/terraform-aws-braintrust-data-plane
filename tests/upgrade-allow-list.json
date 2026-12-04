@@ -1,21 +1,3 @@
 {
-  "allowed_changes": [
-    {
-      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",
-      "actions": ["update"],
-      "changed_attributes": ["user_data"],
-      "reason": "main #509 keeps ImageMagick off Brainstore hosts and #545 lets BRAINSTORE_ENABLE_SWAP=false disable swap, both in Brainstore user data."
-    },
-    {
-      "address": "module\\.services\\[0\\]\\.aws_lambda_function\\.automation_cron",
-      "actions": ["update"],
-      "changed_attributes": ["environment"],
-      "reason": "main #525 passes SERVICE_TOKEN_SECRET_KEY to the automation cron, which falls back to the function tools key when no service-token keyring is set."
-    },
-    {
-      "address": "output\\.sandbox_service_(checkpoint_store|private_subnet_ids)",
-      "actions": ["create"],
-      "reason": "New Sandbox Service outputs: the checkpoint URI, and the dedicated subnets (empty without Sandbox Service)."
-    }
-  ]
+  "allowed_changes": []
 }
