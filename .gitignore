@@ -55,3 +55,6 @@ scripts/.venv/
 .vscode/*
 
 __pycache__/
+# Starting points of the upgrade test, written by scripts/prepare-upgrade-fixture
+/tests/fixtures/.upgrade-parent/
+/tests/fixtures/.upgrade-release/

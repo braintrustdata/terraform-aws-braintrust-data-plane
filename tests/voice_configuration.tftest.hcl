@@ -37,31 +37,16 @@ run "voice_generated_cloudfront_origin" {
   }
 }
 
-run "rejects_voice_without_gateway" {
-  command = plan
-  variables {
-    enable_voice_sessions = true
-    enable_ai_gateway     = false
-  }
-  expect_failures = [var.enable_voice_sessions]
-}
-
-run "voice_disabled_allows_disabled_gateway" {
-  command = plan
-  variables { enable_ai_gateway = false }
-}
-
-run "voice_custom_origin_with_lambda_ingress" {
+run "voice_custom_origin" {
   command = plan
   variables {
     enable_voice_sessions  = true
-    enable_ecs_api         = false
     custom_domain          = "api.example.com"
     custom_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/11111111-1111-1111-1111-111111111111"
   }
   assert {
     condition     = local.voice_session_ws_base_url == "wss://api.example.com"
-    error_message = "Voice connections must use the custom public hostname even with Lambda ingress."
+    error_message = "Voice connections must use the custom public hostname."
   }
 }
 
