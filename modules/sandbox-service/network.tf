@@ -56,6 +56,7 @@ resource "aws_vpc_endpoint" "secrets_manager" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
+      Sid       = "AllowReleaseReadInstallerSecrets"
       Effect    = "Allow"
       Principal = { AWS = aws_iam_role.release.arn }
       Action    = "secretsmanager:GetSecretValue"
