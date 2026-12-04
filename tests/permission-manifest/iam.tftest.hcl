@@ -259,6 +259,8 @@ run "iam_managed_ecs_mode" {
     s3_export_assume_role_arns                 = ["arn:aws:iam::210987654321:role/braintrust-export"]
     ai_gateway_bedrock_assume_role_arns        = ["arn:aws:iam::210987654321:role/braintrust-bedrock"]
     ai_gateway_usage_signing_key               = { arn = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000007" }
+    braintrust_api_extra_secrets               = [{ name = "API_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:api-extra-AbCdEf:token::" }]
+    ai_gateway_extra_secrets                   = [{ name = "GATEWAY_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:gateway-extra-AbCdEf" }]
     brainstore_asg_names                       = ["bt-manifest-brainstore-reader-0", "bt-manifest-brainstore-writer-0"]
     brainstore_deployment_log_group_arn        = "arn:aws-manifest:logs:us-east-1:123456789012:log-group:/braintrust/bt-manifest/bt-manifest-BrainstoreDeployment"
     created_resources = {
@@ -517,5 +519,7 @@ run "iam_standalone_caller_resources" {
     }
     use_postgres_connection_override                    = true
     postgres_connection_override_credentials_secret_arn = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:postgres-credentials-AbCdEf"
+    braintrust_api_extra_secrets                        = [{ name = "API_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:api-extra-AbCdEf:token::" }]
+    ai_gateway_extra_secrets                            = [{ name = "GATEWAY_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:gateway-extra-AbCdEf" }]
   }
 }
