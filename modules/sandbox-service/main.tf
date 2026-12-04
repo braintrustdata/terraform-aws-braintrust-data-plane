@@ -51,9 +51,11 @@ locals {
       { name = "BRAINSTORE_PULSE_OBSERVABILITY_ONLY", value = tostring(var.internal_observability_enabled) },
       { name = "BRAINTRUST_ENV", value = var.internal_observability_enabled ? var.internal_observability_env_name : "customer" },
     ]
+    # Loop Runtime requests its built-in default sandbox size, so the prewarm
+    # pool uses the same size to serve those requests.
     prewarmTemplates = [{
       image                = local.versions["sandbox-image"]
-      resources            = { vcpu_count = var.sandbox_vcpu_count, memory_mib = var.sandbox_memory_mib }
+      resources            = { vcpu_count = 1, memory_mib = 2048 }
       mounts               = []
       durable_file_systems = []
       policy               = { networking = { type = "disabled" }, credentials = [] }

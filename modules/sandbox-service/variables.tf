@@ -44,28 +44,6 @@ variable "instance_types" {
   }
 }
 
-variable "sandbox_vcpu_count" {
-  type        = number
-  description = "Virtual CPUs per sandbox."
-  default     = 1
-
-  validation {
-    condition     = var.sandbox_vcpu_count >= 1 && var.sandbox_vcpu_count <= 32 && floor(var.sandbox_vcpu_count) == var.sandbox_vcpu_count
-    error_message = "sandbox_vcpu_count must be an integer from 1 through 32."
-  }
-}
-
-variable "sandbox_memory_mib" {
-  type        = number
-  description = "Memory per sandbox in MiB."
-  default     = 2048
-
-  validation {
-    condition     = var.sandbox_memory_mib >= 128 && floor(var.sandbox_memory_mib) == var.sandbox_memory_mib
-    error_message = "sandbox_memory_mib must be an integer of at least 128."
-  }
-}
-
 variable "checkpoint_bucket_id" {
   type        = string
   description = "Deployment-owned bucket for filesystem checkpoints, kept when the fleet is disabled."

@@ -627,8 +627,6 @@ module "sandbox_service" {
   checkpoint_bucket_arn                 = module.storage.sandbox_filesystems_bucket_arn
   checkpoint_bucket_kms_key_arn         = local.kms_key_arn
   instance_types                        = var.sandbox_service_instance_types
-  sandbox_vcpu_count                    = var.sandbox_service_vcpu_count
-  sandbox_memory_mib                    = var.sandbox_service_memory_mib
   permissions_boundary_arn              = var.permissions_boundary_arn
   log_retention_days                    = var.loop_runtime_log_retention_days
   custom_tags                           = local.all_custom_tags
@@ -694,8 +692,6 @@ module "loop_runtime_ecs" {
     cluster_name          = module.sandbox_service[0].cluster_name
     kubernetes_api_url    = module.sandbox_service[0].kubernetes_api_url
     kubernetes_ca         = module.sandbox_service[0].kubernetes_ca
-    vcpu_count            = var.sandbox_service_vcpu_count
-    memory_mib            = var.sandbox_service_memory_mib
   } : null
   sandbox_env_vars                 = var.enable_sandbox_service ? {} : module.loop_runtime_sandbox_aws_microvm[0].sandbox_env_vars
   additional_task_role_policy_json = var.enable_sandbox_service ? jsonencode({ Version = "2012-10-17", Statement = [] }) : module.loop_runtime_sandbox_aws_microvm[0].task_role_policy_json

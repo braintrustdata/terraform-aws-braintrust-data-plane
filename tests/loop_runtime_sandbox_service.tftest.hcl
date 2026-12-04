@@ -61,8 +61,6 @@ run "service_uses_tls_private_egress_and_scoped_discovery" {
       cluster_name          = "bt-test-sandbox"
       kubernetes_api_url    = "https://eks.example.internal"
       kubernetes_ca         = "test-ca"
-      vcpu_count            = 1
-      memory_mib            = 2048
     }
   }
   assert {

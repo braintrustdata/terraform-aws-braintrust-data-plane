@@ -443,8 +443,6 @@ variable "sandbox_service" {
     cluster_name          = string
     kubernetes_api_url    = string
     kubernetes_ca         = string
-    vcpu_count            = number
-    memory_mib            = number
   })
   default     = null
   description = "Optional Sandbox Service connection. Null keeps the Lambda backend; TLS is injected only into the ECS initialization container."

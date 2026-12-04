@@ -862,18 +862,6 @@ variable "sandbox_service_instance_types" {
   description = "Sandbox worker instance types with local NVMe and nested virtualization, in EKS launch priority order. Availability depends on region and AZ."
 }
 
-variable "sandbox_service_vcpu_count" {
-  type        = number
-  default     = 1
-  description = "Virtual CPUs reserved per Sandbox Service sandbox."
-}
-
-variable "sandbox_service_memory_mib" {
-  type        = number
-  default     = 2048
-  description = "Memory in MiB reserved per Sandbox Service sandbox."
-}
-
 variable "sandbox_checkpoint_retention_days" {
   type        = number
   default     = 14

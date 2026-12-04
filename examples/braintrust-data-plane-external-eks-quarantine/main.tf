@@ -55,8 +55,6 @@ module "braintrust-data-plane" {
   create_sandbox_service                     = true
   create_loop_runtime_microvm                = false
   sandbox_service_instance_types             = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
-  sandbox_service_vcpu_count                 = 1
-  sandbox_service_memory_mib                 = 2048
   sandbox_checkpoint_retention_days          = 14
   sandbox_service_operator_role_arn          = null
   sandbox_service_authorized_security_groups = {}

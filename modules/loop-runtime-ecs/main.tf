@@ -103,8 +103,6 @@ locals {
     EXO_SANDBOX_IMAGE                               = var.sandbox_service.image
     EXO_SANDBOX_SERVICE_DNS_URL                     = var.sandbox_service.endpoint
     EXO_SANDBOX_SERVICE_IMAGE                       = var.sandbox_service.image
-    EXO_SANDBOX_VCPU_COUNT                          = tostring(var.sandbox_service.vcpu_count)
-    EXO_SANDBOX_MEMORY_MIB                          = tostring(var.sandbox_service.memory_mib)
     SANDBOX_SERVICE_TLS_CERT                        = "/etc/sandbox-tls/cert.pem"
     SANDBOX_SERVICE_TLS_KEY                         = "/etc/sandbox-tls/key.pem"
     SANDBOX_SERVICE_TLS_CA                          = "/etc/sandbox-tls/ca_cert.pem"
