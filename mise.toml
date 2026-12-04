@@ -33,12 +33,13 @@ uv run scripts/check-upgrade-plan --self-test
 
 [tasks.test]
 description = "Run script checks, mocked Terraform plan smoke tests and installer unit tests (no AWS credentials required)"
-depends = ["check-scripts"]
-run = [
-  "terraform test",
-  # The Lambda runtime provides boto3; tests also need the TLS library it downloads.
-  "uv run --python 3.13 --with boto3 --with cryptography python -m unittest discover -s modules/sandbox-service/installer",
-]
+depends = ["check-scripts", "test-installer"]
+run = "terraform test"
+
+[tasks.test-installer]
+description = "Run the Sandbox Service installer unit tests"
+# The Lambda runtime provides boto3; tests also need the TLS library it downloads.
+run = "uv run --python 3.13 --with boto3 --with cryptography python -m unittest discover -s modules/sandbox-service/installer"
 
 [tasks.validate]
 description = "Validate the Terraform module and example code"

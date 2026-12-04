@@ -7,8 +7,8 @@ on:
       - main
 
 # How this workflow is laid out:
-#   - `check` runs lint, validate, validate-tofu and check-scripts as 4 separate
-#     jobs at the same time.
+#   - `check` runs lint, validate, validate-tofu, check-scripts and
+#     test-installer as 5 separate jobs at the same time.
 #   - `test` splits the Terraform test files into 8 groups ("shards") and runs
 #     each group as its own job at the same time.
 #   - `terraform` waits for all of the above and passes only if they all passed.
@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [lint, validate, validate-tofu, check-scripts]
+        task: [lint, validate, validate-tofu, check-scripts, test-installer]
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
