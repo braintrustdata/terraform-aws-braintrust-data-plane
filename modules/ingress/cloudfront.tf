@@ -321,4 +321,11 @@ resource "aws_cloudfront_distribution" "dataplane" {
   }
 
   tags = local.common_tags
+
+  # The origin block does not reference these, so without this edge Terraform
+  # destroys them while CloudFront still routes to API Gateway.
+  depends_on = [
+    aws_api_gateway_stage.api,
+    aws_lambda_permission.api_gateway,
+  ]
 }

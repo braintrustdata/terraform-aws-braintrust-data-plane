@@ -36,6 +36,11 @@ resource "aws_api_gateway_stage" "api" {
   tags = merge({
     Name = "${var.deployment_name}-API-Stage"
   }, local.common_tags)
+
+  # With CloudFront's depends_on, destroy this only after CloudFront leaves API Gateway.
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "aws_api_gateway_method_settings" "all" {
@@ -52,9 +57,15 @@ resource "aws_api_gateway_method_settings" "all" {
 resource "aws_lambda_permission" "api_gateway" {
   count = var.enable_ecs_api ? 0 : 1
 
-  statement_id  = "AllowAPIGatewayInvoke"
-  action        = "lambda:InvokeFunction"
-  function_name = split(":", var.api_handler_function_arn)[6]
-  principal     = "apigateway.amazonaws.com"
-  source_arn    = "arn:aws:execute-api:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:${aws_api_gateway_rest_api.api[0].id}/*/*"
+  # A fixed statement_id would collide with the old grant under create_before_destroy.
+  statement_id_prefix = "AllowAPIGatewayInvoke"
+  action              = "lambda:InvokeFunction"
+  function_name       = split(":", var.api_handler_function_arn)[6]
+  principal           = "apigateway.amazonaws.com"
+  source_arn          = "arn:aws:execute-api:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:${aws_api_gateway_rest_api.api[0].id}/*/*"
+
+  # Same cutover ordering as the stage.
+  lifecycle {
+    create_before_destroy = true
+  }
 }
