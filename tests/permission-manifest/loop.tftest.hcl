@@ -1,6 +1,6 @@
 # Generation profiles for the Loop modules. See iam.tftest.hcl.
 #
-# The two runs apply different modules, so every override_data and
+# The runs apply different modules, so every override_data and
 # override_resource block sits inside its run. loop_runtime_ecs attaches the
 # policy that loop_microvm renders, so it runs second.
 
@@ -176,6 +176,79 @@ run "loop_runtime_ecs" {
     enable_execute_command                   = true
     diagnostics_transcript_log_group_name    = "/braintrust-byoc/bt-manifest/diagnostics"
     additional_task_role_policy_json         = run.loop_microvm.task_role_policy_json
+    function_secret_keys_secret_arn          = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf"
+    service_token_secret_arn                 = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf"
+  }
+
+  override_resource {
+    target = aws_iam_role.task_execution
+    values = {
+      arn = "arn:aws-manifest:iam::123456789012:role/manifest-loop_runtime_ecs.task_execution"
+      id  = "manifest-loop_runtime_ecs.task_execution"
+    }
+  }
+  override_resource {
+    target = aws_iam_role.task
+    values = {
+      arn = "arn:aws-manifest:iam::123456789012:role/manifest-loop_runtime_ecs.task"
+      id  = "manifest-loop_runtime_ecs.task"
+    }
+  }
+
+  override_data {
+    target = data.aws_iam_policy_document.ecs_task_assume_role
+    values = { json = "{\"ManifestDocument\":\"data.aws_iam_policy_document.ecs_task_assume_role\"}" }
+  }
+}
+
+# The Sandbox Service backend: the execution role also reads the client TLS
+# bundle, and the task role has no MicroVM policy.
+run "loop_runtime_ecs_sandbox_service" {
+  command = apply
+  module { source = "./modules/loop-runtime-ecs" }
+
+  variables {
+    deployment_name                          = "bt-manifest"
+    kms_key_arn                              = "arn:aws-manifest:kms:us-east-1:123456789012:key/test"
+    vpc_id                                   = "vpc-0123456789abcdef0"
+    private_subnet_ids                       = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    ecs_cluster_arn                          = "arn:aws-manifest:ecs:us-east-1:123456789012:cluster/bt-manifest"
+    ecs_cluster_name                         = "bt-manifest"
+    container_image                          = "123456789012.dkr.ecr.us-east-1.amazonaws.com/loop-runtime:test"
+    target_group_arn                         = "arn:aws-manifest:elasticloadbalancing:us-east-1:123456789012:targetgroup/loop-runtime/1234567890123456"
+    alb_security_group_id                    = "sg-0123456789abcdef2"
+    loop_runtime_http_listener_arn           = "arn:aws-manifest:elasticloadbalancing:us-east-1:123456789012:listener/app/loop-runtime/1234567890123456/1234567890123456"
+    database_url_secret_arn                  = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:database"
+    redis_url_secret_arn                     = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:redis"
+    redis_url_secret_version_id              = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    function_tools_secret_arn                = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-tools"
+    brainstore_s3_bucket_name                = "bt-manifest-brainstore"
+    brainstore_s3_bucket_arn                 = "arn:aws-manifest:s3:::bt-manifest-brainstore"
+    brainstore_s3_bucket_kms_key_arn         = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000004"
+    code_bundle_bucket                       = "bt-manifest-code"
+    code_bundle_bucket_arn                   = "arn:aws-manifest:s3:::bt-manifest-code"
+    brainstore_reader_url                    = "http://brainstore.example.internal:9000"
+    ai_proxy_url                             = "https://api.example.com/v1/proxy"
+    braintrust_api_url                       = "https://api.example.com"
+    sandbox_egress_gateway_target_group_arns = { "Loop Sandbox Egress Gateway" = "arn:aws-manifest:elasticloadbalancing:us-east-1:123456789012:targetgroup/loop-egress/1234567890123456" }
+    brainstore_license_key_secret_arn        = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:license"
+    brainstore_license_key_secret_version    = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    brainstore_license_key_kms_key_arn       = "arn:aws-manifest:kms:us-east-1:123456789012:key/license"
+    enable_execute_command                   = true
+    diagnostics_transcript_log_group_name    = "/braintrust-byoc/bt-manifest/diagnostics"
+    # The root passes an empty document in this mode, and the module then creates no MicroVM policy.
+    additional_task_role_policy_json = jsonencode({ Version = "2012-10-17", Statement = [] })
+    sandbox_service = {
+      endpoint              = "https://nodes.bt-manifest.sandbox.internal"
+      image                 = "public.ecr.aws/braintrust/codex-runtime:test"
+      egress_gateway_url    = "http://bt-manifest-sandbox-eg.example.internal:4002"
+      client_tls_secret_arn = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:sandbox-client-tls"
+      cluster_name          = "bt-manifest-sandbox"
+      kubernetes_api_url    = "https://eks.example.internal"
+      kubernetes_ca         = "test-ca"
+    }
+    function_secret_keys_secret_arn = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf"
+    service_token_secret_arn        = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf"
   }
 
   override_resource {

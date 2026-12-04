@@ -38,12 +38,21 @@ override_resource {
   }
 }
 
+override_resource {
+  target = aws_s3_bucket.sandbox_filesystems[0]
+  values = {
+    arn = "arn:aws-manifest:s3:::manifest-storage-sandbox_filesystems"
+    id  = "manifest-storage-sandbox_filesystems"
+  }
+}
+
 run "storage_bucket_policies" {
   command = apply
   module { source = "./modules/storage" }
 
   variables {
-    deployment_name           = "bt-manifest"
-    manage_s3_bucket_policies = true
+    deployment_name                   = "bt-manifest"
+    manage_s3_bucket_policies         = true
+    create_sandbox_filesystems_bucket = true
   }
 }
