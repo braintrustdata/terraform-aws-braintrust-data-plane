@@ -626,7 +626,7 @@ module "sandbox_service" {
   checkpoint_bucket_id                  = module.storage.sandbox_filesystems_bucket_id
   checkpoint_bucket_arn                 = module.storage.sandbox_filesystems_bucket_arn
   checkpoint_bucket_kms_key_arn         = local.kms_key_arn
-  instance_types                        = var.sandbox_service_instance_types
+  instance_types                        = var.sandbox_worker_instance_types
   permissions_boundary_arn              = var.permissions_boundary_arn
   log_retention_days                    = var.loop_runtime_log_retention_days
   custom_tags                           = local.all_custom_tags
@@ -636,6 +636,22 @@ module "sandbox_service" {
   monitoring_telemetry                  = var.monitoring_telemetry
   internal_observability_enabled        = local.enable_internal_observability
   internal_observability_env_name       = var.internal_observability_env_name
+}
+
+locals {
+  # Each sandbox backend keeps its egress path to Loop while its
+  # infrastructure exists, so running sandboxes keep outbound access across a
+  # backend switch. Distinct keys make removing a backend destroy its port 4002
+  # rule before the security group it references. The MicroVM key matches
+  # existing state.
+  sandbox_egress_gateway_target_group_arns = merge(
+    local.create_sandbox_service ? { "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_target_group_arn } : {},
+    local.create_loop_runtime_microvm ? { "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_target_group_arn } : {},
+  )
+  sandbox_egress_gateway_security_groups = merge(
+    local.create_sandbox_service ? { "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_security_group_id } : {},
+    local.create_loop_runtime_microvm ? { "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_security_group_id } : {},
+  )
 }
 
 module "loop_runtime_ecs" {
@@ -675,14 +691,8 @@ module "loop_runtime_ecs" {
     "API" = module.api_ecs[0].alb_security_group_id
   } : {}
 
-  sandbox_egress_gateway_target_group_arn = var.enable_sandbox_service ? module.sandbox_service[0].egress_gateway_target_group_arn : module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_target_group_arn
-  # Distinct keys make a backend switch destroy the old port 4002 rule before
-  # the security group it referenced. The MicroVM key matches existing state.
-  sandbox_egress_gateway_authorized_security_groups = var.enable_sandbox_service ? {
-    "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_security_group_id
-    } : {
-    "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_security_group_id
-  }
+  sandbox_egress_gateway_target_group_arns          = local.sandbox_egress_gateway_target_group_arns
+  sandbox_egress_gateway_authorized_security_groups = local.sandbox_egress_gateway_security_groups
 
   sandbox_service = var.enable_sandbox_service ? {
     endpoint              = module.sandbox_service[0].endpoint

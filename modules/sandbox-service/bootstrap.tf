@@ -299,5 +299,9 @@ resource "aws_lambda_invocation" "release" {
     aws_vpc_security_group_egress_rule.system_public,
     aws_vpc_security_group_ingress_rule.secrets_manager_from_system,
     aws_vpc_security_group_egress_rule.system_to_secrets_manager,
+    # Running sandboxes keep outbound access until the delete drain finishes.
+    aws_lb_listener.egress_gateway,
+    aws_vpc_security_group_ingress_rule.egress_gateway_from_workers,
+    aws_vpc_security_group_egress_rule.workers_to_egress_gateway,
   ]
 }

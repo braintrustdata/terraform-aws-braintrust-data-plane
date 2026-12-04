@@ -250,9 +250,11 @@ run "switch_retains_microvm_infrastructure" {
   assert {
     condition = (
       length(module.sandbox_service) == 1 &&
-      length(module.loop_runtime_sandbox_aws_microvm) == 1
+      length(module.loop_runtime_sandbox_aws_microvm) == 1 &&
+      toset(keys(local.sandbox_egress_gateway_target_group_arns)) == toset(["Loop Sandbox Egress Gateway", "Sandbox Service egress gateway"]) &&
+      toset(keys(local.sandbox_egress_gateway_security_groups)) == toset(["Loop Sandbox Egress Gateway", "Sandbox Service egress gateway"])
     )
-    error_message = "The Lambda infrastructure must stay until create_loop_runtime_microvm is false."
+    error_message = "The Lambda infrastructure and its egress path to Loop must stay until create_loop_runtime_microvm is false."
   }
 }
 
@@ -274,8 +276,8 @@ run "switch_can_remove_microvm_explicitly" {
     create_loop_runtime_microvm = false
   }
   assert {
-    condition     = length(module.sandbox_service) == 1 && length(module.loop_runtime_sandbox_aws_microvm) == 0
-    error_message = "create_loop_runtime_microvm = false must remove the Lambda infrastructure once Loop uses Sandbox Service."
+    condition     = length(module.sandbox_service) == 1 && length(module.loop_runtime_sandbox_aws_microvm) == 0 && toset(keys(local.sandbox_egress_gateway_target_group_arns)) == toset(["Sandbox Service egress gateway"]) && toset(keys(local.sandbox_egress_gateway_security_groups)) == toset(["Sandbox Service egress gateway"])
+    error_message = "create_loop_runtime_microvm = false must remove the Lambda infrastructure and its egress path once Loop uses Sandbox Service."
   }
 }
 

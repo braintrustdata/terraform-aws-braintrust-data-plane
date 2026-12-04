@@ -178,9 +178,14 @@ variable "loop_runtime_http_listener_arn" {
   nullable    = true
 }
 
-variable "sandbox_egress_gateway_target_group_arn" {
-  type        = string
-  description = "Egress gateway target group for the runtime's port 4002."
+variable "sandbox_egress_gateway_target_group_arns" {
+  type        = map(string)
+  description = "Egress gateway target groups for the runtime's port 4002, keyed by sandbox backend. Each backend stays attached while its sandboxes can run."
+
+  validation {
+    condition     = length(var.sandbox_egress_gateway_target_group_arns) > 0
+    error_message = "At least one sandbox egress gateway target group is required."
+  }
 }
 
 variable "sandbox_egress_gateway_authorized_security_groups" {

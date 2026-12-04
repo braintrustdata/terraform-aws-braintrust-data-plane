@@ -760,10 +760,14 @@ resource "aws_ecs_service" "loop_runtime" {
     container_port   = local.container_port
   }
 
-  load_balancer {
-    target_group_arn = var.sandbox_egress_gateway_target_group_arn
-    container_name   = local.container_name
-    container_port   = local.egress_gateway_port
+  dynamic "load_balancer" {
+    for_each = var.sandbox_egress_gateway_target_group_arns
+
+    content {
+      target_group_arn = load_balancer.value
+      container_name   = local.container_name
+      container_port   = local.egress_gateway_port
+    }
   }
 
   depends_on = [
