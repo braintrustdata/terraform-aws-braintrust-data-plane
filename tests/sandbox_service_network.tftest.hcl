@@ -75,9 +75,10 @@ run "existing_lambda_deployment_keeps_microvms_with_pinned_flags" {
       length(module.sandbox_service) == 0 &&
       length(module.loop_runtime_sandbox_aws_microvm) == 1 &&
       length(module.loop_runtime_ecs) == 1 &&
-      output.sandbox_service_client_tls_secret_arn == null
+      output.sandbox_service_client_tls_secret_arn == null &&
+      output.sandbox_service_checkpoint_store == null
     )
-    error_message = "Pinning the v7 values must keep an existing Loop deployment on its Lambda backend."
+    error_message = "Pinning the v7 values must keep an existing Loop deployment on its Lambda backend, with no checkpoint bucket."
   }
 }
 
@@ -205,7 +206,7 @@ run "sandbox_flags_have_no_effect_without_loop" {
     enable_loop_runtime = false
   }
   assert {
-    condition     = length(module.sandbox_service) == 0 && length(module.loop_runtime_sandbox_aws_microvm) == 0 && length(module.main_vpc[0].sandbox_private_subnet_ids) == 0
+    condition     = length(module.sandbox_service) == 0 && length(module.loop_runtime_sandbox_aws_microvm) == 0 && length(module.main_vpc[0].sandbox_private_subnet_ids) == 0 && output.sandbox_service_checkpoint_store == null
     error_message = "The default sandbox flags must not create sandbox infrastructure without Loop Runtime."
   }
 }
@@ -234,9 +235,12 @@ run "staged_fleet_keeps_loop_on_lambda" {
       length(module.main_vpc[0].sandbox_private_subnet_ids) == 3 &&
       length(module.loop_runtime_sandbox_aws_microvm) == 1 &&
       length(aws_vpc_security_group_egress_rule.sandbox_egress_gateway_to_loop) == 1 &&
-      output.sandbox_service_cluster_name != null
+      output.sandbox_service_cluster_name != null &&
+      output.sandbox_service_checkpoint_store != null &&
+      toset(keys(local.sandbox_egress_gateway_target_group_arns)) == toset(["Loop Sandbox Egress Gateway"]) &&
+      toset(keys(local.sandbox_egress_gateway_security_groups)) == toset(["Loop Sandbox Egress Gateway"])
     )
-    error_message = "create_sandbox_service must deploy the fleet while Loop keeps its Lambda sandboxes."
+    error_message = "create_sandbox_service must deploy the fleet and its checkpoint bucket without changing Loop's target groups while Loop keeps its Lambda sandboxes."
   }
 }
 

@@ -132,7 +132,7 @@ enable_loop_runtime = true
    create_loop_runtime_microvm = true
    ```
 
-2. **Deploy the fleet beside the MicroVMs.** Loop keeps using Lambda. Check the EKS cluster, the worker node and the installer runs before continuing.
+2. **Deploy the fleet beside the MicroVMs.** Loop keeps using Lambda. Loop tasks are not restarted. Check the EKS cluster, the worker node and the installer runs before continuing.
 
    ```hcl
    create_sandbox_service      = true
@@ -148,7 +148,7 @@ enable_loop_runtime = true
    create_loop_runtime_microvm = true
    ```
 
-4. **Remove the MicroVM infrastructure** after running MicroVMs have expired: wait at least `loop_runtime_microvm_maximum_duration_seconds` (8 hours by default) after step 3. Removing the three inputs gives the same result.
+4. **Remove the MicroVM infrastructure** after running MicroVMs have expired: wait at least `loop_runtime_microvm_maximum_duration_seconds` (8 hours by default) after step 3. Loop tasks restart once to detach the MicroVM egress path. Removing the three inputs gives the same result.
 
    ```hcl
    create_sandbox_service      = true
@@ -164,6 +164,6 @@ Do not set `enable_ecs_api = false` on rollback: that recreates APIHandler, AIPr
 
 For Loop sandboxes:
 
-- **Before step 4**, set `enable_sandbox_service = false` to return Loop to its Lambda sandboxes.
+- **Before step 4**, set `enable_sandbox_service = false` to return Loop to its Lambda sandboxes. Running Firecracker sandboxes lose outbound access, and their chats start fresh Lambda sandboxes.
 - **After step 4**, setting `create_loop_runtime_microvm = true` and `enable_sandbox_service = false` creates new Lambda sandbox infrastructure. Sandboxes start fresh.
 - **Downgrading to v7** with Loop on Sandbox Service is not supported.

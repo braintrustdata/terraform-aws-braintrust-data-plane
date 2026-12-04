@@ -10,7 +10,7 @@ under the caller's control.
 Terraform owns the cluster, system node group, launch templates, security groups,
 IAM roles, Pod Identity associations, private DNS zone, installer Lambdas, TLS
 secret containers and a private Secrets Manager endpoint. Deployment storage owns
-the filesystem checkpoint bucket independently of this fleet. Workers use local
+the filesystem checkpoint bucket and creates it only with this fleet. Workers use local
 NVMe storage and nested virtualization. System nodes
 run cluster DNS, the worker controller and autoscaler. Node CNI permissions allow
 ENI creation only in the three dedicated subnets.
@@ -87,10 +87,9 @@ Filesystem retention uses a dedicated encrypted private S3 bucket and a worker
 Pod Identity scoped to its checkpoint prefix. Workers receive no API or
 Brainstore bucket permissions. Checkpoints restore the last completed filesystem
 state; they do not transfer Lambda files or preserve running process memory.
-The bucket has no force-delete setting. A nonempty bucket
-blocks full deployment deletion until its contents are explicitly removed or the
-bucket is preserved outside the deployment. Disabling the service retains the
-bucket. Checkpoint objects expire after `sandbox_checkpoint_retention_days`
+The bucket has no force-delete setting. Turning off `create_sandbox_service` or
+Loop deletes the bucket, so a nonempty bucket fails that apply until its contents
+are explicitly removed or the bucket is preserved outside the deployment. Checkpoint objects expire after `sandbox_checkpoint_retention_days`
 (14 by default); shared base-image chunks do not expire.
 
 The root's `create_sandbox_service` deploys this module, `enable_sandbox_service`

@@ -21,6 +21,12 @@ variable "create_brainstore_s3_bucket" {
   default     = true
 }
 
+variable "create_sandbox_filesystems_bucket" {
+  type        = bool
+  description = "Create the Sandbox Service checkpoint bucket. Only Sandbox Service uses it."
+  default     = false
+}
+
 variable "sandbox_checkpoint_retention_days" {
   type        = number
   default     = 14

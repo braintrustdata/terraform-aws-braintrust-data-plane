@@ -29,8 +29,8 @@ output "lambda_responses_bucket_id" {
 }
 
 output "sandbox_filesystems_bucket_arn" {
-  description = "ARN of the deployment-owned sandbox checkpoint bucket."
-  value       = aws_s3_bucket.sandbox_filesystems.arn
+  description = "ARN of the sandbox checkpoint bucket, null without Sandbox Service."
+  value       = one(aws_s3_bucket.sandbox_filesystems[*].arn)
   depends_on = [
     aws_s3_bucket_public_access_block.sandbox_filesystems,
     aws_s3_bucket_server_side_encryption_configuration.sandbox_filesystems,
@@ -40,8 +40,8 @@ output "sandbox_filesystems_bucket_arn" {
   ]
 }
 output "sandbox_filesystems_bucket_id" {
-  description = "Name of the deployment-owned sandbox checkpoint bucket."
-  value       = aws_s3_bucket.sandbox_filesystems.id
+  description = "Name of the sandbox checkpoint bucket, null without Sandbox Service."
+  value       = one(aws_s3_bucket.sandbox_filesystems[*].id)
   depends_on = [
     aws_s3_bucket_public_access_block.sandbox_filesystems,
     aws_s3_bucket_server_side_encryption_configuration.sandbox_filesystems,

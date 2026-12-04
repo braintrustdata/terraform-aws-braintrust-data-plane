@@ -3,7 +3,8 @@ mock_provider "aws" {
 }
 
 variables {
-  deployment_name = "bt-test"
+  deployment_name                   = "bt-test"
+  create_sandbox_filesystems_bucket = true
 }
 
 run "checkpoints_have_deployment_storage_lifetime" {
@@ -13,11 +14,11 @@ run "checkpoints_have_deployment_storage_lifetime" {
   }
   assert {
     condition = (
-      !aws_s3_bucket.sandbox_filesystems.force_destroy &&
+      !aws_s3_bucket.sandbox_filesystems[0].force_destroy &&
       aws_s3_bucket_public_access_block.sandbox_filesystems[0].block_public_policy &&
-      one([for rule in aws_s3_bucket_lifecycle_configuration.sandbox_filesystems.rule : rule if rule.id == "ExpireSandboxCheckpoints"]).filter[0].prefix == "sandbox-filesystems/sandbox-checkpoints-v1/" &&
-      one([for rule in aws_s3_bucket_lifecycle_configuration.sandbox_filesystems.rule : rule if rule.id == "ExpireSandboxCheckpoints"]).expiration[0].days == 14 &&
-      output.sandbox_filesystems_bucket_id == aws_s3_bucket.sandbox_filesystems.id
+      one([for rule in aws_s3_bucket_lifecycle_configuration.sandbox_filesystems[0].rule : rule if rule.id == "ExpireSandboxCheckpoints"]).filter[0].prefix == "sandbox-filesystems/sandbox-checkpoints-v1/" &&
+      one([for rule in aws_s3_bucket_lifecycle_configuration.sandbox_filesystems[0].rule : rule if rule.id == "ExpireSandboxCheckpoints"]).expiration[0].days == 14 &&
+      output.sandbox_filesystems_bucket_id == aws_s3_bucket.sandbox_filesystems[0].id
     )
     error_message = "Deployment storage must own a protected checkpoint bucket with expiration limited to checkpoint objects."
   }
@@ -36,10 +37,10 @@ run "retention_override_and_bucket_controls" {
   }
   assert {
     condition = (
-      one([for rule in aws_s3_bucket_lifecycle_configuration.sandbox_filesystems.rule : rule if rule.id == "ExpireSandboxCheckpoints"]).expiration[0].days == 30 &&
+      one([for rule in aws_s3_bucket_lifecycle_configuration.sandbox_filesystems[0].rule : rule if rule.id == "ExpireSandboxCheckpoints"]).expiration[0].days == 30 &&
       length(aws_s3_bucket_public_access_block.sandbox_filesystems) == 0 &&
       aws_s3_bucket_abac.sandbox_filesystems[0].abac_status[0].status == "Enabled" &&
-      one(aws_s3_bucket_server_side_encryption_configuration.sandbox_filesystems.rule).apply_server_side_encryption_by_default[0].kms_master_key_id == var.kms_key_arn
+      one(aws_s3_bucket_server_side_encryption_configuration.sandbox_filesystems[0].rule).apply_server_side_encryption_by_default[0].kms_master_key_id == var.kms_key_arn
     )
     error_message = "Checkpoint storage must honor retention and existing storage ownership controls."
   }
@@ -54,4 +55,24 @@ run "rejects_invalid_checkpoint_retention" {
     sandbox_checkpoint_retention_days = 0
   }
   expect_failures = [var.sandbox_checkpoint_retention_days]
+}
+
+run "no_bucket_without_sandbox_service" {
+  command = plan
+  module {
+    source = "./modules/storage"
+  }
+  variables {
+    create_sandbox_filesystems_bucket = false
+    enable_s3_bucket_abac             = true
+  }
+  assert {
+    condition = (
+      length(aws_s3_bucket.sandbox_filesystems) == 0 &&
+      length(aws_s3_bucket_public_access_block.sandbox_filesystems) == 0 &&
+      length(aws_s3_bucket_abac.sandbox_filesystems) == 0 &&
+      output.sandbox_filesystems_bucket_id == null
+    )
+    error_message = "Storage must not create the checkpoint bucket without Sandbox Service."
+  }
 }

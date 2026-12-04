@@ -398,8 +398,8 @@ output "sandbox_service_private_subnet_ids" {
 }
 
 output "sandbox_service_checkpoint_store" {
-  description = "Sandbox checkpoint URI, retained when Sandbox Service is disabled."
-  value       = "s3://${module.storage.sandbox_filesystems_bucket_id}/sandbox-filesystems"
+  description = "Sandbox checkpoint URI, null without Sandbox Service."
+  value       = local.create_sandbox_service ? "s3://${module.storage.sandbox_filesystems_bucket_id}/sandbox-filesystems" : null
 }
 
 output "sandbox_service_worker_security_group_id" {

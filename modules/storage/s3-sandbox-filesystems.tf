@@ -1,4 +1,8 @@
+# Only Sandbox Service writes checkpoints here, so the bucket exists only with
+# the fleet. force_destroy stays false: removing the fleet fails on a bucket
+# that still holds checkpoints instead of deleting them.
 resource "aws_s3_bucket" "sandbox_filesystems" {
+  count         = var.create_sandbox_filesystems_bucket ? 1 : 0
   bucket_prefix = "${var.deployment_name}-sandbox-fs-"
   force_destroy = false
   tags          = local.common_tags
@@ -9,15 +13,16 @@ resource "aws_s3_bucket" "sandbox_filesystems" {
 }
 
 resource "aws_s3_bucket_abac" "sandbox_filesystems" {
-  count  = var.enable_s3_bucket_abac ? 1 : 0
-  bucket = aws_s3_bucket.sandbox_filesystems.id
+  count  = var.create_sandbox_filesystems_bucket && var.enable_s3_bucket_abac ? 1 : 0
+  bucket = aws_s3_bucket.sandbox_filesystems[0].id
   abac_status {
     status = "Enabled"
   }
 }
 
 resource "aws_s3_bucket_policy" "sandbox_filesystems" {
-  bucket = aws_s3_bucket.sandbox_filesystems.id
+  count  = var.create_sandbox_filesystems_bucket ? 1 : 0
+  bucket = aws_s3_bucket.sandbox_filesystems[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -25,16 +30,16 @@ resource "aws_s3_bucket_policy" "sandbox_filesystems" {
       Effect    = "Deny"
       Principal = "*"
       Action    = "s3:*"
-      Resource  = [aws_s3_bucket.sandbox_filesystems.arn, "${aws_s3_bucket.sandbox_filesystems.arn}/*"]
+      Resource  = [aws_s3_bucket.sandbox_filesystems[0].arn, "${aws_s3_bucket.sandbox_filesystems[0].arn}/*"]
       Condition = { Bool = { "aws:SecureTransport" = "false" } }
     }]
   })
 }
 
 resource "aws_s3_bucket_public_access_block" "sandbox_filesystems" {
-  count = var.manage_s3_public_access_block ? 1 : 0
+  count = var.create_sandbox_filesystems_bucket && var.manage_s3_public_access_block ? 1 : 0
 
-  bucket                  = aws_s3_bucket.sandbox_filesystems.id
+  bucket                  = aws_s3_bucket.sandbox_filesystems[0].id
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -42,14 +47,16 @@ resource "aws_s3_bucket_public_access_block" "sandbox_filesystems" {
 }
 
 resource "aws_s3_bucket_ownership_controls" "sandbox_filesystems" {
-  bucket = aws_s3_bucket.sandbox_filesystems.id
+  count  = var.create_sandbox_filesystems_bucket ? 1 : 0
+  bucket = aws_s3_bucket.sandbox_filesystems[0].id
   rule {
     object_ownership = "BucketOwnerEnforced"
   }
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "sandbox_filesystems" {
-  bucket = aws_s3_bucket.sandbox_filesystems.id
+  count  = var.create_sandbox_filesystems_bucket ? 1 : 0
+  bucket = aws_s3_bucket.sandbox_filesystems[0].id
   rule {
     apply_server_side_encryption_by_default {
       sse_algorithm     = var.kms_key_arn != null ? "aws:kms" : "AES256"
@@ -60,7 +67,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "sandbox_filesyste
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "sandbox_filesystems" {
-  bucket = aws_s3_bucket.sandbox_filesystems.id
+  count  = var.create_sandbox_filesystems_bucket ? 1 : 0
+  bucket = aws_s3_bucket.sandbox_filesystems[0].id
   rule {
     id     = "ExpireSandboxCheckpoints"
     status = "Enabled"

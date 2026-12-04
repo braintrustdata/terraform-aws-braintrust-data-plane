@@ -96,6 +96,7 @@ locals {
   # enable_sandbox_service selects Loop's backend.
   create_sandbox_service      = local.create_loop_runtime && var.create_sandbox_service
   create_loop_runtime_microvm = local.create_loop_runtime && var.create_loop_runtime_microvm
+  use_sandbox_service         = local.create_sandbox_service && var.enable_sandbox_service
   brainstore_license_key_secret_arn = !var.use_deployment_mode_external_eks ? (
     local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.arn : aws_secretsmanager_secret.brainstore_license_key[0].arn
   ) : ""
@@ -369,6 +370,7 @@ module "storage" {
   create_brainstore_s3_bucket                    = var.create_brainstore_s3_bucket
   existing_brainstore_s3_bucket_arn              = var.existing_brainstore_s3_bucket_arn
   brainstore_s3_bucket_retention_days            = var.brainstore_s3_bucket_retention_days
+  create_sandbox_filesystems_bucket              = local.create_sandbox_service
   sandbox_checkpoint_retention_days              = var.sandbox_checkpoint_retention_days
   s3_additional_allowed_origins                  = var.s3_additional_allowed_origins
   s3_code_bundle_additional_allowed_origins      = var.s3_code_bundle_additional_allowed_origins
@@ -639,17 +641,18 @@ module "sandbox_service" {
 }
 
 locals {
-  # Each sandbox backend keeps its egress path to Loop while its
-  # infrastructure exists, so running sandboxes keep outbound access across a
-  # backend switch. Distinct keys make removing a backend destroy its port 4002
-  # rule before the security group it references. The MicroVM key matches
-  # existing state.
+  # Any target group change redeploys Loop's ECS service. Sandbox Service is
+  # attached when Loop switches to it, so deploying the fleet beside Lambda
+  # does not restart Loop. MicroVMs stay attached while their infrastructure
+  # exists, so running MicroVMs keep outbound access after the switch.
+  # Distinct keys make removing a backend destroy its port 4002 rule before the
+  # security group it references. The MicroVM key matches existing state.
   sandbox_egress_gateway_target_group_arns = merge(
-    local.create_sandbox_service ? { "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_target_group_arn } : {},
+    local.use_sandbox_service ? { "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_target_group_arn } : {},
     local.create_loop_runtime_microvm ? { "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_target_group_arn } : {},
   )
   sandbox_egress_gateway_security_groups = merge(
-    local.create_sandbox_service ? { "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_security_group_id } : {},
+    local.use_sandbox_service ? { "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_security_group_id } : {},
     local.create_loop_runtime_microvm ? { "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_security_group_id } : {},
   )
 }
