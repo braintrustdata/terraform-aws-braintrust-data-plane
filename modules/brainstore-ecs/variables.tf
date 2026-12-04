@@ -52,6 +52,16 @@ variable "enable_ssm" {
   default     = false
 }
 
+variable "ecs_cluster_name" {
+  type        = string
+  description = "Name of the ECS cluster the fleet's hosts join."
+}
+
+variable "ecs_cluster_arn" {
+  type        = string
+  description = "ARN of the ECS cluster for the fleet's services. Pass it only once the fleet's capacity provider is associated with the cluster."
+}
+
 variable "vpc_id" {
   type        = string
   description = "VPC ID for the fleet ALB and hosts."

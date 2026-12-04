@@ -16,3 +16,8 @@ output "task_role_name" {
   description = "Name of the Brainstore task role, which has the fleet's data access. Attach account-level guardrails to it, as to the Brainstore EC2 role."
   value       = aws_iam_role.task.name
 }
+
+output "capacity_provider_name" {
+  description = "Name of the fleet's capacity provider. Associate it with the ECS cluster before passing ecs_cluster_arn."
+  value       = aws_ecs_capacity_provider.host.name
+}

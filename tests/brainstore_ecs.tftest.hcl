@@ -27,6 +27,8 @@ variables {
   fleet_name                            = "burst"
   role                                  = "reader"
   kms_key_arn                           = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
+  ecs_cluster_name                      = "bt-test"
+  ecs_cluster_arn                       = "arn:aws:ecs:us-east-1:123456789012:cluster/bt-test"
   vpc_id                                = "vpc-11111111111111111"
   private_subnet_ids                    = ["subnet-11111111111111111", "subnet-22222222222222222", "subnet-33333333333333333"]
   brainstore_instance_security_group_id = "sg-brainstore"
@@ -62,7 +64,7 @@ run "reader_fleet" {
 
   assert {
     condition = (
-      aws_ecs_cluster.this.name == "bt-test-brainstore-burst" &&
+      aws_ecs_capacity_provider.host.name == "bt-test-brainstore-burst" &&
       aws_ecs_service.brainstore.name == "brainstore-burst-reader" &&
       aws_lb.brainstore.name == "bt-test-bs-burst" &&
       aws_ecs_service.brainstore.tags["BrainstoreRole"] == "BurstReader"
@@ -72,12 +74,21 @@ run "reader_fleet" {
 
   assert {
     condition = (
-      aws_ecs_cluster_capacity_providers.this.capacity_providers == toset([aws_ecs_capacity_provider.host.name]) &&
+      aws_ecs_service.brainstore.cluster == var.ecs_cluster_arn &&
+      one(aws_ecs_service.brainstore.capacity_provider_strategy).capacity_provider == aws_ecs_capacity_provider.host.name &&
+      output.capacity_provider_name == aws_ecs_capacity_provider.host.name &&
+      aws_appautoscaling_target.brainstore.resource_id == "service/bt-test/brainstore-burst-reader"
+    )
+    error_message = "The fleet must run in the supplied cluster on its own capacity provider, and export the provider for the cluster association."
+  }
+
+  assert {
+    condition = (
       aws_autoscaling_group.host.max_size == 20 &&
       aws_ecs_service.brainstore.deployment_maximum_percent == 200 &&
       aws_ecs_service.brainstore.deployment_minimum_healthy_percent == 100
     )
-    error_message = "The fleet must own its cluster's capacity provider and have hosts for a 200% rolling deployment."
+    error_message = "The fleet must have hosts for a 200% rolling deployment."
   }
 
   assert {
@@ -163,6 +174,16 @@ run "datadog_agent_daemon" {
       jsondecode(aws_ecs_task_definition.datadog_agent[0].container_definitions)[0].secrets[0].name == "DD_API_KEY"
     )
     error_message = "Internal observability must run the Datadog agent daemon with its API key as a secret."
+  }
+
+  assert {
+    condition = (
+      aws_ecs_service.datadog_agent[0].name == "datadog-agent-burst" &&
+      aws_ecs_service.datadog_agent[0].cluster == var.ecs_cluster_arn &&
+      one(aws_ecs_service.datadog_agent[0].placement_constraints).type == "memberOf" &&
+      one(aws_ecs_service.datadog_agent[0].placement_constraints).expression == "attribute:brainstore-fleet == burst"
+    )
+    error_message = "In the shared cluster, the Datadog agent daemon must run only on the fleet's hosts."
   }
 
   assert {

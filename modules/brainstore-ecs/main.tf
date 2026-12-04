@@ -12,6 +12,9 @@ locals {
   service_name = "brainstore-${var.fleet_name}-${var.role}"
   # e.g. BurstReader, as the EC2 fleets tag Reader, FastReader, and Writer.
   brainstore_role_tag = "${title(var.fleet_name)}${title(var.role)}"
+  # ECS container instance attribute that marks this fleet's hosts in the shared
+  # cluster.
+  fleet_attribute = "brainstore-fleet"
 
   container_name = "brainstore"
   container_port = 4000
@@ -112,19 +115,6 @@ module "datadog_agent_telemetry" {
   env_vars = var.internal_observability_enabled ? merge({ BRAINSTORE_CONTROL_PLANE_TELEMETRY = var.monitoring_telemetry }, local.default_otlp_env_vars, var.extra_env_vars) : {}
 }
 
-resource "aws_ecs_cluster" "this" {
-  name = local.name
-
-  setting {
-    name  = "containerInsights"
-    value = "enhanced"
-  }
-
-  tags = merge({
-    Name = local.name
-  }, local.common_tags)
-}
-
 resource "aws_cloudwatch_log_group" "brainstore" {
   name              = "/braintrust/${var.deployment_name}/brainstore-${var.fleet_name}"
   retention_in_days = var.log_retention_days
@@ -213,7 +203,7 @@ resource "aws_ecs_task_definition" "brainstore" {
 # tasks on new hosts before it stops the old ones.
 resource "aws_ecs_service" "brainstore" {
   name                               = local.service_name
-  cluster                            = aws_ecs_cluster.this.arn
+  cluster                            = var.ecs_cluster_arn
   task_definition                    = aws_ecs_task_definition.brainstore.arn
   desired_count                      = var.min_count
   force_new_deployment               = true
@@ -243,12 +233,11 @@ resource "aws_ecs_service" "brainstore" {
     container_port   = local.container_port
   }
 
-  # ECS requires the target group to be attached to the ALB, and the capacity
-  # provider to be on the cluster, before it creates the service. On destroy,
-  # the host agent needs its ECS policy until the service's tasks have stopped.
+  # ECS requires the target group to be attached to the ALB before it creates
+  # the service. On destroy, the host agent needs its ECS policy until the
+  # service's tasks have stopped.
   depends_on = [
     aws_lb_listener.brainstore,
-    aws_ecs_cluster_capacity_providers.this,
     aws_iam_role_policy_attachment.host_ecs,
     aws_iam_role_policy_attachment.task_execution_default,
   ]
@@ -266,7 +255,7 @@ resource "aws_ecs_service" "brainstore" {
 resource "aws_appautoscaling_target" "brainstore" {
   max_capacity       = var.max_count
   min_capacity       = var.min_count
-  resource_id        = "service/${aws_ecs_cluster.this.name}/${aws_ecs_service.brainstore.name}"
+  resource_id        = "service/${var.ecs_cluster_name}/${aws_ecs_service.brainstore.name}"
   scalable_dimension = "ecs:service:DesiredCount"
   service_namespace  = "ecs"
 

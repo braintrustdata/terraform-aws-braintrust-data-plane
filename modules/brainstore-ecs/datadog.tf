@@ -137,17 +137,23 @@ resource "aws_ecs_task_definition" "datadog_agent" {
   }, local.common_tags)
 }
 
-# A DAEMON service can't use a capacity provider strategy.
+# A DAEMON service can't use a capacity provider strategy, and would otherwise
+# run on every EC2 host in the shared cluster.
 resource "aws_ecs_service" "datadog_agent" {
   count = var.internal_observability_enabled ? 1 : 0
 
-  name                    = "datadog-agent"
-  cluster                 = aws_ecs_cluster.this.arn
+  name                    = "datadog-agent-${var.fleet_name}"
+  cluster                 = var.ecs_cluster_arn
   task_definition         = aws_ecs_task_definition.datadog_agent[0].arn
   launch_type             = "EC2"
   scheduling_strategy     = "DAEMON"
   propagate_tags          = "SERVICE"
   enable_ecs_managed_tags = true
+
+  placement_constraints {
+    type       = "memberOf"
+    expression = "attribute:${local.fleet_attribute} == ${var.fleet_name}"
+  }
 
   # On destroy, the host agent needs its ECS policy until the daemon's tasks
   # have stopped.
@@ -157,6 +163,6 @@ resource "aws_ecs_service" "datadog_agent" {
   ]
 
   tags = merge({
-    Name = "datadog-agent"
+    Name = "datadog-agent-${var.fleet_name}"
   }, local.common_tags)
 }

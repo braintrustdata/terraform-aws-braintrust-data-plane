@@ -183,6 +183,8 @@ locals {
   brainstore_burst_reader_api_env_vars = local.enable_brainstore_burst_readers ? {
     BRAINSTORE_BURST_READER_URL = module.brainstore_burst_readers[0].url
   } : {}
+  # The burst readers run on EC2 hosts in the deployment's ECS cluster.
+  ecs_capacity_providers = local.enable_brainstore_burst_readers ? [module.brainstore_burst_readers[0].capacity_provider_name] : []
 
   # Loop requires API ECS and Brainstore. Public mode routes CloudFront traffic
   # directly to Loop. Private mode routes the API ALB directly to Loop tasks.
@@ -516,6 +518,7 @@ module "ecs" {
   diagnostics_transcript_log_group_name = var.diagnostics_transcript_log_group_name
   kms_key_arn                           = local.kms_key_arn
   container_insights                    = var.container_insights
+  capacity_providers                    = local.ecs_capacity_providers
   custom_tags                           = local.all_custom_tags
 }
 
@@ -1067,6 +1070,9 @@ module "brainstore_burst_readers" {
   permissions_boundary_arn = var.permissions_boundary_arn
   additional_policy_arns   = var.brainstore_additional_policy_arns
   enable_ssm               = var.enable_brainstore_ec2_ssm
+
+  ecs_cluster_name = module.ecs[0].cluster_name
+  ecs_cluster_arn  = module.ecs[0].capacity_provider_cluster_arn
 
   vpc_id             = local.main_vpc_id
   private_subnet_ids = local.main_vpc_private_subnet_ids

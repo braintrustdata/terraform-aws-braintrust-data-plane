@@ -17,7 +17,7 @@ run "burst_readers_off_by_default" {
   command = plan
 
   assert {
-    condition     = length(module.brainstore_burst_readers) == 0 && length(local.brainstore_burst_reader_api_env_vars) == 0
+    condition     = length(module.brainstore_burst_readers) == 0 && length(local.brainstore_burst_reader_api_env_vars) == 0 && length(local.ecs_capacity_providers) == 0
     error_message = "Burst readers must be off unless enable_brainstore_burst_readers is set."
   }
 }
@@ -37,6 +37,11 @@ run "burst_readers_on_with_ecs_api" {
   assert {
     condition     = length(local.brainstore_burst_reader_api_env_vars) == 1 && contains(keys(local.brainstore_burst_reader_api_env_vars), "BRAINSTORE_BURST_READER_URL")
     error_message = "The ECS API must get only BRAINSTORE_BURST_READER_URL."
+  }
+
+  assert {
+    condition     = local.ecs_capacity_providers == tolist(["bt-test-brainstore-burst"])
+    error_message = "The burst readers' capacity provider must be associated with the deployment's ECS cluster."
   }
 }
 

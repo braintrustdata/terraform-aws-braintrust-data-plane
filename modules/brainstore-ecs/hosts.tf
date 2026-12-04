@@ -43,8 +43,9 @@ resource "aws_launch_template" "host" {
   }
 
   user_data = base64gzip(templatefile("${path.module}/templates/user_data.sh.tpl", {
-    cache_dir    = local.cache_dir
-    cluster_name = aws_ecs_cluster.this.name
+    cache_dir           = local.cache_dir
+    cluster_name        = var.ecs_cluster_name
+    instance_attributes = jsonencode({ (local.fleet_attribute) = var.fleet_name })
   }))
 
   tags = merge({
@@ -159,16 +160,4 @@ resource "aws_ecs_capacity_provider" "host" {
   tags = merge({
     Name = local.name
   }, local.common_tags)
-}
-
-# The fleet owns its cluster, so this is the cluster's only capacity provider
-# association.
-resource "aws_ecs_cluster_capacity_providers" "this" {
-  cluster_name       = aws_ecs_cluster.this.name
-  capacity_providers = [aws_ecs_capacity_provider.host.name]
-
-  default_capacity_provider_strategy {
-    capacity_provider = aws_ecs_capacity_provider.host.name
-    weight            = 1
-  }
 }
