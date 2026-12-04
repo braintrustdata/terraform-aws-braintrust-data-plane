@@ -86,7 +86,7 @@ run "unrestricted_endpoint_needs_no_artifact_exception" {
     sandbox_service_chart_object_arn = "arn:aws:s3:::braintrust-cf-us-east-1/sandbox-service/pinned/chart.tgz"
   }
   assert {
-    condition     = jsondecode(aws_vpc_endpoint.s3.policy).Statement == [{ Effect = "Allow", Action = "s3:*", Resource = "*", Principal = "*" }]
+    condition     = jsondecode(aws_vpc_endpoint.s3.policy).Statement == [{ Sid = "AllowAllS3", Effect = "Allow", Action = "s3:*", Resource = "*", Principal = "*" }]
     error_message = "An unrestricted endpoint must retain its existing policy without redundant artifact permissions."
   }
 }
