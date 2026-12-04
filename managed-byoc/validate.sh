@@ -11,7 +11,7 @@ guardrail_dir="$package_dir/guardrails"
 managed_policy_limit=6144
 inline_policy_limit=10240
 trust_policy_limit=2048
-scp_limit=10240
+scp_limit=5120
 
 command -v jq >/dev/null
 command -v rg >/dev/null
@@ -21,7 +21,7 @@ command -v rg >/dev/null
 if [[ "$package_dir" == "$source_dir" ]]; then
   command -v shasum >/dev/null
   jq -e '.profile == "customer" and .audience == "customer" and
-    .revision == "aws-customer-2026-11-23-data-plane-licenses.1" and
+    .revision == "aws-customer-2026-12-02-sandbox-service.1" and
     .status == "reference" and .deployment_ready == false and
     .diagnostics_activation_mode == "temporary-trust" and
     .default_deprovision_mode == "retain-data" and
@@ -61,9 +61,14 @@ measure_policy() {
   local limit="$2"
   local label
   local size
+  local omit_statement_ids="${3:-false}"
 
   label="$(basename "$file")"
-  size="$(jq -c . "$file" | tr -d '\n' | wc -c | tr -d ' ')"
+  # The generated managed policies omit optional statement labels. Keep them
+  # readable in the reference, and measure the document that AWS receives.
+  size="$(jq -c --argjson omit "$omit_statement_ids" \
+    'if $omit then .Statement |= map(del(.Sid)) else . end' "$file" \
+    | tr -d '\n' | wc -c | tr -d ' ')"
   if (( size > limit )); then
     echo "${label} is ${size} characters; limit is ${limit}" >&2
     exit 1
@@ -154,13 +159,16 @@ for file in "${policy_files[@]}" "${scp_files[@]}" "${trust_files[@]}"; do
     exit 1
   fi
   limit="$managed_policy_limit"
+  omit_statement_ids=false
+  [[ "$file" == "$policy_dir/"* ]] && omit_statement_ids=true
   [[ "$(basename "$file")" == customer-disable-policy.json ]] && limit="$inline_policy_limit"
+  [[ "$(basename "$file")" == customer-disable-policy.json ]] && omit_statement_ids=false
   [[ "$file" == "$guardrail_dir/"* ]] && limit="$scp_limit"
   [[ "$file" == "$trust_dir/"* ]] && limit="$trust_policy_limit"
-  measure_policy "$rendered" "$limit"
+  measure_policy "$rendered" "$limit" "$omit_statement_ids"
   if [[ "$package_dir" == "$source_dir" ]]; then
     render_policy "$file" "$temporary_dir/maximum-$(basename "$file")" maximum
-    measure_policy "$temporary_dir/maximum-$(basename "$file")" "$limit"
+    measure_policy "$temporary_dir/maximum-$(basename "$file")" "$limit" "$omit_statement_ids"
   fi
 done
 
@@ -368,12 +376,14 @@ if [[ "$package_dir" == "$source_dir" ]]; then
   assert_policy customer-service-control-policy.json '
     (.Statement | map(.Sid) | sort) ==
       (["ProtectOrganizationMembership", "ProtectAccountPublicAccessBlock",
-        "ProtectSecurityServices", "ProtectRetainedData", "DenySnapshotAndImageSharing"] | sort)'
+        "ProtectSecurityServices", "ProtectRetainedData", "DenySnapshotAndImageSharing",
+        "ProtectRetainedBrainstoreExpressBucket"] | sort)'
   assert_policy customer-service-control-policy.json '
     [.Statement[] | select(.Sid == "ProtectRetainedData") |
       (.Action | sort) == (["kms:ScheduleKeyDeletion", "rds:DeleteDBSnapshot", "s3:DeleteBucket"] | sort) and
       (.Resource | sort) == (["arn:aws:kms:*:*:key/*",
-        "arn:aws:rds:*:*:snapshot:*-main-final-snapshot-*", "arn:aws:s3:::*-brainstore-*"] | sort)] == [true]'
+        "arn:aws:rds:*:*:snapshot:*-main-final-snapshot-*", "arn:aws:s3:::*-brainstore-*",
+        "arn:aws:s3:::bt-a-*-sandbox-fs-*"] | sort)] == [true]'
   assert_policy deployment-infrastructure-policy.json '
     (.Statement[] | select(.Sid == "ManageDataPlaneServices") | .Action) as $actions |
     ($actions | index("ecs:Update*") != null) and
@@ -465,7 +475,54 @@ if [[ "$package_dir" == "$source_dir" ]]; then
       .Condition.Null."eks:kubernetesGroups" == "false" and
       .Condition.Null."eks:username" == "true"] == [true,true]) and
     ([.Statement[].Action | if type == "array" then .[] else . end] |
-      all(. != "eks:*" and . != "eks:UpdateAccessEntry" and . != "eks:AssociateAccessPolicy"))'
+      all(. != "eks:*" and . != "eks:UpdateAccessEntry"))'
+
+  # Installer administration must not leak into Loop discovery or human roles.
+  assert_policy deployment-eks-policy.json '
+    [.Statement[] | select(.Sid == "CreateSandboxInstallerEntry") |
+      .Resource == "arn:aws:eks:us-east-1:111122223333:cluster/bt-a-*-sandbox" and
+      .Condition.StringLike."eks:principalArn" == "arn:aws:iam::111122223333:role/bt-a-*-sandbox-release" and
+      .Condition.Null == {"eks:kubernetesGroups":"true","eks:username":"true"}] == [true]'
+  assert_policy deployment-eks-policy.json '
+    [.Statement[] | select(.Sid == "CreateSandboxWorkerDiscoveryEntry") |
+      .Resource == "arn:aws:eks:us-east-1:111122223333:cluster/bt-a-*-sandbox" and
+      .Condition.StringLike."eks:principalArn" == "arn:aws:iam::111122223333:role/bt-a-*-loop-runtime-task" and
+      .Condition."ForAllValues:StringEquals"."eks:kubernetesGroups" == ["braintrust:sandbox-worker-node-readers"] and
+      .Condition.Null == {"eks:kubernetesGroups":"false","eks:username":"true"}] == [true]'
+  assert_policy deployment-eks-policy.json '
+    [.Statement[] | select([.Action | if type == "array" then .[] else . end] |
+      index("eks:AssociateAccessPolicy")) |
+      .Resource == "arn:aws:eks:us-east-1:111122223333:access-entry/bt-a-*-sandbox/role/111122223333/bt-a-*-sandbox-release/*" and
+      .Condition == {"StringEquals":{"eks:policyArn":"arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"},
+        "StringEqualsIfExists":{"eks:accessScope":"cluster"}}] == [true]'
+  assert_policy deployment-eks-policy.json '
+    [.Statement[] | select(.Sid == "PassSandboxPodRoles") |
+      .Action == "iam:PassRole" and .Resource == "arn:aws:iam::111122223333:role/bt-a-*-sandbox-*" and
+      .Condition == {"StringEquals":{"iam:PassedToService":"pods.eks.amazonaws.com"}}] == [true]'
+  assert_policy runtime-permissions-boundary.json '
+    [.Statement[] | select(.Sid == "SandboxDnsRecords" or .Sid == "SandboxNodeScaling" or
+      .Sid == "SandboxTlsWrites" or .Sid == "SandboxReads") |
+      .Condition.ArnLike."aws:PrincipalArn" == "arn:aws:iam::111122223333:role/bt-a-*-sandbox-*"] == [true,true,true,true]'
+  assert_policy runtime-permissions-boundary.json '
+    [.Statement[] | select(.Sid == "SandboxNodeScaling") |
+      .Resource == "arn:aws:autoscaling:us-east-1:111122223333:autoScalingGroup:*:autoScalingGroupName/*" and
+      .Condition.StringLike."autoscaling:ResourceTag/eks:cluster-name" == "bt-a-*-sandbox"] == [true]'
+  assert_policy runtime-permissions-boundary.json '
+    [.Statement[] | select(.Sid == "AllowBrainstoreExpressSessions") |
+      .Action == "s3express:CreateSession" and .Resource == [
+        "arn:aws:s3express:us-east-1:111122223333:bucket/bt-a-*-brainstore-111122223333--*--x-s3",
+        "arn:aws:s3express:us-east-1:111122223333:accesspoint/bt-a-*-usage--*--xa-s3"]] == [true]'
+  assert_policy customer-service-control-policy.json '
+    [.Statement[] | select(.Sid == "ProtectRetainedBrainstoreExpressBucket") |
+      .Action == "s3express:DeleteBucket" and
+      .Resource == "arn:aws:s3express:us-east-1:111122223333:bucket/bt-a-*-brainstore-111122223333--*--x-s3"] == [true]'
+  for file in inspection-policy.json inspection-services-policy.json diagnostics-policy.json; do
+    assert_policy "$file" '
+      [.Statement[].Action | if type == "array" then .[] else . end] |
+      all(. != "eks:AssociateAccessPolicy" and . != "eks:CreatePodIdentityAssociation" and
+        . != "iam:PassRole" and (startswith("s3express:") | not))'
+  done
+  echo 'Sandbox installer, Loop discovery, Pod Identity and storage boundaries passed (static checks only).'
 
   # Service additions preserve the managed namespace and human-role split.
   for file in deployment-services-policy.json inspection-services-policy.json; do
