@@ -584,7 +584,7 @@ A caller tag can't override either one, and this module's own managed call sets 
 - A list is sorted and deduplicated. A secret list counts only the secret ARNs, so a different environment variable name or a `:json-key:` suffix changes nothing.
 - `braintrust_api_extra_secrets` and `ai_gateway_extra_secrets` stay two lists, because they grant different roles. A secret moved from one to the other changes the hash.
 - A default value is dropped. With every input at its default the JSON is `{"deployment_name":"<name>"}`, so a later release that adds an input that is off by default changes no stack's hash.
-- `existing_quarantine_vpc_id` counts only with `enable_quarantine_vpc` on. `diagnostics_transcript_log_group_name` counts only with `api_ecs_enable_execute_command`, `ai_gateway_enable_execute_command` or `enable_brainstore_ec2_ssm` on. A leftover value on one side, with its gate off, doesn't fail a plan whose policies match.
+- `existing_quarantine_vpc_id` counts only with `enable_quarantine_vpc` on. `diagnostics_transcript_log_group_name` counts only with `api_ecs_enable_execute_command`, `ai_gateway_enable_execute_command` or `enable_brainstore_ec2_ssm` on. The two ECS Exec flags count only while `diagnostics_transcript_log_group_name` is set, because without a log group they add no policy, so turning ECS Exec on or off doesn't fail the plan. A leftover value on one side, with its gate off, doesn't fail a plan whose policies match.
 
 `modules/iam` has an output, `policy_inputs`, with the canonical object that the hash covers. When the plan fails on the hash, the message prints this stack's object, so your security team can compare it with the output of their call.
 
@@ -593,9 +593,10 @@ The hashed inputs and this canonicalization are part of the module's interface f
 What these checks don't cover:
 
 - A hashed input that is unknown at plan time, because its resource has a pending change, defers only this check. It runs during the apply, after that change, and can fail with other changes already made. A lookup is still deferred when its own arguments are unknown, for example when `override_iam_names` or `existing_iam` values come from resources created in the same apply. Then every check on that lookup, the ownership checks included, runs at apply.
+- `depends_on` on your call to this module. Whenever that dependency has pending changes, Terraform defers the role lookups to the apply, and with them the region, hash and ownership checks, so a mismatch is reported only after other changes have started. Don't put `depends_on` on the module call.
 - The hash covers inputs, not policy content. A policy that someone edited by hand after the standalone apply passes. So do two module versions that render different policies from the same inputs, which is why both calls must use the same version.
 - Copying the tags onto roles that were built from other inputs.
-- Inputs outside the hash, which is by design, and the two inputs above while their gate is off.
+- Inputs outside the hash, which is by design, and the four inputs above while their gate is off.
 - A `-target` run. A target on anything that reads a role ARN pulls in the lookups, so their ownership, path and account checks still run. It doesn't pull in the output that nothing reads, so the region and hash checks are skipped.
 
 Roles from a pre-release v8 head, or from tooling other than `modules/iam`, have neither tag and fail with a message that says so. Applying the standalone call again at the release version adds both in place. If your security team builds roles another way, the message prints the values to copy.
@@ -740,7 +741,13 @@ Both sides use the same module version. Upgrade your security team's call first 
 
 ### If you forgot `create_iam = false`
 
-With `create_iam = true` on a new external stack, the role creates fail with `EntityAlreadyExists` only when your security team used the default names. With `override_iam_names` or custom paths, the creates succeed, the stack builds a second set of `braintrust`-tagged IAM next to the first, and the marker stores `true`. So check a new external stack's first plan for `aws_iam_role` creates before you apply it.
+With `create_iam = true` on a new external stack, what happens depends on the names:
+
+- If your security team used the default names, the role creates fail with `EntityAlreadyExists`. A different path doesn't avoid that, because IAM role names are unique across the account whatever their path.
+- If this stack's call sets `override_iam_names` or `existing_iam`, its validation fails the plan before any role create, because both need `create_iam = false`.
+- If your security team used other names and this stack's call sets neither, the creates succeed. The stack builds a second set of `braintrust`-tagged IAM with the default names next to the first, and the marker stores `true`.
+
+So check a new external stack's first plan for `aws_iam_role` creates before you apply it. The recovery below depends on which of these happened.
 
 If the apply failed on `EntityAlreadyExists`, the marker isn't there, because it waits for IAM. Set `create_iam = false` and plan again. That plan destroys whatever the failed apply created that external mode doesn't own. Typically that's `spiderman-DefaultRole` with its policy and attachment, since your security team doesn't create that role. It also includes the three TLS-only bucket policies (Brainstore, code bundle and Lambda responses), if the failed apply created them, because `manage_s3_bucket_policies` follows `create_iam`. Review that destroy list before you apply. Your security team must not write its own bucket policies on those buckets until this apply finishes. `DeleteBucketPolicy` removes the whole policy, so it would delete your security team's statements too.
 

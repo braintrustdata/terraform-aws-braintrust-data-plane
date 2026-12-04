@@ -1,6 +1,9 @@
 # A caller that creates the CA bundle secret and the usage signing key in the same apply.
 # Their ARNs are unknown at plan, so the policies' counts must test whether the inputs
-# are set, not the ARNs.
+# are set, not the ARNs. The CA bundle ARN is a template with literal text around the
+# reference, which Terraform knows isn't null. A direct reference to a new secret's
+# arn, or "${...}" with nothing around it, isn't covered: it fails with Invalid count
+# argument, and the variable description tells callers to create that secret first. The signing key is an object, so a direct reference works too.
 resource "terraform_data" "caller_resource" {
   input = "caller"
 }

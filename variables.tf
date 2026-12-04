@@ -1582,7 +1582,7 @@ variable "service_token_secret_keys" {
 }
 
 variable "custom_ca_bundle_secret_arn" {
-  description = "Optional ARN of an existing AWS Secrets Manager secret containing a PEM-encoded custom CA bundle for API ECS, Brainstore EC2, and Gateway ECS outbound HTTPS."
+  description = "Optional ARN of an existing AWS Secrets Manager secret containing a PEM-encoded custom CA bundle for API ECS, Brainstore EC2, and Gateway ECS outbound HTTPS. Create the secret before the plan that sets this. A direct reference to a secret created in the same apply fails the plan with Invalid count argument, and so does a string template that holds nothing but that reference. A template with literal text around the reference, such as the ARN prefix followed by the secret's name, works."
   type        = string
   default     = null
 }

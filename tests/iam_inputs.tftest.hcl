@@ -1184,6 +1184,34 @@ run "ignores_transcript_log_group_when_no_exec_or_ssm_gate_is_on" {
   }
 }
 
+# Without a transcript log group, the ECS Exec flags add no policy, so turning
+# them on must not change the hash. Otherwise the stack's plan fails on the hash
+# until security applies a tags-only change.
+run "ignores_ecs_exec_flags_without_transcript_log_group" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                         = "customer"
+    api_ecs_enable_execute_command    = true
+    ai_gateway_enable_execute_command = true
+  }
+
+  assert {
+    condition     = jsonencode(output.policy_inputs) == "{\"deployment_name\":\"bt-test\"}" && aws_iam_role.api_handler[0].tags.BraintrustIAMConfigHash == "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+    error_message = "With no transcript log group, the ECS Exec flags must stay out of the hash."
+  }
+
+  assert {
+    condition = (
+      length(aws_iam_role_policy.api_handler_diagnostics_transcripts) == 0
+      && length(aws_iam_role_policy.gateway_task_diagnostics_transcripts) == 0
+      && length(aws_iam_role_policy.gateway_task_diagnostics_execute_command) == 0
+    )
+    error_message = "With no transcript log group, the ECS Exec flags must add no policy, which is why they stay out of the hash."
+  }
+}
+
 run "includes_transcript_log_group_when_one_gate_is_on" {
   command = plan
   module { source = "./modules/iam" }

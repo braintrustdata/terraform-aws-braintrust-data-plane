@@ -191,10 +191,12 @@ locals {
 #   - The two extra-secret lists stay separate, because they grant different roles.
 #     Only the secret ARN counts, not the environment variable name or a :json-key:
 #     suffix.
-#   - Two inputs only shape a policy when another input turns them on, so each is
-#     null while its gate is off. A leftover value on one side then doesn't fail a
-#     plan whose policies match. Nothing else is nulled, because a wrong entry
-#     would hide a real mismatch. postgres_connection_override_credentials_secret_arn
+#   - Four inputs only shape a policy when another input turns them on, so each is
+#     null or false while its gate is off. A leftover value on one side then doesn't
+#     fail a plan whose policies match. The two ECS Exec flags are gated on the
+#     transcript log group, because without it they add no policy (diagnostics.tf).
+#     enable_brainstore_ec2_ssm isn't, because it also adds the SSM policy. Nothing
+#     else is nulled, because a wrong entry would hide a real mismatch. postgres_connection_override_credentials_secret_arn
 #     isn't gated: scopes.tf uses it without checking use_postgres_connection_override.
 #   - A default value is dropped before hashing. With every input at its default
 #     the hashed JSON is exactly {"deployment_name":"<name>"}, so a later release
@@ -258,7 +260,9 @@ locals {
 
       # Each of these shapes a policy only when its gate is on. They replace the
       # entries of the same name above.
-      existing_quarantine_vpc_id = local.canonical_policy_booleans.enable_quarantine_vpc ? local.canonical_policy_strings.existing_quarantine_vpc_id : null
+      existing_quarantine_vpc_id        = local.canonical_policy_booleans.enable_quarantine_vpc ? local.canonical_policy_strings.existing_quarantine_vpc_id : null
+      api_ecs_enable_execute_command    = local.canonical_policy_strings.diagnostics_transcript_log_group_name != null && local.canonical_policy_booleans.api_ecs_enable_execute_command
+      ai_gateway_enable_execute_command = local.canonical_policy_strings.diagnostics_transcript_log_group_name != null && local.canonical_policy_booleans.ai_gateway_enable_execute_command
       diagnostics_transcript_log_group_name = (
         local.canonical_policy_booleans.api_ecs_enable_execute_command
         || local.canonical_policy_booleans.ai_gateway_enable_execute_command
