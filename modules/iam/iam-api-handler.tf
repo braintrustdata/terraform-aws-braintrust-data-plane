@@ -5,6 +5,7 @@ resource "aws_iam_role" "api_handler" {
   count = var.create_iam ? 1 : 0
 
   name = local.role_names.api_handler
+  path = local.role_paths.api_handler
   assume_role_policy = var.override_api_iam_role_trust_policy != null ? var.override_api_iam_role_trust_policy : jsonencode({ # nosemgrep
     Version = "2012-10-17"
     Statement = concat(
@@ -86,7 +87,7 @@ resource "aws_iam_role" "api_handler" {
     ignore_changes = [name]
 
     precondition {
-      condition = alltrue([
+      condition = !local.is_managed_call || alltrue([
         for arn in [
           local.kms_key_arn,
           var.created_resources.code_bundle_s3_bucket_arn,
@@ -177,7 +178,8 @@ resource "aws_iam_policy" "api_handler" {
   count = var.create_iam ? 1 : 0
 
   name = "${var.deployment_name}-APIHandlerRolePolicy"
-  policy = jsonencode({ # nosemgrep
+  # Keep the actions in step with local.customer_api_handler_policy in scopes.tf.
+  policy = local.is_standalone_call ? local.customer_api_handler_policy : jsonencode({ # nosemgrep
     Statement = concat(
       [
         {
@@ -213,9 +215,9 @@ resource "aws_iam_policy" "api_handler" {
             ] : [],
             # Caller-provided attachment bucket. Grants both bucket-level
             # (List/GetBucket*) and object-level actions on the external bucket.
-            var.existing_attachment_s3_bucket_arn != null && var.existing_attachment_s3_bucket_arn != "" ? [
-              var.existing_attachment_s3_bucket_arn,
-              "${var.existing_attachment_s3_bucket_arn}/*"
+            local.existing_attachment_s3_bucket_arn != null ? [
+              local.existing_attachment_s3_bucket_arn,
+              "${local.existing_attachment_s3_bucket_arn}/*"
           ] : [])
         },
         {
@@ -227,9 +229,9 @@ resource "aws_iam_policy" "api_handler" {
             "kms:GenerateDataKey*",
             "kms:DescribeKey"
           ]
-          Resource = var.existing_brainstore_s3_bucket_kms_key_arn != null ? [
+          Resource = local.existing_brainstore_s3_bucket_kms_key_arn != null ? [
             local.kms_key_arn,
-            var.existing_brainstore_s3_bucket_kms_key_arn,
+            local.existing_brainstore_s3_bucket_kms_key_arn,
           ] : [local.kms_key_arn]
         },
         {
@@ -259,7 +261,7 @@ resource "aws_iam_policy" "api_handler" {
       ] : [],
       # Grant KMS access to the caller-provided attachment bucket key only when
       # it is configured (i.e. the bucket uses SSE-KMS). Omitted otherwise.
-      var.existing_attachment_s3_bucket_kms_key_arn != null && var.existing_attachment_s3_bucket_kms_key_arn != "" ? [
+      local.existing_attachment_s3_bucket_kms_key_arn != null ? [
         {
           Sid    = "AttachmentBucketKMSAccess"
           Effect = "Allow"
@@ -270,7 +272,7 @@ resource "aws_iam_policy" "api_handler" {
             "kms:GenerateDataKey*",
             "kms:DescribeKey"
           ]
-          Resource = var.existing_attachment_s3_bucket_kms_key_arn
+          Resource = local.existing_attachment_s3_bucket_kms_key_arn
         }
       ] : []
     )

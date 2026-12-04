@@ -6,8 +6,9 @@ mock_provider "aws" {
 }
 
 variables {
-  deployment_name   = "bt-test"
-  create_ai_gateway = false
+  region          = "us-east-1"
+  account_id      = "123456789012"
+  deployment_name = "bt-test"
 
   enable_quarantine_vpc = true
 

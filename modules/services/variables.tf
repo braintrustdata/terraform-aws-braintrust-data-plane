@@ -109,6 +109,13 @@ variable "quarantine_pruner_mode" {
   }
 }
 
+variable "manage_lambda_permissions" {
+  type        = bool
+  description = "Write the Lambda permissions that let EventBridge invoke the scheduled functions. Set false when another owner writes the Lambda permissions. The root module sets it from create_iam. These permissions go away in the release after v8.0, together with the EventBridge rules they serve."
+  default     = true
+  nullable    = false
+}
+
 variable "brainstore_enabled" {
   type        = bool
   description = "Whether Brainstore is enabled"

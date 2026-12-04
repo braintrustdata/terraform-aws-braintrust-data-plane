@@ -107,7 +107,12 @@ resource "aws_cloudwatch_event_target" "catchup_etl_target" {
   arn       = aws_lambda_function.catchup_etl.arn
 }
 
+# External IAM mode (create_iam = false) writes no Lambda permission or S3 bucket
+# policy, because security owns them there. The rule above is disabled, so a stack
+# without this permission has no job that needs it.
 resource "aws_lambda_permission" "allow_eventbridge" {
+  count = var.manage_lambda_permissions ? 1 : 0
+
   statement_id  = "AllowEventBridgeInvoke"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.catchup_etl.function_name
