@@ -89,6 +89,14 @@ module "braintrust-data-plane" {
   # Managed sandbox VPC only; accepts /16 through /21 and creates six /24 subnets.
   # loop_runtime_sandbox_vpc_cidr = "10.255.0.0/16"
 
+  # Use an existing RDS instance instead of creating one. The module does not
+  # modify that instance. See the production example for the full comment.
+  # create_database = false
+  # existing_postgres_connection = {
+  #   host                   = "database.example.internal"
+  #   credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-AbCdEf"
+  # }
+
   # Changing this will incur a short downtime.
   postgres_instance_type = "db.r8g.2xlarge"
 

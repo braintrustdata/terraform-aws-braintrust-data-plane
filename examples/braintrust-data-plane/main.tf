@@ -61,6 +61,17 @@ module "braintrust-data-plane" {
   #   host                   = "database.example.internal"
   #   credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-AbCdEf"
   # }
+  #
+  # Use an existing RDS instance instead of creating one. Do not set this
+  # together with postgres_connection_override. The caller allows the module
+  # security groups listed in the README to reach the instance. The module does
+  # not modify the instance, its password, or its security groups.
+  # create_database = false
+  # existing_postgres_connection = {
+  #   host                   = "database.example.internal"
+  #   credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-AbCdEf"
+  #   # credentials_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+  # }
 
   # Changing this will incur a short downtime.
   postgres_instance_type = "db.r8g.2xlarge"

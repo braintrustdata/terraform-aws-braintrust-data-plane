@@ -43,6 +43,7 @@ resource "aws_instance" "bastion" {
     deployment_name             = var.deployment_name
     region                      = data.aws_region.current.region
     database_host               = var.database_host
+    database_port               = var.database_port
     database_secret_arn         = var.database_secret_arn
     redis_url_secret_arn        = var.redis_url_secret_arn
     redis_url_secret_version_id = var.redis_url_secret_version_id
@@ -149,7 +150,7 @@ resource "aws_iam_role_policy" "bastion" {
 
   policy = jsonencode({ # nosemgrep
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect = "Allow"
         Action = [
@@ -210,7 +211,16 @@ resource "aws_iam_role_policy" "bastion" {
         ]
         Resource = [var.kms_key_arn]
       }
-    ]
+      ], var.database_credentials_kms_key_arn == null ? [] : [{
+        Effect   = "Allow"
+        Action   = "kms:Decrypt"
+        Resource = var.database_credentials_kms_key_arn
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "secretsmanager.${data.aws_region.current.region}.amazonaws.com"
+          }
+        }
+    }])
   })
 }
 
