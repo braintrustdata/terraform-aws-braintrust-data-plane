@@ -1,3 +1,31 @@
+# Creates a draft release with the permission manifest attached.
+#
+# If the version check, the lock step, the manifest or the tag check fails, no draft exists. Fix the cause and dispatch
+# the workflow again. If `gh release create` fails after it made the draft, delete the draft with
+# `gh release delete <version> --yes`, then dispatch again. That's safe because a draft has no tag yet. A dispatch skips
+# the lock step's commit when the versions are unchanged.
+#
+# The workflow runs three jobs in order, so the bot token never shares a job with downloaded code:
+#
+# 1. lock-versions checks the inputs, then pushes the lock commit with the bot token. It runs no downloaded tool and
+#    passes the resulting commit to the next jobs. It mints the token only when services_version is set.
+# 2. manifest has a read-only GITHUB_TOKEN and no secrets. It runs the downloaded Terraform and providers, then uploads
+#    the manifest.
+# 3. create-release has no checkout and runs no downloaded toolchain. It checks the tag, downloads and validates the
+#    manifest, and only then mints the bot token and makes the draft.
+#
+# The draft is created with --target at the commit the manifest came from. A fix that lands on main after the draft
+# exists needs a new draft, so delete the draft and dispatch again.
+#
+# Before you publish the draft, check that:
+#
+# 1. the draft has both permission-manifest.json and permission-manifest-versions.json attached.
+# 1. if the release changes module.kms[0].aws_kms_key.braintrust or aws_kms_alias.braintrust, the release notes tell
+#    stacks with the KMS freeze on to run the off/on re-baseline, and why.
+# 1. if the release adds an attribute to local.kms_key_freeze_protected in modules/kms/main.tf, the release notes say that
+#    frozen stacks protect the new attribute only after the off/on re-baseline. Their plans don't fail before that.
+# 1. the release notes are correct.
+
 name: Create Release
 
 on:
@@ -12,63 +40,213 @@ on:
         required: false
         type: string
 
+# Two releases at once would race on the lock commit and the tag. If a third dispatch arrives while one release is
+# running and another is waiting, the waiting run is cancelled, so dispatch releases one at a time.
+concurrency:
+  group: create-release
+  cancel-in-progress: false
+
 jobs:
-  create-release:
-    name: Create Release
+  lock-versions:
+    name: Lock versions
     runs-on: ubuntu-latest
     permissions:
-      id-token: write
-      contents: write
+      contents: read
+    outputs:
+      commit: ${{ steps.head.outputs.commit }}
 
     steps:
+      # Every later step and job uses these inputs, and they gate the other jobs through `needs`.
+      # The check deliberately accepts only vX.Y.Z. The lock history also has `prerelease`, `1.1.22` and the typo
+      # `v.1.1.32`, and those are rejected on purpose.
+      - name: Check the versions
+        env:
+          MODULE_VERSION: ${{ inputs.module_version }}
+          SERVICES_VERSION: ${{ inputs.services_version }}
+        run: |
+          version_pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
+          if ! [[ "$MODULE_VERSION" =~ $version_pattern ]]; then
+            echo "module_version must look like v1.2.3." >&2
+            exit 1
+          fi
+          if [ -n "$SERVICES_VERSION" ] && ! [[ "$SERVICES_VERSION" =~ $version_pattern ]]; then
+            echo "services_version must be empty or look like v1.2.3." >&2
+            exit 1
+          fi
+
+      # The push is the only thing here that needs write access, so nothing else gets the token.
+      - name: Generate GitHub App token
+        if: inputs.services_version != ''
+        uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1.12.0
+        id: bot-token
+        with:
+          app-id: ${{ secrets.GH_BOT_APP_ID }}
+          private-key: ${{ secrets.GH_BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Checkout code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: main
+          # The push step passes the bot token to git itself, so it isn't left in .git/config.
+          persist-credentials: false
+
+      - name: Lock Braintrust service image versions
+        if: inputs.services_version != ''
+        env:
+          SERVICES_VERSION: ${{ inputs.services_version }}
+          BOT_TOKEN: ${{ steps.bot-token.outputs.token }}
+        run: |
+          git config --global user.name "Braintrust Bot"
+          git config --global user.email "braintrust-bot[bot]@users.noreply.github.com"
+          # lock_versions uses only the standard library. Its uv shebang is for running it locally.
+          python3 -I ./lock_versions "$SERVICES_VERSION"
+          git add .
+          if git diff --cached --quiet; then
+            echo "Braintrust service image versions are already at ${SERVICES_VERSION}; skipping commit."
+            exit 0
+          fi
+          git commit -m "Update Braintrust Services versions to ${SERVICES_VERSION}"
+          # The base64 form of the token isn't masked automatically.
+          credential=$(printf 'x-access-token:%s' "$BOT_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::${credential}"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${credential}" push origin main
+
+      # Runs after the lock step, so the next jobs use the commit that step may have just pushed.
+      - name: Record the commit the release comes from
+        id: head
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  # Runs downloaded Terraform and provider binaries, so it has no secrets and no checkout credential.
+  # mise-action still exports the job's read-only GITHUB_TOKEN to them.
+  manifest:
+    name: Generate permission manifest
+    needs: lock-versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ needs.lock-versions.outputs.commit }}
+          # Nothing in this job pushes, so don't leave a credential in .git/config for the downloaded code to read.
+          persist-credentials: false
+
+      - name: Setup Mise
+        uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
+        with:
+          # Keep the version the same in terraform-ci.yml.
+          version: 2026.11.10
+          install_args: "terraform uv"
+
+      - name: Generate permission manifest
+        run: mise run --skip-tools manifest
+
+      - name: Upload permission manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: permission-manifest
+          path: |
+            permission-manifest.json
+            permission-manifest-versions.json
+          if-no-files-found: error
+          # A re-run of the workflow reuses the artifact name.
+          overwrite: true
+
+  # Has no checkout, so nothing from the repository or the manifest job runs here. The artifact is only checked and
+  # attached.
+  create-release:
+    name: Create Release
+    needs: [lock-versions, manifest]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Fail if the release tag points at a different commit
+        # --target only applies when the tag doesn't exist, so a pre-existing tag on another commit would publish the wrong code.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODULE_VERSION: ${{ inputs.module_version }}
+          COMMIT: ${{ needs.lock-versions.outputs.commit }}
+        run: |
+          # The API lists every tag that starts with the version, so keep only the exact ref.
+          tag=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$MODULE_VERSION" \
+            --jq ".[] | select(.ref == \"refs/tags/${MODULE_VERSION}\") | \"\(.object.type) \(.object.sha)\"")
+          if [ -z "$tag" ]; then
+            exit 0
+          fi
+          object_type=${tag% *}
+          tag_commit=${tag#* }
+          # An annotated tag points at a tag object, which points at the commit.
+          while [ "$object_type" = tag ]; do
+            tag=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_commit" --jq '"\(.object.type) \(.object.sha)"')
+            object_type=${tag% *}
+            tag_commit=${tag#* }
+          done
+          if [ "$tag_commit" != "$COMMIT" ]; then
+            echo "The tag ${MODULE_VERSION} already points to ${tag_commit}, not ${COMMIT}." >&2
+            exit 1
+          fi
+
+      - name: Download permission manifest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: permission-manifest
+          path: ${{ runner.temp }}/permission-manifest
+
+      - name: Check the permission manifest files
+        env:
+          MANIFEST_DIR: ${{ runner.temp }}/permission-manifest
+        run: |
+          # Count the entries with one character each, so a file name that contains a newline still counts once.
+          entry_count=$(find "$MANIFEST_DIR" -mindepth 1 -printf '.' | wc -c)
+          manifest="$MANIFEST_DIR/permission-manifest.json"
+          versions="$MANIFEST_DIR/permission-manifest-versions.json"
+          if [ "$entry_count" -ne 2 ] || [ ! -f "$manifest" ] || [ -L "$manifest" ] || [ ! -f "$versions" ] || [ -L "$versions" ]; then
+            echo "The artifact must hold exactly two regular files, permission-manifest.json and permission-manifest-versions.json." >&2
+            find "$MANIFEST_DIR" -mindepth 1 >&2
+            exit 1
+          fi
+          # jq empty accepts a zero-byte file, null and several documents in one file, so slurp
+          # each file, require exactly one JSON value, and check the fields a reader relies on.
+          if ! jq -e -s 'length == 1 and (.[0] | type == "object" and (.schema_version | type == "string" and length > 0) and (.profiles | type == "array" and length > 0) and (.placeholders | type == "array"))' "$manifest" > /dev/null; then
+            echo "permission-manifest.json must hold one JSON object with schema_version, a nonempty profiles list and a placeholders list." >&2
+            exit 1
+          fi
+          if ! jq -e -s 'length == 1 and (.[0] | type == "object" and (.terraform_version | type == "string" and length > 0) and (.provider_selections | type == "object" and length > 0))' "$versions" > /dev/null; then
+            echo "permission-manifest-versions.json must hold one JSON object with terraform_version and a nonempty provider_selections." >&2
+            exit 1
+          fi
+
       - name: Generate GitHub App token
         uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1.12.0
         id: bot-token
         with:
           app-id: ${{ secrets.GH_BOT_APP_ID }}
           private-key: ${{ secrets.GH_BOT_APP_PRIVATE_KEY }}
-
-      - name: Checkout code
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        with:
-          token: ${{ steps.bot-token.outputs.token }}
-          ref: main
-
-      - name: Install the latest version of uv
-        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
-
-      - name: Lock Braintrust service image versions
-        if: inputs.services_version != ''
-        run: |
-          git config --global user.name "Braintrust Bot"
-          git config --global user.email "braintrust-bot[bot]@users.noreply.github.com"
-          ./lock_versions ${{ inputs.services_version }}
-          git add .
-          if git diff --cached --quiet; then
-            echo "Braintrust service image versions are already at ${{ inputs.services_version }}; skipping commit."
-            exit 0
-          fi
-          git commit -m "Update Braintrust Services versions to ${{ inputs.services_version }}"
-          git push origin main
+          permission-contents: write
 
       - name: Create GitHub Release
-        run: |
-          if [ "${{ inputs.services_version }}" != "" ]; then
-            cat > release_notes.md << EOF
-
-          ## Braintrust Services
-          * Updated Braintrust service image versions to \`${{ inputs.services_version }}\`
-          EOF
-            gh release create ${{ inputs.module_version }} \
-              --draft \
-              --generate-notes \
-              --notes-file release_notes.md \
-              --title "${{ inputs.module_version }}"
-          else
-            gh release create ${{ inputs.module_version }} \
-              --draft \
-              --generate-notes \
-              --title "${{ inputs.module_version }}"
-          fi
         env:
           GH_TOKEN: ${{ steps.bot-token.outputs.token }}
+          MODULE_VERSION: ${{ inputs.module_version }}
+          SERVICES_VERSION: ${{ inputs.services_version }}
+          COMMIT: ${{ needs.lock-versions.outputs.commit }}
+          MANIFEST_DIR: ${{ runner.temp }}/permission-manifest
+        run: |
+          release_args=(--repo "$GITHUB_REPOSITORY" --draft --target "$COMMIT" --generate-notes --title "$MODULE_VERSION")
+          if [ -n "$SERVICES_VERSION" ]; then
+            notes_file="$RUNNER_TEMP/release_notes.md"
+            cat > "$notes_file" << EOF
+
+          ## Braintrust Services
+          * Updated Braintrust service image versions to \`${SERVICES_VERSION}\`
+          EOF
+            release_args+=(--notes-file "$notes_file")
+          fi
+          gh release create "$MODULE_VERSION" \
+            "$MANIFEST_DIR/permission-manifest.json" "$MANIFEST_DIR/permission-manifest-versions.json" \
+            "${release_args[@]}"

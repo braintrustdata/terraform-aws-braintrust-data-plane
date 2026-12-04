@@ -323,6 +323,7 @@ This is the checklist for the [Scheduler change](#scheduled-jobs-move-to-eventbr
    - `iam:PassRole` on the four `<deployment_name>-*ScheduleRole` roles, with `iam:PassedToService` set to `scheduler.amazonaws.com`
    - The IAM actions that create those four roles: `iam:CreateRole`, `iam:GetRole`, `iam:TagRole`, `iam:PutRolePolicy`, `iam:GetRolePolicy`, `iam:ListRolePolicies` and `iam:ListAttachedRolePolicies` on `role/<deployment_name>-*ScheduleRole`. Grant `iam:DeleteRolePolicy`, `iam:ListInstanceProfilesForRole`, `iam:DeleteRole` and `iam:UntagRole` on the same roles too. Without them, a role that was created but failed its read is tainted, and the replace that the fix-forward apply plans fails, as does a later destroy. `UntagRole` is needed when you remove a custom tag. If your deployer's IAM grants list role names, add these four names. If you set `permissions_boundary_arn`, `iam:CreateRole` must also allow that boundary.
    - The EventBridge rule permissions you already have: `events:PutRule`, `events:DescribeRule`, `events:PutTargets`, `events:ListTargetsByRule`, `events:TagResource`, `events:UntagResource` and `events:ListTagsForResource` on `rule/<deployment_name>-*-schedule`. Keep them, because v8.0 updates the rules. The release after v8.0 also needs `events:RemoveTargets` and `events:DeleteRule` to delete them.
+   - `kms:DescribeKey` on the managed key, if you turn on `enable_kms_key_freeze`. Use the key's ARN (or `key/*`) as the IAM resource, not the alias ARN. A deployer that can already read the key needs nothing new.
 1. Confirm that nothing above the invocation roles blocks `lambda:InvokeFunction` on the cron functions. That means your `permissions_boundary_arn`, if you set one, and any service control policy or resource control policy on the account. Once its schedule exists, each rule is disabled, so a schedule that can't invoke stops that job. The schedules are created and every delivery fails. Scheduler retries each event for up to 24 hours under the retry policy, if the error is retryable, and then drops it. This isn't established for `AccessDenied`. The [boundary simulation](#check-the-permissions-boundary) below covers the boundary.
 1. Note each cron function's Lambda `Errors` over the last day, as a baseline for the checks after the apply. Some jobs already error on new or idle stacks. AutomationCron times out on fresh sandboxes, so a nonzero error count alone isn't a cutover failure.
 1. Confirm the stack is on v7.3.0 or later and a v7 `terraform plan` is clean. [Rollback](#rollback) covers the state backup.
@@ -788,6 +789,8 @@ This should only happen on a stack that applied a pre-release head without the m
 
 A plain `terraform destroy` works on every stack, because the marker's check doesn't run on destroy plans.
 
+If `enable_kms_key_freeze` is on, a destroy that stops after it deleted the KMS alias fails on the next try, because the guard's lookup can't read `alias/braintrust/<deployment_name>`. Set `enable_kms_key_freeze = false` and destroy again, or turn the guard off in an apply before you destroy. A key that's already scheduled for deletion doesn't block a destroy. Its alias still exists, so the lookup reads it, and the lookup's `PendingDeletion` postcondition doesn't run on a destroy plan. See [Optional KMS freeze guard](#optional-kms-freeze-guard).
+
 On an external stack, destroy this stack before your security team deletes the roles. The lookups run on destroy plans too, and a lookup that can't find its role fails the destroy plan, so deleting the roles first blocks the destroy. The lookups' postconditions don't run on a destroy plan, so a tag mismatch alone doesn't block it. If your security team already deleted them, it re-runs its apply to create them again, and then you destroy.
 
 ### Downgrading
@@ -844,3 +847,53 @@ Removed outputs. `services-common` no longer creates these roles, so its outputs
 | `services-common` | `quarantine_function_role_arn` | `quarantine_function_role_arn` |
 
 **Note** - The `moved` blocks live in the root module's `moved_state.tf`, and Terraform applies them only to the root module's own addresses. If you call a child module directly, your state has the old addresses and the root blocks don't reach them. Add your own `moved` blocks that map each old address to wherever you create the resource now, or the next apply destroys and recreates it. The root module's `moved_state.tf` is the complete list of addresses to move. The table above has one row per role, but each role also has policies and attachments that need their own blocks.
+
+## Optional KMS freeze guard
+
+`enable_kms_key_freeze` defaults to `false`. When you turn it on, the module adds a guard that fails any plan whose configuration would change the module-created KMS key or its alias. It also adds a plan-time lookup that fails the plan when the key is scheduled for deletion.
+
+Turn it on in a later apply after the v8 upgrade, not in the upgrade apply itself. A guard created in an apply can't block changes planned in that same apply: its stored values aren't known until it exists, so the check passes and the change goes through. That's why you turn it on in a later apply, and why you should read the key and alias entries in the plan that turns it on. Turn it on only against a plan that shows no key or alias changes.
+
+On a new stack, turn it on in an apply after the first one, not in the apply that creates the key. This is a permanent rule, not a temporary one. The deletion lookup reads the key through its alias, `alias/braintrust/<deployment_name>`, and on a new stack the alias doesn't exist until the first apply creates it, so a plan that turns the guard on in that apply fails.
+
+Once it's on, any plan whose configuration changes the key policy, description, enabled state, whether rotation is on, tags (including provider `default_tags`), alias, or an argument that forces key replacement fails at plan time. The error names the attribute that changed. For a value that isn't long, it shows the stored and the planned values too.
+
+The deletion lookup calls `kms:DescribeKey` through the alias. Use the key's ARN (or `key/*`) as the IAM resource, not the alias ARN. A deployer that can already read the key needs nothing new.
+
+If a plan fails reading `alias/braintrust/<deployment_name>` with the guard on, one of three things is true:
+
+- The key doesn't exist yet. Turn the guard on in a later apply.
+- The alias was deleted. Check the key before you turn the guard off, because with the guard off the plan creates a new key if the old one is scheduled for deletion. Do these first:
+  1. Get the key ARN from `terraform state show 'module.kms[0].aws_kms_key.braintrust'`.
+  1. Run `aws kms describe-key --key-id <key ARN>`.
+  1. If the key is `PendingDeletion`, run `aws kms cancel-key-deletion --key-id <key ARN>` and `aws kms enable-key --key-id <key ARN>`.
+  1. Turn `enable_kms_key_freeze` off and read the plan. It must show only the alias create and the removal of the guard and the lookup. If it creates or replaces `aws_kms_key.braintrust`, stop.
+
+  Apply that plan, which recreates the alias, then turn the guard back on against a plan with no key or alias changes.
+- The key's deletion finished. AWS deletes a key's aliases with it, so the read fails the same way. That key can't be recovered. A new key is the only option, and it's a decision to make knowingly, because everything encrypted with the old key is lost.
+
+To make an agreed change, set `enable_kms_key_freeze = false`, apply, make the change and apply it, then set the flag back to `true` against a plan with no key or alias changes. You don't need any state commands. `terraform destroy` still works with the guard on.
+
+A module release that changes the key policy fails a frozen stack's plan until you run the off/on cycle. A release that adds a protected attribute doesn't fail the plan. The new attribute isn't protected on a stack that was frozen before that release, and it takes effect after you run the off/on cycle. The release notes say when that applies.
+
+The guard has limits. These are documented, not blocked:
+
+- Out-of-band drift in the attributes the module configures is planned back to the configuration, and the guard doesn't block that. If rotation is disabled outside Terraform, the next plan turns it back on and the guard doesn't block that. If your deployer's IAM policy denies `kms:PutKeyPolicy`, `kms:DisableKey`, `kms:ScheduleKeyDeletion`, `kms:UpdateAlias`, `kms:DeleteAlias`, `kms:EnableKeyRotation`, `kms:DisableKeyRotation`, `kms:TagResource` and `kms:UntagResource` on the key and alias, that apply fails with `AccessDenied`.
+- A rotation period changed outside Terraform isn't detected or restored, because the module doesn't set it.
+- A key scheduled for deletion outside Terraform isn't planned back. A key in `PendingDeletion` is already unusable, so the data plane is likely degraded now, and the deletion window is 7 days. The plan would create a new key and move the alias to it, so with the guard on, a plan-time check fails first. It tells you to run `aws kms cancel-key-deletion --key-id <key ARN>` and `aws kms enable-key --key-id <key ARN>`, then plan again. Don't apply a plan that creates a new key. A key whose deletion has finished can't be recovered. AWS deletes its aliases with it, so the plan fails reading the alias.
+- If you change the alias outside Terraform and also delete the old key, the lookup finds the new key, which is enabled, so it doesn't fail. The old key drops out of state and the plan replaces it, with only the unknown `key_id` checks left to run at apply.
+- Running `-replace` or `taint` on the key replaces it before the guard fails. Read a `-replace` plan for dependent replacements first, because resources that take the key ARN can be replaced in the same apply. What happens next depends on whether your deployer has the deny above:
+  - **With the deny:** `ScheduleKeyDeletion` fails before a new key exists. The old key stays Enabled and in state, and there's nothing to cancel.
+  - **Without the deny:** the old key goes to PendingDeletion, a new key is created and the alias moves to it, and then the guard fails. Recover within the 7-day deletion window:
+
+    1. Run `CancelKeyDeletion` and `EnableKey` on the old key.
+    1. Remove the new key from state, and import the old key's ID at `module.kms[0].aws_kms_key.braintrust`.
+    1. Point the alias back at the old key.
+    1. Find the resources that took the new key's ARN, and plan them back to the old one.
+    1. Retire the new key once nothing uses it.
+- `kms_key_arn` is rejected while the flag is on, because the guard protects only the key this module creates.
+- A caller key policy that's unknown at plan time is checked only at apply, after the key policy updates.
+- Putting `depends_on` on your call to this module makes the key policy unknown at plan time whenever that dependency has changes, so the guard checks only at apply, after the policy updates. The deletion lookup is also read only at apply in that case, so a key scheduled for deletion isn't caught at plan. Don't use `depends_on` on the module call while the guard is on.
+- Turning the flag off, state edits, targeted runs and stale saved plans also bypass the guard.
+- `-replace` on `module.kms[0].terraform_data.kms_key_freeze[0]` in the same apply as a key change bypasses it too. The guard is created again from the new values, so the plan and the apply both pass, and the changed values become the new baseline.
+- A `terraform destroy` reads the alias too. If a destroy stops after it deleted the alias and you run it again, the second run fails reading `alias/braintrust/<deployment_name>`. Set `enable_kms_key_freeze = false` and destroy again. Better, turn the guard off in an apply before you destroy.
