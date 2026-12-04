@@ -248,12 +248,6 @@ variable "billing_telemetry_log_level" {
   }
 }
 
-variable "permissions_boundary_arn" {
-  type        = string
-  description = "ARN of the IAM permissions boundary to apply to all IAM roles created by this module"
-  default     = null
-}
-
 variable "code_bundle_bucket_arn" {
   type        = string
   description = "The ARN of the code bundle bucket"
@@ -262,6 +256,38 @@ variable "code_bundle_bucket_arn" {
 variable "api_security_group_id" {
   type        = string
   description = "The ID of the security group for the API and other lambdas"
+}
+
+variable "automation_cron_role_arn" {
+  type        = string
+  description = "ARN of the AutomationCron execution role. Pass the automation_cron_role_arn output of modules/iam so the function waits for the role's policies."
+}
+
+variable "billing_cron_role_arn" {
+  type        = string
+  description = "ARN of the BillingCron execution role. Pass the billing_cron_role_arn output of modules/iam so the function waits for the role's policies."
+}
+
+variable "catchup_etl_role_arn" {
+  type        = string
+  description = "ARN of the CatchupETL execution role. Pass the catchup_etl_role_arn output of modules/iam so the function waits for the role's policies."
+}
+
+variable "migrate_database_role_arn" {
+  type        = string
+  description = "ARN of the database migration function's execution role. Pass the migrate_database_role_arn output of modules/iam so the function waits for the role's policies."
+}
+
+variable "quarantine_pruner_role_arn" {
+  type        = string
+  description = "ARN of the quarantine pruner's execution role. Required when enable_quarantine_pruner is true. Pass the quarantine_pruner_role_arn output of modules/iam."
+  default     = null
+}
+
+variable "quarantine_warmup_role_arn" {
+  type        = string
+  description = "ARN of the quarantine warmup function's execution role. Required when use_quarantine_vpc is true. Pass the quarantine_warmup_role_arn output of modules/iam."
+  default     = null
 }
 
 variable "quarantine_invoke_role_arn" {
