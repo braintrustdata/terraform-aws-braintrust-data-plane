@@ -829,9 +829,102 @@ variable "enable_loop_runtime" {
   }
 }
 
+variable "enable_sandbox_service" {
+  type        = bool
+  default     = true
+  description = "Run Loop Runtime's sandboxes on Sandbox Service (Firecracker). Requires create_sandbox_service. No effect while Loop Runtime is disabled. Existing deployments on Lambda MicroVMs set it to false until they migrate; see MIGRATION_V8.md. Lambda files and processes are not migrated."
+  validation {
+    condition     = !var.enable_sandbox_service || var.create_sandbox_service || !var.enable_loop_runtime
+    error_message = "enable_sandbox_service requires create_sandbox_service."
+  }
+}
+
+variable "create_sandbox_service" {
+  type        = bool
+  default     = true
+  description = "Deploy the Sandbox Service fleet (EKS cluster, workers and installers) for Loop Runtime. No effect while Loop Runtime is disabled. Loop uses it only when enable_sandbox_service is true."
+}
+
+variable "create_loop_runtime_microvm" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Create the Lambda MicroVM sandbox infrastructure for Loop Runtime. Existing deployments on Lambda MicroVMs set it to true until they migrate; set it back to false after Loop uses Sandbox Service and running MicroVMs have expired. See MIGRATION_V8.md."
+  validation {
+    condition     = var.create_loop_runtime_microvm || var.enable_sandbox_service || !var.enable_loop_runtime
+    error_message = "create_loop_runtime_microvm = false requires enable_sandbox_service, because Loop Runtime needs a sandbox backend."
+  }
+}
+
+variable "sandbox_worker_instance_types" {
+  type        = list(string)
+  default     = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
+  description = "Sandbox worker instance types with local NVMe and nested virtualization, in EKS launch priority order. Availability depends on region and AZ."
+}
+
+variable "sandbox_checkpoint_retention_days" {
+  type        = number
+  default     = 14
+  description = "Days before Sandbox Service checkpoint objects expire. Shared base-image chunks are retained; expired checkpoints start a fresh sandbox."
+}
+
+variable "sandbox_service_operator_role_arn" {
+  type        = string
+  default     = null
+  description = "Optional trusted IAM role for administering the private sandbox EKS cluster."
+}
+
+variable "sandbox_service_authorized_security_groups" {
+  type        = map(string)
+  default     = {}
+  description = "Additional named security groups allowed to reach sandbox workers on TCP 9400 and the private Kubernetes API on TCP 443."
+}
+
+variable "sandbox_service_existing_private_subnet_1_id" {
+  type        = string
+  default     = null
+  description = "Dedicated sandbox private subnet 1 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes and subnet network ACLs."
+  validation {
+    condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_1_id) != "", false)
+    error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
+  }
+  validation {
+    condition     = var.sandbox_service_existing_private_subnet_1_id == null || (!var.create_vpc && try(trimspace(var.sandbox_service_existing_private_subnet_1_id) != "", false))
+    error_message = "Sandbox Service existing subnet IDs must be nonempty and are only used with create_vpc = false."
+  }
+}
+
+variable "sandbox_service_existing_private_subnet_2_id" {
+  type        = string
+  default     = null
+  description = "Dedicated sandbox private subnet 2 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes and subnet network ACLs."
+  validation {
+    condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_2_id) != "", false)
+    error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
+  }
+  validation {
+    condition     = var.sandbox_service_existing_private_subnet_2_id == null || (!var.create_vpc && try(trimspace(var.sandbox_service_existing_private_subnet_2_id) != "", false))
+    error_message = "Sandbox Service existing subnet IDs must be nonempty and are only used with create_vpc = false."
+  }
+}
+
+variable "sandbox_service_existing_private_subnet_3_id" {
+  type        = string
+  default     = null
+  description = "Dedicated sandbox private subnet 3 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes and subnet network ACLs."
+  validation {
+    condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_3_id) != "", false)
+    error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
+  }
+  validation {
+    condition     = var.sandbox_service_existing_private_subnet_3_id == null || (!var.create_vpc && try(trimspace(var.sandbox_service_existing_private_subnet_3_id) != "", false))
+    error_message = "Sandbox Service existing subnet IDs must be nonempty and are only used with create_vpc = false."
+  }
+}
+
 variable "loop_runtime_version_override" {
   type        = string
-  description = "Override the Loop runtime and MicroVM guest version. Restricted sandbox egress requires Loop runtime 2.16.0 or later. Null uses the module's default version."
+  description = "Override the shared Loop Runtime and sandbox release tag, including Sandbox Service images, chart and bootstrap when enabled, or the Lambda MicroVM guest otherwise. Restricted sandbox egress requires Loop runtime 2.16.0 or later. Null uses the module's default version."
   default     = null
 }
 
@@ -1473,6 +1566,22 @@ variable "braintrust_api_extra_secrets" {
     ]))) == 0
     error_message = "Do not reuse a module-owned secret name in braintrust_api_extra_secrets."
   }
+}
+
+variable "function_secret_keys" {
+  description = "Optional Secrets Manager secret containing the JSON keyring for FUNCTION_SECRET_KEY. Defaults to the legacy key; redeploy consumers after secret updates."
+  type = object({
+    secret_arn = string
+  })
+  default = null
+}
+
+variable "service_token_secret_keys" {
+  description = "Optional Secrets Manager secret containing the JSON keyring for SERVICE_TOKEN_SECRET_KEY. Defaults to the legacy key; redeploy consumers after secret updates."
+  type = object({
+    secret_arn = string
+  })
+  default = null
 }
 
 variable "custom_ca_bundle_secret_arn" {

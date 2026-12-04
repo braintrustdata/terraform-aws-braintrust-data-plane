@@ -89,6 +89,14 @@ locals {
   use_existing_brainstore_license_secret = var.existing_brainstore_license_key_secret != null
   brainstore_license_key_kms_key_arn     = !var.use_deployment_mode_external_eks && local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.kms_key_arn : null
   create_brainstore_license_secret       = !var.use_deployment_mode_external_eks && !local.use_existing_brainstore_license_secret
+  # Sandbox Service reads the license itself, so it needs the key that encrypts
+  # it: the caller's key for an existing secret, the deployment key otherwise.
+  sandbox_service_license_kms_key_arn = local.use_existing_brainstore_license_secret ? local.brainstore_license_key_kms_key_arn : local.kms_key_arn
+  # Each sandbox flag has one job: create_* owns infrastructure lifetime and
+  # enable_sandbox_service selects Loop's backend.
+  create_sandbox_service      = local.create_loop_runtime && var.create_sandbox_service
+  create_loop_runtime_microvm = local.create_loop_runtime && var.create_loop_runtime_microvm
+  use_sandbox_service         = local.create_sandbox_service && var.enable_sandbox_service
   brainstore_license_key_secret_arn = !var.use_deployment_mode_external_eks ? (
     local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.arn : aws_secretsmanager_secret.brainstore_license_key[0].arn
   ) : ""
@@ -233,9 +241,10 @@ module "main_vpc" {
   source = "./modules/vpc"
   count  = var.create_vpc ? 1 : 0
 
-  deployment_name = var.deployment_name
-  vpc_name        = "main"
-  vpc_cidr        = var.vpc_cidr
+  deployment_name        = var.deployment_name
+  vpc_name               = "main"
+  create_sandbox_subnets = local.create_sandbox_service
+  vpc_cidr               = var.vpc_cidr
 
   public_subnet_1_cidr                 = cidrsubnet(var.vpc_cidr, 3, 0)
   public_subnet_1_az                   = local.public_subnet_1_az
@@ -250,6 +259,7 @@ module "main_vpc" {
   enable_brainstore_ec2_ssm            = var.enable_brainstore_ec2_ssm
   s3_vpc_endpoint_resource_org_ids     = var.s3_vpc_endpoint_resource_org_ids
   s3_vpc_endpoint_resource_account_ids = var.s3_vpc_endpoint_resource_account_ids
+  sandbox_service_chart_object_arn     = local.create_sandbox_service ? module.sandbox_service[0].chart_object_arn : null
   custom_tags                          = local.all_custom_tags
   permissions_boundary_arn             = var.permissions_boundary_arn
   flow_log                             = local.main_vpc_flow_log
@@ -360,6 +370,8 @@ module "storage" {
   create_brainstore_s3_bucket                    = var.create_brainstore_s3_bucket
   existing_brainstore_s3_bucket_arn              = var.existing_brainstore_s3_bucket_arn
   brainstore_s3_bucket_retention_days            = var.brainstore_s3_bucket_retention_days
+  create_sandbox_filesystems_bucket              = local.create_sandbox_service
+  sandbox_checkpoint_retention_days              = var.sandbox_checkpoint_retention_days
   s3_additional_allowed_origins                  = var.s3_additional_allowed_origins
   s3_code_bundle_additional_allowed_origins      = var.s3_code_bundle_additional_allowed_origins
   s3_lambda_responses_additional_allowed_origins = var.s3_lambda_responses_additional_allowed_origins
@@ -433,7 +445,8 @@ module "services" {
   kms_key_arn                         = local.kms_key_arn
   permissions_boundary_arn            = var.permissions_boundary_arn
   api_security_group_id               = module.services_common.api_security_group_id
-  function_tools_secret_key           = module.services_common.function_tools_secret_key
+  function_tools_secret_key           = local.function_secret_key
+  service_token_secret_key            = local.service_token_secret_key
   quarantine_invoke_role_arn          = module.services_common.quarantine_invoke_role_arn
   quarantine_function_role_arn        = module.services_common.quarantine_function_role_arn
   quarantine_lambda_security_group_id = module.services_common.quarantine_lambda_security_group_id
@@ -567,7 +580,7 @@ module "loop_runtime_alb" {
 
 module "loop_runtime_sandbox_aws_microvm" {
   source = "./modules/loop-runtime-sandbox-aws-microvm"
-  count  = local.create_loop_runtime ? 1 : 0
+  count  = local.create_loop_runtime_microvm ? 1 : 0
 
   deployment_name          = var.deployment_name
   permissions_boundary_arn = var.permissions_boundary_arn
@@ -592,6 +605,56 @@ module "loop_runtime_sandbox_aws_microvm" {
 
   kms_key_arn = local.kms_key_arn
   custom_tags = local.all_custom_tags
+}
+
+module "sandbox_service" {
+  source = "./modules/sandbox-service"
+  count  = local.create_sandbox_service ? 1 : 0
+
+  version_tag = local.loop_runtime_version
+
+  deployment_name = var.deployment_name
+  vpc_id          = local.main_vpc_id
+  private_subnet_ids = var.create_vpc ? module.main_vpc[0].sandbox_private_subnet_ids : [
+    var.sandbox_service_existing_private_subnet_1_id,
+    var.sandbox_service_existing_private_subnet_2_id,
+    var.sandbox_service_existing_private_subnet_3_id,
+  ]
+  data_plane_subnet_ids = local.main_vpc_private_subnet_ids
+  authorized_security_groups = merge(var.sandbox_service_authorized_security_groups, {
+    "Loop Runtime" = module.loop_runtime_ecs[0].task_security_group_id
+  })
+  operator_role_arn                     = var.sandbox_service_operator_role_arn
+  checkpoint_bucket_id                  = module.storage.sandbox_filesystems_bucket_id
+  checkpoint_bucket_arn                 = module.storage.sandbox_filesystems_bucket_arn
+  checkpoint_bucket_kms_key_arn         = local.kms_key_arn
+  instance_types                        = var.sandbox_worker_instance_types
+  permissions_boundary_arn              = var.permissions_boundary_arn
+  log_retention_days                    = var.loop_runtime_log_retention_days
+  custom_tags                           = local.all_custom_tags
+  brainstore_license_key_secret_arn     = local.brainstore_license_key_secret_arn
+  brainstore_license_key_secret_version = local.brainstore_license_key_secret_version
+  brainstore_license_key_kms_key_arn    = local.sandbox_service_license_kms_key_arn
+  monitoring_telemetry                  = var.monitoring_telemetry
+  internal_observability_enabled        = local.enable_internal_observability
+  internal_observability_env_name       = var.internal_observability_env_name
+}
+
+locals {
+  # Any target group change redeploys Loop's ECS service. Sandbox Service is
+  # attached when Loop switches to it, so deploying the fleet beside Lambda
+  # does not restart Loop. MicroVMs stay attached while their infrastructure
+  # exists, so running MicroVMs keep outbound access after the switch.
+  # Distinct keys make removing a backend destroy its port 4002 rule before the
+  # security group it references. The MicroVM key matches existing state.
+  sandbox_egress_gateway_target_group_arns = merge(
+    local.use_sandbox_service ? { "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_target_group_arn } : {},
+    local.create_loop_runtime_microvm ? { "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_target_group_arn } : {},
+  )
+  sandbox_egress_gateway_security_groups = merge(
+    local.use_sandbox_service ? { "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_security_group_id } : {},
+    local.create_loop_runtime_microvm ? { "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_security_group_id } : {},
+  )
 }
 
 module "loop_runtime_ecs" {
@@ -631,18 +694,28 @@ module "loop_runtime_ecs" {
     "API" = module.api_ecs[0].alb_security_group_id
   } : {}
 
-  sandbox_egress_gateway_target_group_arn = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_target_group_arn
-  sandbox_egress_gateway_authorized_security_groups = {
-    "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_security_group_id
-  }
+  sandbox_egress_gateway_target_group_arns          = local.sandbox_egress_gateway_target_group_arns
+  sandbox_egress_gateway_authorized_security_groups = local.sandbox_egress_gateway_security_groups
 
-  sandbox_env_vars                 = module.loop_runtime_sandbox_aws_microvm[0].sandbox_env_vars
-  additional_task_role_policy_json = module.loop_runtime_sandbox_aws_microvm[0].task_role_policy_json
+  sandbox_service = var.enable_sandbox_service ? {
+    endpoint              = module.sandbox_service[0].endpoint
+    image                 = module.sandbox_service[0].sandbox_image
+    egress_gateway_url    = "http://${module.sandbox_service[0].egress_gateway_dns_name}:4002"
+    client_tls_secret_arn = module.sandbox_service[0].client_tls_secret_arn
+    cluster_name          = module.sandbox_service[0].cluster_name
+    kubernetes_api_url    = module.sandbox_service[0].kubernetes_api_url
+    kubernetes_ca         = module.sandbox_service[0].kubernetes_ca
+  } : null
+  sandbox_env_vars                 = var.enable_sandbox_service ? {} : module.loop_runtime_sandbox_aws_microvm[0].sandbox_env_vars
+  additional_task_role_policy_json = var.enable_sandbox_service ? jsonencode({ Version = "2012-10-17", Statement = [] }) : module.loop_runtime_sandbox_aws_microvm[0].task_role_policy_json
 
   database_url_secret_arn     = local.database_url_secret_arn
   redis_url_secret_arn        = module.redis.redis_url_secret_arn
   redis_url_secret_version_id = module.redis.redis_url_secret_version_id
   function_tools_secret_arn   = module.services_common.function_tools_secret_arn
+
+  function_secret_keys_secret_arn = local.function_keyring_secret_arn
+  service_token_secret_arn        = local.service_token_keyring_secret_arn
 
   brainstore_s3_bucket_name        = module.storage.brainstore_bucket_id
   brainstore_s3_bucket_arn         = module.storage.brainstore_bucket_arn
@@ -679,6 +752,17 @@ module "loop_runtime_ecs" {
   custom_tags = local.all_custom_tags
 }
 
+resource "aws_vpc_security_group_egress_rule" "sandbox_egress_gateway_to_loop" {
+  count                        = local.create_sandbox_service ? 1 : 0
+  security_group_id            = module.sandbox_service[0].egress_gateway_security_group_id
+  referenced_security_group_id = module.loop_runtime_ecs[0].task_security_group_id
+  from_port                    = 4002
+  to_port                      = 4002
+  ip_protocol                  = "tcp"
+  description                  = "Sandbox egress gateway access to Loop runtime"
+  tags                         = merge(local.all_custom_tags, { BraintrustDeploymentName = var.deployment_name })
+}
+
 module "api_ecs" {
   source = "./modules/api-ecs"
   count  = local.create_ecs_api ? 1 : 0
@@ -708,6 +792,9 @@ module "api_ecs" {
   function_tools_secret_arn    = module.services_common.function_tools_secret_arn
   custom_ca_bundle_secret_arn  = var.custom_ca_bundle_secret_arn
   custom_ca_bundle_kms_key_arn = var.custom_ca_bundle_kms_key_arn
+
+  function_secret_keys_secret_arn = local.function_keyring_secret_arn
+  service_token_secret_arn        = local.service_token_keyring_secret_arn
 
   # Brainstore
   brainstore_hostname                   = module.brainstore[0].dns_name
@@ -865,6 +952,8 @@ module "services_common" {
   vpc_id                                     = local.main_vpc_id
   kms_key_arn                                = local.kms_key_arn
   database_secret_arn                        = local.postgres_credentials_secret_arn
+  function_secret_arn                        = !var.use_deployment_mode_external_eks ? local.function_keyring_secret_arn : null
+  service_token_secret_arn                   = !var.use_deployment_mode_external_eks ? local.service_token_keyring_secret_arn : null
   brainstore_license_key_secret_arn          = local.brainstore_license_key_secret_arn
   brainstore_license_key_kms_key_arn         = local.brainstore_license_key_kms_key_arn
   internal_observability_api_key_secret_arn  = local.internal_observability_api_key_secret_arn
@@ -933,7 +1022,8 @@ module "brainstore" {
   database_host                                 = local.postgres_host
   database_port                                 = module.database.postgres_database_port
   database_secret_arn                           = local.postgres_credentials_secret_arn
-  service_token_secret_arn                      = module.services_common.function_tools_secret_arn
+  function_secret_arn                           = local.function_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.function_keyring_secret_arn
+  service_token_secret_arn                      = local.service_token_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.service_token_keyring_secret_arn
   custom_ca_bundle_secret_arn                   = var.custom_ca_bundle_secret_arn
   brainstore_s3_bucket_arn                      = module.storage.brainstore_bucket_arn
   lambda_responses_s3_bucket_arn                = module.storage.lambda_responses_bucket_arn

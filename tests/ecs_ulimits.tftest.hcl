@@ -142,6 +142,16 @@ run "api_ecs_containers_have_one_million_nofile_limit" {
     ])
     error_message = "API ECS REDIS_URL secrets must pin the Secrets Manager version id in valueFrom."
   }
+
+  assert {
+    condition = alltrue([
+      for task in [aws_ecs_task_definition.braintrust_api, aws_ecs_task_definition.braintrust_api_ingest, aws_ecs_task_definition.braintrust_api_background] : alltrue([
+        for name in ["FUNCTION_SECRET_KEY", "SERVICE_TOKEN_SECRET_KEY"] :
+        one([for s in jsondecode(task.container_definitions)[0].secrets : s.valueFrom if s.name == name]) == var.function_tools_secret_arn
+      ])
+    ])
+    error_message = "Without keyring overrides, ECS must retain the legacy secret for both families."
+  }
 }
 
 run "gateway_containers_have_one_million_nofile_limit" {
@@ -298,7 +308,7 @@ run "loop_runtime_containers_have_one_million_nofile_limit" {
     internal_observability_api_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:datadog"
     internal_observability_env_name           = "test"
 
-    sandbox_egress_gateway_target_group_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/loop-egress/1234567890123456"
+    sandbox_egress_gateway_target_group_arns = { "Loop Sandbox Egress Gateway" = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/loop-egress/1234567890123456" }
   }
 
   assert {
@@ -329,5 +339,15 @@ run "loop_runtime_containers_have_one_million_nofile_limit" {
       )
     ])
     error_message = "Loop Redis URL secrets must pin the Secrets Manager version id in valueFrom."
+  }
+
+  assert {
+    condition = alltrue([
+      for task in [aws_ecs_task_definition.loop_runtime] : alltrue([
+        for name in ["FUNCTION_SECRET_KEY", "SERVICE_TOKEN_SECRET_KEY"] :
+        one([for s in jsondecode(task.container_definitions)[0].secrets : s.valueFrom if s.name == name]) == var.function_tools_secret_arn
+      ])
+    ])
+    error_message = "Without keyring overrides, ECS must retain the legacy secret for both families."
   }
 }

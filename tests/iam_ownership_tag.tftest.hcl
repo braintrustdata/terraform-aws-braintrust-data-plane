@@ -559,7 +559,7 @@ run "tags_loop_runtime_ecs_roles_with_braintrust_owner" {
     internal_observability_enabled            = true
     internal_observability_api_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:datadog"
     internal_observability_env_name           = "test"
-    sandbox_egress_gateway_target_group_arn   = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/loop-egress/1234567890123456"
+    sandbox_egress_gateway_target_group_arns  = { "Loop Sandbox Egress Gateway" = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/loop-egress/1234567890123456" }
     brainstore_license_key_secret_arn         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
     brainstore_license_key_secret_version     = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     brainstore_license_key_kms_key_arn        = "arn:aws:kms:us-east-1:123456789012:key/license"

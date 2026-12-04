@@ -13,6 +13,11 @@ mock_provider "http" {
 }
 
 variables {
+  # Lambda MicroVM sandboxes, as v7 stacks pin them before upgrading. Sandbox
+  # Service behavior is covered in sandbox_service_network.tftest.hcl.
+  create_sandbox_service             = false
+  enable_sandbox_service             = false
+  create_loop_runtime_microvm        = true
   braintrust_org_name                = "test-org"
   primary_org_name                   = "test-org"
   deployment_name                    = "bt-test"

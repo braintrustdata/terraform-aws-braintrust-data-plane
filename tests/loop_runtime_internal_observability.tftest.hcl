@@ -13,7 +13,7 @@ variables {
   target_group_arn                              = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bt-test-loop/1111111111111111"
   alb_security_group_id                         = "sg-11111111111111111"
   loop_runtime_http_listener_arn                = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/bt-test-loop/1111111111111111/1111111111111111"
-  sandbox_egress_gateway_target_group_arn       = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bt-test-loop-egress/2222222222222222"
+  sandbox_egress_gateway_target_group_arns      = { "Loop Sandbox Egress Gateway" = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bt-test-loop-egress/2222222222222222" }
   database_url_secret_arn                       = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database"
   redis_url_secret_arn                          = "arn:aws:secretsmanager:us-east-1:123456789012:secret:redis"
   redis_url_secret_version_id                   = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"

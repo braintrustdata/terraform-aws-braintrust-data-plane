@@ -83,6 +83,17 @@
       "address": "module\\.gateway_ecs\\[0\\]\\.aws_iam_role_policy\\.usage_event_kms_access",
       "actions": ["create"],
       "reason": "main #527 lets the gateway use the usage-event KMS key through S3."
+    },
+    {
+      "address": "module\\.services\\[0\\]\\.aws_lambda_function\\.automation_cron",
+      "actions": ["update"],
+      "changed_attributes": ["environment"],
+      "reason": "main #525 passes SERVICE_TOKEN_SECRET_KEY to the automation cron, which falls back to the function tools key when no service-token keyring is set."
+    },
+    {
+      "address": "output\\.sandbox_service_(checkpoint_store|private_subnet_ids)",
+      "actions": ["create"],
+      "reason": "New Sandbox Service outputs: the checkpoint URI, and the dedicated subnets (empty without Sandbox Service)."
     }
   ]
 }

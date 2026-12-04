@@ -178,14 +178,19 @@ variable "loop_runtime_http_listener_arn" {
   nullable    = true
 }
 
-variable "sandbox_egress_gateway_target_group_arn" {
-  type        = string
-  description = "Egress gateway target group for the runtime's port 4002."
+variable "sandbox_egress_gateway_target_group_arns" {
+  type        = map(string)
+  description = "Egress gateway target groups for the runtime's port 4002, keyed by sandbox backend. Each backend stays attached while its sandboxes can run."
+
+  validation {
+    condition     = length(var.sandbox_egress_gateway_target_group_arns) > 0
+    error_message = "At least one sandbox egress gateway target group is required."
+  }
 }
 
 variable "sandbox_egress_gateway_authorized_security_groups" {
   type        = map(string)
-  description = "Security groups allowed to reach the tasks on port 4002."
+  description = "Security groups allowed to reach the tasks on port 4002, keyed by a stable caller name. Use a new key when the group changes so Terraform removes the old rule before deleting that group."
   default     = {}
 }
 
@@ -221,6 +226,18 @@ variable "redis_url_secret_version_id" {
 variable "function_tools_secret_arn" {
   type        = string
   description = "Secrets Manager ARN of the function-tools/service-token secret (SERVICE_TOKEN_SECRET_KEY / FUNCTION_SECRET_KEY)."
+}
+
+variable "function_secret_keys_secret_arn" {
+  type        = string
+  description = "Optional function keyring secret ARN. Defaults to function_tools_secret_arn."
+  default     = null
+}
+
+variable "service_token_secret_arn" {
+  type        = string
+  description = "Optional service token secret ARN. Defaults to function_tools_secret_arn."
+  default     = null
 }
 
 variable "brainstore_s3_bucket_name" {
@@ -420,4 +437,18 @@ variable "authorized_security_groups" {
   type        = map(string)
   description = "Additional load balancer security groups that can access the application port."
   default     = {}
+}
+
+variable "sandbox_service" {
+  type = object({
+    endpoint              = string
+    image                 = string
+    egress_gateway_url    = string
+    client_tls_secret_arn = string
+    cluster_name          = string
+    kubernetes_api_url    = string
+    kubernetes_ca         = string
+  })
+  default     = null
+  description = "Optional Sandbox Service connection. Null keeps the Lambda backend; TLS is injected only into the ECS initialization container."
 }

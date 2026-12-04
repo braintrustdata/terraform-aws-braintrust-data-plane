@@ -1,0 +1,54 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
+"""Build the Sandbox Service installer package, or check that it is current.
+
+The module ships the zip so Terraform needs no archive provider. Callers that
+run `terraform init -lockfile=readonly` with a fixed provider lock can then
+upgrade without lock changes. The zip holds only installer.py, stored without
+compression and with fixed metadata, so the same source always produces the
+same bytes.
+
+Usage: build-sandbox-installer [--check]
+"""
+
+import io
+import sys
+import zipfile
+from pathlib import Path
+
+INSTALLER = Path(__file__).resolve().parent.parent / "modules" / "sandbox-service" / "installer"
+SOURCE = INSTALLER / "installer.py"
+PACKAGE = INSTALLER / "installer.zip"
+
+
+def build() -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
+        entry = zipfile.ZipInfo("installer.py", date_time=(1980, 1, 1, 0, 0, 0))
+        entry.external_attr = 0o100644 << 16
+        entry.create_system = 3
+        archive.writestr(entry, SOURCE.read_bytes())
+    return buffer.getvalue()
+
+
+def main() -> int:
+    package = build()
+    if sys.argv[1:] == ["--check"]:
+        if not PACKAGE.exists() or PACKAGE.read_bytes() != package:
+            print(f"{PACKAGE.relative_to(INSTALLER.parent.parent.parent)} is stale; run scripts/build-sandbox-installer", file=sys.stderr)
+            return 1
+        print("Sandbox Service installer package matches installer.py.")
+        return 0
+    if sys.argv[1:]:
+        print(__doc__, file=sys.stderr)
+        return 2
+    PACKAGE.write_bytes(package)
+    print(f"Wrote {PACKAGE.relative_to(INSTALLER.parent.parent.parent)}.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

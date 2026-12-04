@@ -22,17 +22,24 @@ uv run scripts/prepare-upgrade-fixture
 terraform init -backend=false -upgrade
 uv run scripts/check-loop-network-dependencies
 uv run scripts/check-brainstore-autoscaling
+uv run scripts/check-brainstore-keyrings
 uv run scripts/check-iam-ownership-tags
 uv run scripts/check-iam-ownership-tags --self-test
+uv run scripts/build-sandbox-installer --check
 uv run scripts/check-upgrade-plan
 # Proves the check above rejects a workload on the wrong role or a policy on the wrong bucket.
 uv run scripts/check-upgrade-plan --self-test
 """
 
 [tasks.test]
-description = "Run script checks and mocked Terraform plan smoke tests (no AWS credentials required)"
-depends = ["check-scripts"]
+description = "Run script checks, mocked Terraform plan smoke tests and installer unit tests (no AWS credentials required)"
+depends = ["check-scripts", "test-installer"]
 run = "terraform test"
+
+[tasks.test-installer]
+description = "Run the Sandbox Service installer unit tests"
+# The Lambda runtime provides boto3; tests also need the TLS library it downloads.
+run = "uv run --python 3.13 --with boto3 --with cryptography python -m unittest discover -s modules/sandbox-service/installer"
 
 [tasks.validate]
 description = "Validate the Terraform module and example code"

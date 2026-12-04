@@ -1,66 +1,21 @@
 {
   "allowed_changes": [
     {
-      "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
-      "actions": ["update"],
-      "changed_attributes": ["container_definitions"],
-      "reason": "main bumps Braintrust services to v2.25.0, so the API image tag changes from v2.24.0."
-    },
-    {
-      "address": "module\\.gateway_ecs\\[0\\]\\.aws_ecs_task_definition\\.gateway",
-      "actions": ["update"],
-      "changed_attributes": ["container_definitions"],
-      "reason": "main bumps Braintrust services to v2.25.0, so the gateway image tag changes from v2.24.0."
-    },
-    {
       "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",
       "actions": ["update"],
       "changed_attributes": ["user_data"],
-      "reason": "main bumps Braintrust services to v2.25.0, so BRAINSTORE_RELEASE_VERSION in user data changes from v2.24.0."
+      "reason": "main #509 keeps ImageMagick off Brainstore hosts and #545 lets BRAINSTORE_ENABLE_SWAP=false disable swap, both in Brainstore user data."
     },
     {
-      "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_service\\.braintrust_api(_background|_ingest)?",
+      "address": "module\\.services\\[0\\]\\.aws_lambda_function\\.automation_cron",
       "actions": ["update"],
-      "changed_attributes": ["deployment_maximum_percent"],
-      "reason": "main #518 sets deployment_maximum_percent explicitly. The default, 200, matches the ECS default, so the running services don't change."
+      "changed_attributes": ["environment"],
+      "reason": "main #525 passes SERVICE_TOKEN_SECRET_KEY to the automation cron, which falls back to the function tools key when no service-token keyring is set."
     },
     {
-      "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\"POST:/(function/invoke|v1/function/\\*/invoke)\"\\]",
+      "address": "output\\.sandbox_service_(checkpoint_store|private_subnet_ids)",
       "actions": ["create"],
-      "reason": "main #517 routes function invocations to the background API pool."
-    },
-    {
-      "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\".+\"\\]",
-      "actions": ["update"],
-      "changed_attributes": ["tags"],
-      "reason": "main #506 adds the module's tags to the API ALB listener rules."
-    },
-    {
-      "address": "module\\.api_ecs\\[0\\]\\.terraform_data\\.database_migration",
-      "actions": ["create"],
-      "reason": "main #422 holds the API ECS services until the database migration invocation finishes."
-    },
-    {
-      "address": "module\\.database\\.aws_db_instance\\.main",
-      "actions": ["update"],
-      "changed_attributes": ["apply_immediately"],
-      "reason": "main #515 sets apply_immediately explicitly. The default, false, matches the provider default."
-    },
-    {
-      "address": "module\\.database\\.aws_db_parameter_group\\.main",
-      "actions": ["update"],
-      "changed_attributes": ["parameter"],
-      "reason": "main #524 sets apply_method on every default parameter. The values don't change, and immediate is already how RDS applies these dynamic parameters."
-    },
-    {
-      "address": "module\\.gateway_ecs\\[0\\]\\.aws_iam_role_policy\\.usage_event_wal_markers",
-      "actions": ["create"],
-      "reason": "main #522 lets the gateway read and write usage-event WAL markers."
-    },
-    {
-      "address": "module\\.gateway_ecs\\[0\\]\\.aws_iam_role_policy\\.usage_event_kms_access",
-      "actions": ["create"],
-      "reason": "main #527 lets the gateway use the usage-event KMS key through S3."
+      "reason": "New Sandbox Service outputs: the checkpoint URI, and the dedicated subnets (empty without Sandbox Service)."
     }
   ]
 }

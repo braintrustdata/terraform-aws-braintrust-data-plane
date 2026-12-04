@@ -39,6 +39,8 @@ module "braintrust-data-plane" {
   # When true, disables lambdas, ec2, and ingress submodules.
   # It assumes an EKS deployment is being done outside of terraform.
   use_deployment_mode_external_eks = true
+  # function_secret_keys and service_token_secret_keys
+  # are ignored in this mode. Configure the keyring environment variables in Helm.
   # brainstore_automation_writer_min_capacity, brainstore_automation_writer_max_capacity,
   # brainstore_automation_writer_target_cpu_utilization, and
   # brainstore_automation_writer_target_memory_utilization apply only to module-managed EC2, not EKS.
@@ -46,6 +48,21 @@ module "braintrust-data-plane" {
   # Loop runtime is not supported with external EKS deployments.
   enable_voice_sessions = false
   enable_loop_runtime   = false
+  # Sandbox Service also requires the module-managed Loop runtime.
+  enable_sandbox_service = true
+  # Loop sandboxes default to Sandbox Service (Firecracker). Stacks still on
+  # Lambda MicroVMs pin the v7 values before upgrading; see MIGRATION_V8.md.
+  create_sandbox_service                     = true
+  create_loop_runtime_microvm                = false
+  sandbox_worker_instance_types              = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
+  sandbox_checkpoint_retention_days          = 14
+  sandbox_service_operator_role_arn          = null
+  sandbox_service_authorized_security_groups = {}
+  # With create_vpc = false, supply three dedicated worker subnets.
+  sandbox_service_existing_private_subnet_1_id = null
+  sandbox_service_existing_private_subnet_2_id = null
+  sandbox_service_existing_private_subnet_3_id = null
+
   # Managed sandbox VPC only; accepts /16 through /21 and creates six /24 subnets.
   # loop_runtime_sandbox_vpc_cidr = "10.255.0.0/16"
 
