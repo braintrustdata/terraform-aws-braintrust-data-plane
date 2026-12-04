@@ -322,6 +322,50 @@ run "scopes_the_postgres_override_secrets_in_the_standalone_call" {
   }
 }
 
+# The managed call's keyring entries are covered in iam_roles.tftest.hcl and
+# license_brainstore_iam.tftest.hcl.
+run "grants_the_keyrings_by_exact_arn_in_the_standalone_call" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    function_secret_keys      = { secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf" }
+    service_token_secret_keys = { secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf" }
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.api_ecs_task_execution_secrets[0].policy).Statement[1].Resource == [
+      "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf",
+      "arn:aws:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf",
+    ]
+    error_message = "API ECS execution must read both keyrings by exact ARN in its caller statement."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.brainstore_secrets_access[0].policy).Statement[1].Resource == [
+      "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf",
+      "arn:aws:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf",
+    ]
+    error_message = "Brainstore on EC2 must read both keyrings by exact ARN in its caller statement."
+  }
+}
+
+run "keeps_the_keyrings_off_the_standalone_brainstore_role_on_external_eks" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    use_deployment_mode_external_eks = true
+    function_secret_keys             = { secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf" }
+    service_token_secret_keys        = { secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf" }
+  }
+
+  assert {
+    condition     = length(jsondecode(aws_iam_role_policy.brainstore_secrets_access[0].policy).Statement) == 1 && !strcontains(aws_iam_role_policy.brainstore_secrets_access[0].policy, "keyring")
+    error_message = "External EKS takes the keyrings from Helm, so the Brainstore role must not read them."
+  }
+}
+
 run "keeps_exact_arns_in_the_managed_call" {
   command = plan
   module { source = "./modules/iam" }

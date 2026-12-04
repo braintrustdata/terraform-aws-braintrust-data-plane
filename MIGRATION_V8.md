@@ -49,7 +49,7 @@ If you skip that step, a stack that still sets `use_global_ai_gateway_origin` fa
 
 Every role carries a tag that is built from the hashed inputs (see [Region and input-hash tags](#region-and-input-hash-tags)). Terraform sees that tag as configuration on every role, whether or not it ends up set, so each role, and each role ARN output, now depends on every hashed input. A resource of yours that reads a role ARN output and feeds a hashed input back into the module is a cycle on v8, where it planned on v7. For example, a customer KMS key whose policy grants `module.braintrust.quarantine_function_role_arn` and is passed as `kms_key_arn`.
 
-The symptom is `Error: Cycle`, and the cycle names a role output and a hashed input. The hashed inputs are `deployment_name`, the feature gates, `kms_key_arn`, the custom CA, license secret, Brainstore bucket and attachment bucket inputs and their keys, `existing_quarantine_vpc_id`, the Postgres override secret, `diagnostics_transcript_log_group_name`, the extra secrets and `ai_gateway_usage_signing_key`. The must-match table under [External IAM mode](#securitys-standalone-call) lists them all.
+The symptom is `Error: Cycle`, and the cycle names a role output and a hashed input. The hashed inputs are `deployment_name`, the feature gates, `kms_key_arn`, the custom CA, license secret, Brainstore bucket and attachment bucket inputs and their keys, `existing_quarantine_vpc_id`, the Postgres override secret, `diagnostics_transcript_log_group_name`, the extra secrets, the `function_secret_keys` and `service_token_secret_keys` keyrings, and `ai_gateway_usage_signing_key`. The must-match table under [External IAM mode](#securitys-standalone-call) lists them all.
 
 The fix is to grant by condition and not read the output. Give the key policy statement the account root as its principal, and limit it to the role with a condition:
 
@@ -647,6 +647,8 @@ module "braintrust_iam" {
   # braintrust_api_extra_secrets          = []
   # ai_gateway_extra_secrets              = []
   # ai_gateway_usage_signing_key          = null
+  # function_secret_keys                  = null
+  # service_token_secret_keys             = null
   # diagnostics_transcript_log_group_name = "/braintrust/braintrust/diagnostics"
 
   # Standalone only. This stack rejects both lists in external mode.
@@ -667,7 +669,7 @@ Both calls must match on these inputs. A mismatch gives roles that don't fit the
 | `override_iam_names` | This module's `override_iam_names`. | The role lookups, for names and paths |
 | `use_deployment_mode_external_eks` | Leave it `false` on both. External mode rejects external EKS. | The inputs hash |
 | `enable_quarantine_vpc`, `enable_quarantine_pruner` | The same inputs on this module. | The inputs hash |
-| `braintrust_api_extra_secrets`, `ai_gateway_extra_secrets`, `ai_gateway_usage_signing_key` | The same inputs on this module. The execution roles read these secrets, and the gateway task role signs with this key. | The inputs hash |
+| `braintrust_api_extra_secrets`, `ai_gateway_extra_secrets`, `function_secret_keys`, `service_token_secret_keys`, `ai_gateway_usage_signing_key` | The same inputs on this module. The execution roles read these secrets, the Brainstore role reads the keyrings when Brainstore runs on EC2, and the gateway task role signs with this key. | The inputs hash |
 | `enable_brainstore_ec2_ssm`, `brainstore_enable_export`, `api_ecs_enable_execute_command`, `ai_gateway_enable_execute_command`, `diagnostics_transcript_log_group_name` | The same inputs on this module. | The inputs hash |
 | `kms_key_arn`, `existing_quarantine_vpc_id` | The same inputs on this module. | The inputs hash |
 | `custom_ca_bundle_secret_arn` and `custom_ca_bundle_kms_key_arn`, `existing_brainstore_license_key_secret`, `existing_brainstore_s3_bucket_arn` and `existing_brainstore_s3_bucket_kms_key_arn` | The same inputs on this module. | The inputs hash |

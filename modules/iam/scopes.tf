@@ -131,7 +131,7 @@ locals {
   caller_kms_key_arns_with_bucket_keys = compact([local.caller_kms_key_arn, local.existing_brainstore_s3_bucket_kms_key_arn])
 
   # The caller-supplied lists that one policy joins, named so the policy reads as a sentence.
-  api_ecs_caller_secret_arns     = compact(concat([local.custom_ca_bundle_secret_arn], local.existing_license_secret_arns, local.braintrust_api_extra_secret_arns))
+  api_ecs_caller_secret_arns     = compact(concat([local.function_secret_keys_secret_arn, local.service_token_secret_keys_secret_arn, local.custom_ca_bundle_secret_arn], local.existing_license_secret_arns, local.braintrust_api_extra_secret_arns))
   api_ecs_caller_kms_key_arns    = compact(concat(local.caller_kms_key_arns, [local.custom_ca_bundle_kms_key_arn, local.brainstore_license_key_kms_key_arn]))
   gateway_module_secret_arns     = concat(local.observability_secret_arn_patterns, local.license_secret_arn_patterns)
   gateway_caller_secret_arns     = concat(local.existing_license_secret_arns, local.ai_gateway_extra_secret_arns)
@@ -351,7 +351,7 @@ locals {
   )
   brainstore_caller_secret_arns = compact(concat(
     [local.postgres_connection_override_credentials_secret_arn],
-    local.create_brainstore_ec2 ? concat(local.existing_license_secret_arns, [local.custom_ca_bundle_secret_arn]) : [],
+    local.create_brainstore_ec2 ? concat(local.existing_license_secret_arns, [local.custom_ca_bundle_secret_arn, local.function_secret_keys_secret_arn, local.service_token_secret_keys_secret_arn]) : [],
   ))
   customer_brainstore_secrets_access_policy = jsonencode({
     Version = "2012-10-17"
