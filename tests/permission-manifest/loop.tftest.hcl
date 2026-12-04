@@ -163,6 +163,7 @@ run "loop_runtime_ecs" {
     function_tools_secret_arn               = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-tools"
     brainstore_s3_bucket_name               = "bt-manifest-brainstore"
     brainstore_s3_bucket_arn                = "arn:aws-manifest:s3:::bt-manifest-brainstore"
+    brainstore_s3_bucket_kms_key_arn        = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000004"
     code_bundle_bucket                      = "bt-manifest-code"
     code_bundle_bucket_arn                  = "arn:aws-manifest:s3:::bt-manifest-code"
     brainstore_reader_url                   = "http://brainstore.example.internal:9000"

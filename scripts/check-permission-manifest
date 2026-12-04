@@ -235,6 +235,8 @@ SENTINELS = [
         "${input:external_attachment_s3_bucket_kms_key_arn}",
     ),
     (f"{SECRET}postgres-credentials-AbCdEf", "${input:postgres_connection_override_credentials_secret_arn}"),
+    (f"{SECRET}api-extra-AbCdEf", "${input:braintrust_api_extra_secret_arn}"),
+    (f"{SECRET}gateway-extra-AbCdEf", "${input:ai_gateway_extra_secret_arn}"),
     (f"{KEY}00000000-0000-0000-0000-000000000007", "${input:ai_gateway_usage_signing_key_arn}"),
     # Module validation requires arn:aws:iam:: on these two, so they keep the real partition.
     ("arn:aws:iam::210987654321:role/braintrust-export", "${input:s3_export_assume_role_arn}"),
