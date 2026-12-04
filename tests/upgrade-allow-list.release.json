@@ -83,6 +83,27 @@
       "address": "module\\.gateway_ecs\\[0\\]\\.aws_iam_role_policy\\.usage_event_kms_access",
       "actions": ["create"],
       "reason": "main #527 lets the gateway use the usage-event KMS key through S3."
+    },
+    {
+      "address": "module\\.services\\[0\\]\\.aws_lambda_function\\.automation_cron",
+      "actions": ["update"],
+      "changed_attributes": ["environment"],
+      "reason": "main #525 passes SERVICE_TOKEN_SECRET_KEY to the automation cron, which falls back to the function tools key when no service-token keyring is set."
+    },
+    {
+      "address": "module\\.storage\\.aws_s3_bucket(_lifecycle_configuration|_ownership_controls|_policy|_server_side_encryption_configuration)?\\.sandbox_filesystems",
+      "actions": ["create"],
+      "reason": "Sandbox Service adds a private, encrypted checkpoint bucket. Every stack creates it so sandbox checkpoints survive turning Loop or Sandbox Service off; it stays empty without Loop."
+    },
+    {
+      "address": "module\\.storage\\.aws_s3_bucket_public_access_block\\.sandbox_filesystems\\[0\\]",
+      "actions": ["create"],
+      "reason": "The checkpoint bucket's public access block, created with manage_s3_public_access_block like the module's other buckets."
+    },
+    {
+      "address": "output\\.sandbox_service_(checkpoint_store|private_subnet_ids)",
+      "actions": ["create"],
+      "reason": "New Sandbox Service outputs: the checkpoint URI, and the dedicated subnets (empty without Sandbox Service)."
     }
   ]
 }
