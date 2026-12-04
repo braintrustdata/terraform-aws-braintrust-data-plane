@@ -210,7 +210,16 @@ jobs:
             find "$MANIFEST_DIR" -mindepth 1 >&2
             exit 1
           fi
-          jq empty "$manifest" "$versions"
+          # jq empty accepts a zero-byte file, null and several documents in one file, so slurp
+          # each file, require exactly one JSON value, and check the fields a reader relies on.
+          if ! jq -e -s 'length == 1 and (.[0] | type == "object" and (.schema_version | type == "string" and length > 0) and (.profiles | type == "array" and length > 0) and (.placeholders | type == "array"))' "$manifest" > /dev/null; then
+            echo "permission-manifest.json must hold one JSON object with schema_version, a nonempty profiles list and a placeholders list." >&2
+            exit 1
+          fi
+          if ! jq -e -s 'length == 1 and (.[0] | type == "object" and (.terraform_version | type == "string" and length > 0) and (.provider_selections | type == "object" and length > 0))' "$versions" > /dev/null; then
+            echo "permission-manifest-versions.json must hold one JSON object with terraform_version and a nonempty provider_selections." >&2
+            exit 1
+          fi
 
       - name: Generate GitHub App token
         uses: actions/create-github-app-token@d72941d797fd3113feb6b93fd0dec494b13a2547 # v1.12.0

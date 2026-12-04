@@ -235,6 +235,7 @@ SENTINELS = [
         "${input:external_attachment_s3_bucket_kms_key_arn}",
     ),
     (f"{SECRET}postgres-credentials-AbCdEf", "${input:postgres_connection_override_credentials_secret_arn}"),
+    (f"{KEY}00000000-0000-0000-0000-000000000007", "${input:ai_gateway_usage_signing_key_arn}"),
     # Module validation requires arn:aws:iam:: on these two, so they keep the real partition.
     ("arn:aws:iam::210987654321:role/braintrust-export", "${input:s3_export_assume_role_arn}"),
     ("arn:aws:iam::210987654321:role/braintrust-bedrock", "${input:ai_gateway_bedrock_assume_role_arn}"),
@@ -261,7 +262,11 @@ GENERIC_SENTINELS = [
 PLACEHOLDER = re.compile(r"\$\{(?:input|role|binding):[^}]+\}")
 # A `manifest-` value that no pass resolved. The lookbehind skips words that merely
 # end in "manifest", but a hyphenated deployment name such as bt-manifest-x still matches.
-LEFTOVER = re.compile(rf"(?<![A-Za-z0-9]){OVERRIDE_PREFIX}|{MANIFEST_PARTITION}")
+# The generation files also number their test KMS keys 00000000-0000-0000-0000-00000000000N.
+# Once the generic pass rewrites the partition, account and region, one with no sentinel
+# would read as a real key ID, so a surviving one fails too.
+TEST_KEY_ID = "00000000-0000-0000-0000-"
+LEFTOVER = re.compile(rf"(?<![A-Za-z0-9]){OVERRIDE_PREFIX}|{MANIFEST_PARTITION}|{TEST_KEY_ID}[0-9]{{12}}")
 # An override value ends its ARN or id with the override name.
 OVERRIDE_VALUE = re.compile(rf"(?:^|[/:]){OVERRIDE_PREFIX}[^/:]+$")
 
@@ -655,7 +660,10 @@ def check_leftovers(where: str, text: str, substitutions: Substitutions, errors:
     leftovers = substitutions.left_in(text)
     leftovers |= {match.group(0) for match in LEFTOVER.finditer(text)}
     for value in sorted(leftovers):
-        errors.append(f"{where}: {value!r} is left after substitution, so an override value didn't resolve to a role or binding.")
+        errors.append(
+            f"{where}: {value!r} is left after substitution, so an override value didn't resolve to a role or binding, "
+            "or a test input has no entry in SENTINELS."
+        )
 
 
 def build_profile(
@@ -877,6 +885,12 @@ def self_test() -> list[str]:
     expected = {"StringEquals": {"aws:SourceArn": ["a"], "aws:SourceAccount": ["b"]}, "StringLike": {"aws:SourceArn": ["c"]}}
     if errors or document is None or document["Statement"][0]["Condition"] != expected:
         failures.append(f"keeps conditions that differ in test or variable: got {errors or document}")
+
+    # A test key with no sentinel, after the generic pass has rewritten everything around it.
+    errors = []
+    check_leftovers("example", 'arn:${input:partition}:kms:${input:region}:${input:account_id}:key/00000000-0000-0000-0000-000000000099', Substitutions(), errors)
+    if len(errors) != 1 or "000000000099" not in errors[0]:
+        failures.append(f"rejects a test key ID with no sentinel: expected one error naming it, got {errors or 'no errors'}")
 
     return failures
 

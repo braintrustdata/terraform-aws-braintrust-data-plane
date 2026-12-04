@@ -791,7 +791,7 @@ This should only happen on a stack that applied a pre-release head without the m
 
 A plain `terraform destroy` works on every stack, because the marker's check doesn't run on destroy plans.
 
-If `enable_kms_key_freeze` is on, a destroy that stops after it deleted the KMS alias fails on the next try, because the guard's lookup can't read `alias/braintrust/<deployment_name>`. A destroy also fails on that lookup when the key is already scheduled for deletion. In both cases, set `enable_kms_key_freeze = false` and destroy again, or for a key in `PendingDeletion` cancel the deletion first. You can also turn the guard off in an apply before you destroy. See [Optional KMS freeze guard](#optional-kms-freeze-guard).
+If `enable_kms_key_freeze` is on, a destroy that stops after it deleted the KMS alias fails on the next try, because the guard's lookup can't read `alias/braintrust/<deployment_name>`. Set `enable_kms_key_freeze = false` and destroy again, or turn the guard off in an apply before you destroy. A key that's already scheduled for deletion doesn't block a destroy. Its alias still exists, so the lookup reads it, and the lookup's `PendingDeletion` postcondition doesn't run on a destroy plan. See [Optional KMS freeze guard](#optional-kms-freeze-guard).
 
 On an external stack, destroy this stack before your security team deletes the roles. The lookups run on destroy plans too, and a lookup that can't find its role fails the destroy plan, so deleting the roles first blocks the destroy. The lookups' postconditions don't run on a destroy plan, so a tag mismatch alone doesn't block it. If your security team already deleted them, it re-runs its apply to create them again, and then you destroy.
 
@@ -898,4 +898,5 @@ The guard has limits. These are documented, not blocked:
 - A caller key policy that's unknown at plan time is checked only at apply, after the key policy updates.
 - Putting `depends_on` on your call to this module makes the key policy unknown at plan time whenever that dependency has changes, so the guard checks only at apply, after the policy updates. The deletion lookup is also read only at apply in that case, so a key scheduled for deletion isn't caught at plan. Don't use `depends_on` on the module call while the guard is on.
 - Turning the flag off, state edits, targeted runs and stale saved plans also bypass the guard.
+- `-replace` on `module.kms[0].terraform_data.kms_key_freeze[0]` in the same apply as a key change bypasses it too. The guard is created again from the new values, so the plan and the apply both pass, and the changed values become the new baseline.
 - A `terraform destroy` reads the alias too. If a destroy stops after it deleted the alias and you run it again, the second run fails reading `alias/braintrust/<deployment_name>`. Set `enable_kms_key_freeze = false` and destroy again. Better, turn the guard off in an apply before you destroy.
