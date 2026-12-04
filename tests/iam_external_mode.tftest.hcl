@@ -246,8 +246,14 @@ run "rejects_external_eks_in_external_mode" {
 run "rejects_loop_runtime_in_external_mode" {
   command = plan
 
+  # Pins Loop to its v7 Lambda sandboxes, so Sandbox Service, which needs its own
+  # subnets and lookups, stays out of this plan and only the external mode
+  # rejection fails.
   variables {
-    enable_loop_runtime = true
+    enable_loop_runtime         = true
+    create_sandbox_service      = false
+    enable_sandbox_service      = false
+    create_loop_runtime_microvm = true
   }
 
   expect_failures = [var.create_iam]
