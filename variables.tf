@@ -1940,6 +1940,17 @@ variable "brainstore_writer_instance_count" {
   default     = 1
 }
 
+variable "enable_brainstore_writer_permit_autoscaling" {
+  type        = bool
+  description = "Scale dedicated EC2 Brainstore writers on compaction backlog and indexing permit utilization. Requires writer permit metrics every minute."
+  default     = false
+
+  validation {
+    condition     = !var.enable_brainstore_writer_permit_autoscaling || (var.brainstore_writer_instance_count > 0 && !var.use_deployment_mode_external_eks)
+    error_message = "Writer permit autoscaling requires a dedicated EC2 writer pool."
+  }
+}
+
 variable "brainstore_writer_instance_type" {
   type        = string
   description = "The instance type to use for the Brainstore writer nodes"
