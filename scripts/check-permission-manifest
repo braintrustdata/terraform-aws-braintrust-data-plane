@@ -138,7 +138,12 @@ PROFILE_FILES = [
         [
             Profile("loop_microvm", "loop-runtime-sandbox-aws-microvm"),
             Profile("loop_runtime_ecs", "loop-runtime-ecs"),
+            Profile("loop_runtime_ecs_sandbox_service", "loop-runtime-ecs"),
         ],
+    ),
+    GenerationFile(
+        "sandbox_service.tftest.hcl",
+        [Profile("sandbox_service_cluster_and_installer", "sandbox-service")],
     ),
 ]
 
@@ -160,12 +165,14 @@ SCANNED_TYPES = [resource_type for resource_type in DOCUMENT_KINDS if resource_t
 POLICY_ENDPOINTS = [
     ("vpc", "s3"),
     ("loop-runtime-sandbox-aws-microvm", "loop_runtime_microvm"),
+    ("sandbox-service", "secrets_manager"),
 ]
 # Resource types whose names look like they carry a policy but that hold no document,
 # or none that this manifest covers: scaling policies, and the reconcilers that only
-# list the policies a role may have.
+# list the policies a role may have, and EKS access policy associations, which name an
+# AWS-managed EKS access policy by ARN.
 NON_DOCUMENT_POLICY_TYPES = re.compile(
-    r"aws_appautoscaling_policy|aws_autoscaling_policy|aws_cloudfront_\w+_policy|aws_iam_role_policies_exclusive"
+    r"aws_appautoscaling_policy|aws_autoscaling_policy|aws_cloudfront_\w+_policy|aws_eks_access_policy_association|aws_iam_role_policies_exclusive"
 )
 # Roles are checked by their id in build_substitutions. These types need a per-address
 # `manifest-` ARN, because nothing else tells two of them apart.
@@ -237,6 +244,8 @@ SENTINELS = [
     (f"{SECRET}postgres-credentials-AbCdEf", "${input:postgres_connection_override_credentials_secret_arn}"),
     (f"{SECRET}api-extra-AbCdEf", "${input:braintrust_api_extra_secret_arn}"),
     (f"{SECRET}gateway-extra-AbCdEf", "${input:ai_gateway_extra_secret_arn}"),
+    (f"{SECRET}function-keyring-AbCdEf", "${input:function_secret_keys_secret_arn}"),
+    (f"{SECRET}service-token-keyring-AbCdEf", "${input:service_token_secret_keys_secret_arn}"),
     (f"{KEY}00000000-0000-0000-0000-000000000007", "${input:ai_gateway_usage_signing_key_arn}"),
     # Module validation requires arn:aws:iam:: on these two, so they keep the real partition.
     ("arn:aws:iam::210987654321:role/braintrust-export", "${input:s3_export_assume_role_arn}"),
@@ -254,6 +263,21 @@ SENTINELS = [
 # would hide a value that shouldn't be there, instead of failing as a leftover.
 FILE_SENTINELS = {
     "vpc.tftest.hcl": [("210987654321", "${input:s3_vpc_endpoint_resource_account_id}")],
+    # The root passes the TLS installer's result, which is sandbox-service's client_tls
+    # secret, so it gets that secret's binding from sandbox_service.tftest.hcl.
+    "loop.tftest.hcl": [
+        (f"{SECRET}sandbox-client-tls", "${binding:sandbox_service.aws_secretsmanager_secret.client_tls.arn}"),
+    ],
+    # The root passes the managed or existing main VPC and sandbox subnets, so the
+    # names drop the root inputs' existing_ prefix, like quarantine_vpc_id. The
+    # checkpoint bucket is storage's sandbox_filesystems bucket.
+    "sandbox_service.tftest.hcl": [
+        (f"arn:{MANIFEST_PARTITION}:s3:::sandbox-filesystems-bucket", "${binding:storage.aws_s3_bucket.sandbox_filesystems.arn}"),
+        ("vpc-0123456789abcdef0", "${input:main_vpc_id}"),
+        ("subnet-0123456789abcdef0", "${input:sandbox_service_private_subnet_1_id}"),
+        ("subnet-0123456789abcdef1", "${input:sandbox_service_private_subnet_2_id}"),
+        ("subnet-0123456789abcdef2", "${input:sandbox_service_private_subnet_3_id}"),
+    ],
 }
 GENERIC_SENTINELS = [
     ("bt-manifest", "${input:deployment_name}"),
