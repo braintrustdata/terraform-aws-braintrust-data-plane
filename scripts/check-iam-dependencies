@@ -243,8 +243,10 @@ def check_eventbridge_rules(graph, nodes):
 # outputs it lists, except the default role, which has no output. A new role
 # output that the marker doesn't list leaves a gap this check finds.
 MARKER = re.compile(r"(?:^|\] )terraform_data\.iam_ownership_mode \(expand\)$")
-IAM_IDENTITY = re.compile(r"module\.iam\.aws_iam_(?:role|instance_profile)\.(\w+) \(expand\)$")
-MARKER_EXEMPT_IDENTITIES = {"default"}
+# The key is the type and the name, because a role and an instance profile can share
+# a name, as brainstore does, and a name alone would let one hide the other.
+IAM_IDENTITY = re.compile(r"module\.iam\.aws_iam_(role|instance_profile)\.(\w+) \(expand\)$")
+MARKER_EXEMPT_IDENTITIES = {("role", "default")}
 
 # The variables of modules/iam that go into local.policy_inputs, which is the
 # input-match hash. The classification is in variables.tf. A new variable that
@@ -296,7 +298,7 @@ def check_marker_reaches_roles(graph, nodes):
     markers = [name for name in sorted(nodes) if MARKER.search(name)]
     if len(markers) != 1:
         return [f"Expected one ownership marker node, found {len(markers)}."]
-    identities = {match.group(1): name for name in sorted(nodes) if (match := IAM_IDENTITY.search(name))}
+    identities = {match.groups(): name for name in sorted(nodes) if (match := IAM_IDENTITY.search(name))}
     # An empty set would make the loop below pass without checking anything.
     required = {key: name for key, name in identities.items() if key not in MARKER_EXEMPT_IDENTITIES}
     if not required:
@@ -468,6 +470,8 @@ def synthetic_rule_graph(jobs=EVENTBRIDGE_JOBS, skipped_edges=(), cross_wired=()
 MARKER_IDENTITIES = (
     ("role", "api_handler", "api_handler_role_arn"),
     ("role", "billing_cron", "billing_cron_role_arn"),
+    # A role and a profile with the same name, as in the module.
+    ("role", "brainstore", "brainstore_role_arn"),
     ("instance_profile", "brainstore", "brainstore_instance_profile_arn"),
 )
 

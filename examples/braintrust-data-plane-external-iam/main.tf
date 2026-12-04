@@ -76,8 +76,8 @@ module "braintrust-data-plane" {
   api_ecs_enable_execute_command    = false
   ai_gateway_enable_execute_command = false
 
-  # Optionally use a KMS key that you create. The module creates and then never
-  # changes its own key otherwise. Your security team scopes the roles by key
+  # Optionally use a KMS key that you create. Otherwise the module creates and
+  # manages its own key and key policy. External IAM mode hands off only IAM. Your security team scopes the roles by key
   # alias, alias/braintrust/<deployment_name>, so it can create them first.
   # kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
 

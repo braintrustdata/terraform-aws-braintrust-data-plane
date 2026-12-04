@@ -332,7 +332,7 @@ variable "kms_key_arn" {
 
 variable "custom_ca_bundle_secret_arn" {
   type        = string
-  description = "Optional ARN of the secret containing a PEM-encoded custom CA bundle."
+  description = "Optional ARN of the secret containing a PEM-encoded custom CA bundle. Create the secret before the plan that sets this. A direct reference to a secret created in the same apply fails the plan with Invalid count argument, and so does a string template that holds nothing but that reference. A template with literal text around the reference, such as the ARN prefix followed by the secret's name, works."
   default     = null
 
   # The gateway policy's count tests whether this is set, so an empty string would create a policy with no resource.

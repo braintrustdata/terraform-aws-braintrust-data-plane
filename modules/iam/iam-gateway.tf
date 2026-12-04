@@ -33,6 +33,11 @@ resource "aws_iam_role_policy_attachment" "gateway_task_execution_default" {
 
 resource "aws_iam_role_policy" "gateway_task_execution_custom_ca_bundle_secret" {
   # Gate on whether the input is set, not on the ARN, which a caller may create in the same apply and so be unknown at plan.
+  # That works when the caller builds the ARN from a template with literal text around the reference, because Terraform
+  # knows such a string isn't null even while its value is unknown. A direct reference such as
+  # aws_secretsmanager_secret.ca.arn isn't known to be non-null, and neither is "${aws_secretsmanager_secret.ca.arn}",
+  # which is the same reference. Either fails the plan with Invalid count argument, as on v7. Create that secret in an
+  # earlier apply. The signing key gate below tests an object, so it works with a direct reference too.
   count = var.create_iam && local.create_ai_gateway && var.custom_ca_bundle_secret_arn != null ? 1 : 0
 
   name = "${var.deployment_name}-gateway-task-exec-custom-ca"
