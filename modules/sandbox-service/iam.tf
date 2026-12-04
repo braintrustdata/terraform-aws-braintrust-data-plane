@@ -3,7 +3,7 @@ resource "aws_iam_role" "cluster" {
   permissions_boundary = var.permissions_boundary_arn
   assume_role_policy = jsonencode({
     Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "eks.amazonaws.com" } }]
+    Statement = [{ Sid = "AllowEKSAssumeRole", Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "eks.amazonaws.com" } }]
   })
   tags = local.iam_tags
 }
@@ -18,7 +18,7 @@ resource "aws_iam_role" "nodes" {
   permissions_boundary = var.permissions_boundary_arn
   assume_role_policy = jsonencode({
     Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ec2.amazonaws.com" } }]
+    Statement = [{ Sid = "AllowEC2AssumeRole", Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "ec2.amazonaws.com" } }]
   })
   tags = local.iam_tags
 }
@@ -38,11 +38,13 @@ resource "aws_iam_role_policy" "cni" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid      = "AllowDescribeNetworkResources"
         Effect   = "Allow"
         Action   = ["ec2:DescribeInstances", "ec2:DescribeTags", "ec2:DescribeNetworkInterfaces", "ec2:DescribeInstanceTypes", "ec2:DescribeSubnets", "ec2:DescribeSecurityGroups"]
         Resource = "*"
       },
       {
+        Sid      = "AllowCreateClusterTaggedNetworkInterfaces"
         Effect   = "Allow"
         Action   = "ec2:CreateNetworkInterface"
         Resource = "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:network-interface/*"
@@ -51,6 +53,7 @@ resource "aws_iam_role_policy" "cni" {
         } }
       },
       {
+        Sid    = "AllowCreateNetworkInterfacesInClusterSubnets"
         Effect = "Allow"
         Action = "ec2:CreateNetworkInterface"
         Resource = [for id in var.private_subnet_ids :
@@ -61,6 +64,7 @@ resource "aws_iam_role_policy" "cni" {
         } }
       },
       {
+        Sid    = "AllowUseClusterSecurityGroups"
         Effect = "Allow"
         Action = ["ec2:CreateNetworkInterface", "ec2:ModifyNetworkInterfaceAttribute"]
         Resource = [for id in [aws_security_group.system.id, aws_security_group.workers.id, aws_security_group.public_egress.id] :
@@ -68,6 +72,7 @@ resource "aws_iam_role_policy" "cni" {
         ]
       },
       {
+        Sid      = "AllowTagNewClusterNetworkInterfaces"
         Effect   = "Allow"
         Action   = "ec2:CreateTags"
         Resource = "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:network-interface/*"
@@ -77,6 +82,7 @@ resource "aws_iam_role_policy" "cni" {
         } }
       },
       {
+        Sid      = "AllowManageClusterNetworkInterfaces"
         Effect   = "Allow"
         Action   = ["ec2:CreateTags", "ec2:DeleteNetworkInterface", "ec2:AssignPrivateIpAddresses", "ec2:UnassignPrivateIpAddresses", "ec2:AttachNetworkInterface", "ec2:DetachNetworkInterface", "ec2:ModifyNetworkInterfaceAttribute"]
         Resource = "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:network-interface/*"
@@ -85,6 +91,7 @@ resource "aws_iam_role_policy" "cni" {
         } }
       },
       {
+        Sid      = "AllowAttachToClusterInstances"
         Effect   = "Allow"
         Action   = ["ec2:AttachNetworkInterface", "ec2:DetachNetworkInterface", "ec2:ModifyNetworkInterfaceAttribute"]
         Resource = "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:instance/*"
@@ -102,6 +109,7 @@ resource "aws_iam_role" "dns" {
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
+      Sid       = "AllowEKSPodIdentityAssumeRole"
       Effect    = "Allow"
       Principal = { Service = "pods.eks.amazonaws.com" }
       Action    = ["sts:AssumeRole", "sts:TagSession"]
@@ -122,11 +130,12 @@ resource "aws_iam_role_policy" "dns" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid      = "AllowManageSandboxRecords"
         Effect   = "Allow"
         Action   = ["route53:ChangeResourceRecordSets", "route53:ListResourceRecordSets", "route53:ListTagsForResources"]
         Resource = aws_route53_zone.sandbox.arn
       },
-      { Effect = "Allow", Action = "route53:ListHostedZones", Resource = "*" },
+      { Sid = "AllowListHostedZones", Effect = "Allow", Action = "route53:ListHostedZones", Resource = "*" },
     ]
   })
 }
@@ -137,6 +146,7 @@ resource "aws_iam_role" "autoscaler" {
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
+      Sid       = "AllowEKSPodIdentityAssumeRole"
       Effect    = "Allow"
       Principal = { Service = "pods.eks.amazonaws.com" }
       Action    = ["sts:AssumeRole", "sts:TagSession"]
@@ -157,6 +167,7 @@ resource "aws_iam_role_policy" "autoscaler" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid    = "AllowDescribeNodeCapacity"
         Effect = "Allow"
         Action = [
           "autoscaling:DescribeAutoScalingGroups", "autoscaling:DescribeAutoScalingInstances", "autoscaling:DescribeLaunchConfigurations",
@@ -166,11 +177,13 @@ resource "aws_iam_role_policy" "autoscaler" {
         Resource = "*"
       },
       {
+        Sid      = "AllowDescribeSandboxNodegroups"
         Effect   = "Allow"
         Action   = "eks:DescribeNodegroup"
         Resource = "arn:${data.aws_partition.current.partition}:eks:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:nodegroup/${local.cluster_name}/*"
       },
       {
+        Sid      = "AllowScaleSandboxNodegroups"
         Effect   = "Allow"
         Action   = ["autoscaling:SetDesiredCapacity", "autoscaling:TerminateInstanceInAutoScalingGroup"]
         Resource = "arn:${data.aws_partition.current.partition}:autoscaling:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:autoScalingGroup:*:autoScalingGroupName/*"
@@ -187,5 +200,5 @@ resource "aws_iam_role_policy" "autoscaler" {
 resource "aws_iam_role_policy" "public_registry" {
   name   = "sandbox-public-registry-auth"
   role   = aws_iam_role.nodes.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = ["ecr-public:GetAuthorizationToken", "sts:GetServiceBearerToken"], Resource = "*" }] })
+  policy = jsonencode({ Version = "2012-10-17", Statement = [{ Sid = "AllowECRPublicAuthentication", Effect = "Allow", Action = ["ecr-public:GetAuthorizationToken", "sts:GetServiceBearerToken"], Resource = "*" }] })
 }

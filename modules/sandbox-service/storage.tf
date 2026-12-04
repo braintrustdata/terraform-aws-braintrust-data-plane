@@ -4,6 +4,7 @@ resource "aws_iam_role" "filesystems" {
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
+      Sid       = "AllowEKSPodIdentityAssumeRole"
       Effect    = "Allow"
       Principal = { Service = "pods.eks.amazonaws.com" }
       Action    = ["sts:AssumeRole", "sts:TagSession"]
@@ -24,6 +25,7 @@ resource "aws_iam_role_policy" "filesystems" {
     Version = "2012-10-17"
     Statement = concat([
       {
+        Sid      = "AllowListCheckpointPrefix"
         Effect   = "Allow"
         Action   = "s3:ListBucket"
         Resource = var.checkpoint_bucket_arn
@@ -32,11 +34,13 @@ resource "aws_iam_role_policy" "filesystems" {
         } }
       },
       {
+        Sid      = "AllowReadWriteCheckpoints"
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
         Resource = "${var.checkpoint_bucket_arn}/sandbox-filesystems/*"
       },
       ], var.checkpoint_bucket_kms_key_arn == null ? [] : [{
+        Sid      = "AllowKMSUseForS3"
         Effect   = "Allow"
         Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
         Resource = var.checkpoint_bucket_kms_key_arn
