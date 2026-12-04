@@ -36,7 +36,13 @@ For people who have not done it yet, do not start this upgrade until the v6 appl
    CloudFront switches to the ECS origin before Terraform destroys the API Gateway stage and invoke permission. Setting the flag back to `false` creates them before CloudFront switches back.
 
 Downgrading the module after step 3 while still on Lambda deletes the invoke permission before it recreates it. API requests fail for that short gap.
+2. Build the gateway and leave traffic where it is. `enable_ecs_api` stays `false`.
 
+```hcl
+  create_ai_gateway             = true
+  enable_ai_gateway             = false
+  use_private_ai_gateway_origin = false
+  enable_ecs_api                = false
 ## Private gateway
 
 The v6 applies are finished. `enable_ecs_api = true` matches the v7 default. People who already cut over can leave the line or drop it.
