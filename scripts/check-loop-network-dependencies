@@ -118,6 +118,9 @@ def check_graph(dot):
 
     api_alb = node("module.api_ecs.aws_lb.api_ecs")
     cloudfront = node("module.ingress.aws_cloudfront_distribution.dataplane")
+    for name in ["aws_api_gateway_stage.api", "aws_lambda_permission.api_gateway"]:
+        if not dependency_path(graph, cloudfront, node(f"module.ingress.{name}")):
+            errors.append(f"CloudFront must leave API Gateway before Terraform destroys {name}.")
     api_url = node("module.api_ecs.output.http_url")
     gateway_api_url = node("module.gateway_ecs.var.braintrust_api_url")
     if not dependency_path(graph, gateway_api_url, api_url):
