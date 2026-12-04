@@ -19,6 +19,7 @@ plane may serve multiple teams. Unrelated workloads belong in other accounts.
 | Organization controls | [Guardrail guide](guardrails/README.md) |
 | Temporary operational access | [Diagnostics guide](diagnostics.md) |
 | Scheduler and cross-account metric sharing | [Service permissions](policies/README.md#scheduler-and-metric-sharing) |
+| Sandbox Service and optional S3 Express permissions | [Workload permissions](policies/README.md#sandbox-service-and-s3-express) |
 | Audit collection and detections | [Monitoring guide](guardrails/cloudtrail-alerting.md) |
 
 ## From review to deployment
@@ -235,8 +236,9 @@ universal cross-account perimeter. See
 ## Data retention and important limits
 
 Deprovisioning removes the infrastructure that serves the data plane. Brainstore
-storage, the module-created data-plane key and alias, and a final RDS snapshot
-remain for customer recovery or deletion. The bootstrap and its state, operation
+storage, Sandbox Service checkpoint storage when present, the module-created
+data-plane key and alias, and a final RDS snapshot remain for customer recovery
+or deletion. The bootstrap and its state, operation
 records, and Diagnostics log group also remain customer-owned; retiring the
 bootstrap is a separate step. A partial deployment may have no database and
 therefore no final snapshot.

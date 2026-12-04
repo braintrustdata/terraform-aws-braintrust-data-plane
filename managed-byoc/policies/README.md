@@ -50,6 +50,9 @@ access path outside this model.
 ## Deployment policy files
 
 Seven managed policies attach to one role to stay within AWS document limits.
+Statement IDs in this reference label permissions for review. The generated
+package omits those optional labels from managed policies to fit AWS size limits;
+actions, resources, and conditions are unchanged.
 
 | File | Purpose |
 | --- | --- |
@@ -75,7 +78,40 @@ excludes the diagnostic transcript group.
 
 Lambda invocation is limited to prefixed `MigrateDatabaseFunction`,
 `QuarantineWarmupFunction`, and `BrainstoreDeployment` hooks, unqualified or
-at `$LATEST`. It does not allow arbitrary function invocation.
+at `$LATEST`, plus Sandbox Service installer functions at `$LATEST`.
+It does not allow arbitrary function invocation.
+
+### Sandbox Service and S3 Express
+
+Sandbox Service runs isolated code execution on a dedicated EKS cluster.
+Deployment can create access entries on matching Sandbox clusters:
+
+- The Sandbox installer role can receive `AmazonEKSClusterAdminPolicy` at
+  cluster scope to install and maintain the service.
+- Loop's task role receives only the `braintrust:sandbox-worker-node-readers`
+  Kubernetes group for worker discovery. It receives no EKS admin policy.
+- Pod Identity associations and role passing are restricted to Sandbox clusters
+  and prefixed Sandbox runtime roles. The module supplies each role's workload
+  permissions and Kubernetes authorization.
+
+The runtime boundary permits Sandbox roles to manage their internal DNS records,
+scale node groups with matching cluster ownership tags, and write matching TLS
+secrets. Its additional discovery grants cover the installer, nodes, autoscaler,
+and DNS controller. These are workload grants, not standing human cluster access.
+
+For optional Brainstore S3 Express storage, Deployment can create and configure
+matching directory buckets and usage access points. The boundary permits
+`s3express:CreateSession` on those resources; a workload still needs its own IAM
+grant. This ceiling is not restricted to a particular runtime role.
+The SCP blocks directory-bucket deletion. Including these permissions neither
+enables S3 Express nor establishes support for its teardown in every deployment
+workflow; confirm lifecycle support before enabling it.
+
+Sandbox filesystem checkpoints use a separate, general-purpose S3 bucket.
+Retain-data deprovisioning preserves that bucket and its controls when present;
+the customer SCP also blocks its deletion. Checkpoint storage and S3 Express
+are independent features. These additions do not change Observer or Diagnostics
+permissions.
 
 ### Approved service-linked roles
 
@@ -298,11 +334,15 @@ monitor activity in the destination account too.
 
 ## Additional permissions and validation
 
-The EKS policy reserves scoped AWS management permissions. It does not install
-Kubernetes authorization or implement Kubernetes diagnostic access.
+The EKS policy permits scoped AWS management and the bounded Sandbox access
+entries described above. The module's installer configures workloads and
+Kubernetes RBAC. These grants do not add interactive Kubernetes access to
+Observer or Diagnostics.
 
 The optional `./validate.sh` checks these policy references. A supplied directory
-must preserve this layout with final values; it is not the CloudFormation handoff.
+must preserve this layout and statement IDs with final values; it is not the
+CloudFormation handoff. Managed-policy size checks omit optional statement IDs,
+matching the generated package.
 `VALIDATE_WITH_AWS=1` additionally uses IAM Access Analyzer.
 These checks verify syntax, sizes, and static constraints, not live behavior.
 Actual deployment, role assumption, allowed/denied access, logging, and trust closure
