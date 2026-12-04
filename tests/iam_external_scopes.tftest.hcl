@@ -360,6 +360,7 @@ run "keeps_the_keyrings_off_the_standalone_brainstore_role_on_external_eks" {
 
   variables {
     use_deployment_mode_external_eks = true
+    enable_eks_pod_identity          = true
     function_secret_keys             = { secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf" }
     service_token_secret_keys        = { secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf" }
   }
