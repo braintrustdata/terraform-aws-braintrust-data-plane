@@ -262,6 +262,9 @@ resource "aws_appautoscaling_target" "brainstore" {
   tags = local.common_tags
 }
 
+# The task reserves no CPU, so service CPU is the task's share of its host's
+# CPU (one task per host). Checked on a live deployment: saturating every
+# host vCPU reads ~100% and scales the service out.
 resource "aws_appautoscaling_policy" "brainstore_cpu_target" {
   name               = "${local.name}-cpu-target"
   policy_type        = "TargetTrackingScaling"
