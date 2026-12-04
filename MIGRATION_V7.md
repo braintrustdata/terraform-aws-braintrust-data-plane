@@ -23,7 +23,7 @@ For people who have not done it yet, do not start this upgrade until the v6 appl
    enable_ecs_api                = false
    ```
 
-3. Cut over together:
+3. Cut over together. Warning: If you have previously applied step 2 changes on module version v7.6.0 or earlier, please make a new plan and apply with the latest v7 module release before changing `enable_ecs_api` to ensure the cutover step can be performed without downtime:
 
    ```hcl
    create_ai_gateway             = true
