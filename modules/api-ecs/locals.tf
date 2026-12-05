@@ -75,6 +75,7 @@ locals {
     ORG_NAME                                          = var.braintrust_org_name
     PRIMARY_ORG_NAME                                  = var.primary_org_name
     ALLOWED_ORG_IDS                                   = var.allowed_org_ids
+    API_DEPLOYMENT_TYPE                               = "ecs" # reported as deployment_type by the API /version endpoint and api.status.env metric
     BRAINTRUST_DEPLOYMENT_NAME                        = var.deployment_name
     BRAINTRUST_LEGACY_IDS                             = "true" # emit v3 spans in py+ts sdks. remove this setting when v4 migration is complete
     RESPONSE_BUCKET                                   = var.response_bucket
