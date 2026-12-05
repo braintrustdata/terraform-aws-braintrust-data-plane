@@ -2285,6 +2285,39 @@ variable "monitoring_telemetry" {
   }
 }
 
+variable "brainstore_s3_express_zone_id" {
+  type        = string
+  description = "Physical AZ ID for an optional Brainstore S3 Express directory bucket. Null leaves the infrastructure disabled. Set BRAINSTORE_S3_EXPRESS_BUCKET separately during a coordinated cutover."
+  default     = null
+
+  validation {
+    condition     = var.brainstore_s3_express_zone_id == null || can(regex("^[a-z0-9]+-az[0-9]+$", var.brainstore_s3_express_zone_id))
+    error_message = "brainstore_s3_express_zone_id must be a physical Availability Zone ID."
+  }
+}
+
+variable "brainstore_s3_express_realtime_wal_prefix" {
+  type        = string
+  description = "Realtime WAL key prefix used by the API and Brainstore. Used for the Express marker lifecycle rule and the optional Loop access point scope."
+  default     = "brainstore/wal"
+
+  validation {
+    condition     = can(regex("^[^/]+(/[^/]+)*$", var.brainstore_s3_express_realtime_wal_prefix))
+    error_message = "The realtime WAL prefix must not contain leading, trailing, or consecutive slashes."
+  }
+}
+
+variable "brainstore_s3_express_route_table_ids" {
+  type        = set(string)
+  description = "Private route table IDs for S3 Express clients in an existing VPC. The module uses its private route table when it creates the VPC."
+  default     = []
+
+  validation {
+    condition     = var.brainstore_s3_express_zone_id == null || var.create_vpc || length(var.brainstore_s3_express_route_table_ids) > 0
+    error_message = "S3 Express in an existing VPC requires the clients' private route table IDs."
+  }
+}
+
 variable "brainstore_extra_env_vars" {
   type        = map(string)
   description = "Extra environment variables to set for Brainstore reader or dual use nodes"

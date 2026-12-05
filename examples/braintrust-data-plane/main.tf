@@ -94,6 +94,8 @@ module "braintrust-data-plane" {
   # postgres_maintenance_window = "Mon:08:00-Mon:11:00"
 
   ### Brainstore configuration
+
+  # brainstore_s3_express_zone_id = "use1-az4" # Optional S3 Express bucket
   # The module uses the supplied secret object or stores the license value in a new secret.
   brainstore_license_key                 = var.brainstore_license_key
   existing_brainstore_license_key_secret = var.existing_brainstore_license_key_secret

@@ -43,6 +43,18 @@ output "main_vpc_private_route_table_id" {
   description = "ID of the private route table in the main VPC (null when using existing VPC)"
 }
 
+output "brainstore_s3_express_bucket_name" {
+  description = "Brainstore S3 Express directory bucket name for API and Brainstore service configuration."
+  value       = one(aws_s3_directory_bucket.brainstore_s3_express[*].bucket)
+  depends_on  = [aws_vpc_endpoint.brainstore_s3_express, aws_s3_bucket_lifecycle_configuration.brainstore_active_write_markers, aws_iam_role_policy.brainstore_s3_express]
+}
+
+output "loop_runtime_active_write_marker_access_point_name" {
+  description = "Scoped access point name to set as BRAINSTORE_S3_EXPRESS_BUCKET for Loop runtime at cutover."
+  value       = one(aws_s3_access_point.loop_runtime_active_write_markers[*].name)
+  depends_on  = [aws_s3_bucket_policy.brainstore_s3_express, aws_iam_role_policy.loop_runtime_active_write_markers]
+}
+
 output "quarantine_gateway_privatelink_service_name" {
   value       = local.create_quarantine_gateway_privatelink ? aws_vpc_endpoint_service.gateway_quarantine[0].service_name : null
   description = "VPC endpoint service for quarantine PrivateLink. Targets the API ALB in private mode and the gateway ALB in public mode. Null without PrivateLink."
