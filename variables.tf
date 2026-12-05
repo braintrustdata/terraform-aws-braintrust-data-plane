@@ -2321,6 +2321,72 @@ variable "brainstore_cache_file_size_fast_reader" {
   default     = null
 }
 
+variable "enable_brainstore_burst_readers" {
+  type        = bool
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Requires the ECS API data plane."
+  default     = false
+
+  validation {
+    condition     = !var.enable_brainstore_burst_readers || (var.enable_ecs_api && !var.use_deployment_mode_external_eks)
+    error_message = "enable_brainstore_burst_readers requires enable_ecs_api = true and is not supported with use_deployment_mode_external_eks = true."
+  }
+}
+
+variable "brainstore_burst_reader_instance_type" {
+  type        = string
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Host instance type (Graviton with local NVMe)."
+  default     = "m7gd.8xlarge"
+}
+
+variable "brainstore_burst_reader_min_count" {
+  type        = number
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Minimum burst reader tasks, one per host."
+  default     = 2
+
+  validation {
+    condition     = var.brainstore_burst_reader_min_count >= 1
+    error_message = "brainstore_burst_reader_min_count must be at least 1."
+  }
+}
+
+variable "brainstore_burst_reader_max_count" {
+  type        = number
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Maximum burst reader tasks, one per host."
+  default     = 10
+
+  validation {
+    condition     = var.brainstore_burst_reader_max_count >= var.brainstore_burst_reader_min_count
+    error_message = "brainstore_burst_reader_max_count must be at least brainstore_burst_reader_min_count."
+  }
+}
+
+variable "brainstore_burst_reader_alb_idle_timeout" {
+  type        = number
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Idle timeout in seconds for the burst reader ALB."
+  default     = 900
+}
+
+variable "brainstore_burst_reader_deregistration_delay" {
+  type        = number
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Seconds the burst reader ALB drains a stopping task."
+  default     = 35
+}
+
+variable "brainstore_burst_reader_extra_env_vars" {
+  type        = map(string)
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Extra non-secret environment variables for the burst readers."
+  default     = {}
+}
+
+variable "brainstore_burst_reader_extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Extra ECS secrets for the burst readers. valueFrom is a Secrets Manager ARN, optionally pinned as ARN:::version-id. The secret must use the deployment KMS key or the default Secrets Manager key."
+  default     = []
+}
+
 variable "service_extra_env_vars" {
   type = object({
     APIHandler               = map(string)
