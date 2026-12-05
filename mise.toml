@@ -23,6 +23,10 @@ uv run scripts/check-iam-ownership-tags --self-test
 terraform test
 """
 
+[tasks.test-e2e]
+description = "Apply and destroy the module against AWS Emulator (needs Docker, AWS CLI, and jq; no AWS account)"
+run = "scripts/aws-emulator-e2e-test"
+
 [tasks.validate]
 description = "Validate the Terraform module and example code"
 run = """

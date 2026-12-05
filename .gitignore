@@ -53,3 +53,6 @@ braintrust-sandbox/*
 scripts/logs*
 scripts/.venv/
 .vscode/*
+
+# AWS Emulator home and placeholder Lambda zip from scripts/aws-emulator-e2e-test
+.e2e-cache/

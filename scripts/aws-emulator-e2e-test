@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# Runs the Terraform end-to-end tests in tests/e2e against AWS Emulator
+# (https://github.com/aws/aws-emulator). Each run starts a fresh emulator, so
+# no state carries over between runs and no AWS account is used.
+#
+# Usage: scripts/aws-emulator-e2e-test [terraform test options]
+#   For example: scripts/aws-emulator-e2e-test -filter=tests/e2e/data_plane_lifecycle.tftest.hcl
+#
+# Requires docker, terraform, aws, curl, jq, and zip.
+#
+# Environment:
+#   AWS_EMULATOR_VERSION  Emulator package version (default: pinned below).
+#   AWS_EMULATOR_PORT     Host port for the emulator API (default: 9297).
+#   AWS_EMULATOR_KEEP     Set to 1 to leave the emulator running after the tests.
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+test_dir="tests/e2e"
+emulator_version="${AWS_EMULATOR_VERSION:-1.0.620}"
+port="${AWS_EMULATOR_PORT:-9297}"
+image="aws-emulator-e2e:${emulator_version}"
+container="aws-emulator-e2e-${port}"
+cache_dir="${repo_root}/.e2e-cache"
+emulator_home="${cache_dir}/emulator-home-${port}"
+emulator_files="${emulator_home}/.aws/emulator/${port}"
+
+cleanup() {
+  if [[ "${AWS_EMULATOR_KEEP:-0}" == "1" ]]; then
+    echo "Emulator ${container} is still running on https://127.0.0.1:${port}. Use these settings to inspect it:"
+    print_emulator_env
+    return
+  fi
+  docker rm -f "${container}" >/dev/null 2>&1 || true
+}
+
+print_emulator_env() {
+  cat <<EOF
+export AWS_ENDPOINT_URL=https://127.0.0.1:${port}
+export AWS_SHARED_CREDENTIALS_FILE=${emulator_files}/emulator_credentials
+export AWS_CONFIG_FILE=${emulator_files}/config
+export AWS_CA_BUNDLE=${emulator_files}/ca.pem
+export AWS_EC2_METADATA_DISABLED=true
+export AWS_DISABLE_HOST_PREFIX_INJECTION=true
+export AWS_REGION=us-east-1
+export AWS_DEFAULT_REGION=us-east-1
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE
+EOF
+}
+
+start_emulator() {
+  if ! docker image inspect "${image}" >/dev/null 2>&1; then
+    echo "Building ${image}"
+    docker build --quiet --build-arg "AWS_EMULATOR_VERSION=${emulator_version}" \
+      -t "${image}" "${repo_root}/${test_dir}" >/dev/null
+  fi
+
+  docker rm -f "${container}" >/dev/null 2>&1 || true
+  mkdir -p "${emulator_home}"
+  echo "Starting AWS Emulator ${emulator_version} on port ${port}"
+  # The emulator writes its credentials and certificate under $HOME. The same
+  # path on both sides lets the host read them.
+  docker run --detach --name "${container}" --memory=4g --memory-swap=4g \
+    --user "$(id -u):$(id -g)" \
+    -p "127.0.0.1:${port}:${port}" \
+    -e HOME="${emulator_home}" -v "${emulator_home}:${emulator_home}" \
+    "${image}" -p "${port}" >/dev/null
+
+  for _ in $(seq 60); do
+    if curl -sf --cacert "${emulator_files}/ca.pem" "https://127.0.0.1:${port}/__admin/health" >/dev/null 2>&1; then
+      return
+    fi
+    sleep 1
+  done
+  docker logs "${container}" >&2
+  echo "AWS Emulator did not become healthy." >&2
+  exit 1
+}
+
+# Every AWS call in this script and in Terraform goes to the emulator. Real
+# credentials in the environment would take precedence over the emulator's
+# credentials file, so remove them.
+use_emulator() {
+  eval "$(print_emulator_env)"
+  local account
+  account="$(aws sts get-caller-identity --query Account --output text)"
+  if [[ "${account}" != "000000000000" ]]; then
+    echo "Refusing to run: AWS calls reach account ${account}, not the emulator." >&2
+    exit 1
+  fi
+}
+
+# The module reads this role. Real accounts create it before the first apply.
+create_service_linked_roles() {
+  "${repo_root}/scripts/create-service-linked-roles.sh" >/dev/null
+}
+
+# The module reads the artifact key for each Lambda from the public
+# braintrust-assets bucket over HTTPS, then creates the Lambda from that key in
+# the same bucket through the AWS API. The emulator has no copy of the bucket,
+# so put an object at each key. The tests never run Lambda code (see the
+# overrides in tests/e2e), and the emulator keeps at most 64 MiB per bucket,
+# so each object is a small placeholder zip instead of the real artifact.
+# Keep this list in sync with local.lambda_names in modules/services/main.tf,
+# the DuckDB layer, and modules/brainstore-deployment.
+seed_lambda_artifacts() {
+  local region="us-east-1"
+  local bucket="braintrust-assets-${region}"
+  local public_url="https://${bucket}.s3.${region}.amazonaws.com"
+  local lambda_tag api_tag
+  lambda_tag="$(jq -r .lambda_version_tag "${repo_root}/modules/services/VERSIONS.json")"
+  api_tag="$(jq -r .api "${repo_root}/modules/api-ecs/VERSIONS.json")"
+
+  local -a artifacts=()
+  local name
+  for name in AIProxy APIHandler MigrateDatabaseFunction QuarantineWarmupFunction CatchupETL \
+    BillingCron AutomationCron QuarantinePrunerFunction DuckDBNodeAPILayer BrainstoreDeployment; do
+    artifacts+=("${name}/version-${lambda_tag}")
+  done
+  # BrainstoreDeployment follows the API version when ECS mode is on.
+  artifacts+=("BrainstoreDeployment/version-${api_tag}")
+
+  local placeholder_dir="${cache_dir}/placeholder-lambda"
+  mkdir -p "${placeholder_dir}"
+  echo 'exports.handler = async () => ({});' >"${placeholder_dir}/index.js"
+  (cd "${placeholder_dir}" && rm -f placeholder.zip && zip -q placeholder.zip index.js)
+
+  aws s3api create-bucket --bucket "${bucket}" >/dev/null
+
+  local artifact key
+  for artifact in $(printf '%s\n' "${artifacts[@]}" | sort -u); do
+    key="$(curl -fsS --retry 3 "${public_url}/lambda/${artifact}")"
+    aws s3api put-object --bucket "${bucket}" --key "${key}" --body "${placeholder_dir}/placeholder.zip" >/dev/null
+  done
+}
+
+trap cleanup EXIT
+start_emulator
+use_emulator
+create_service_linked_roles
+seed_lambda_artifacts
+
+cd "${repo_root}"
+terraform init -backend=false -input=false >/dev/null
+terraform test -test-directory="${test_dir}" "$@"
