@@ -383,6 +383,8 @@ module "storage" {
   kms_key_arn                                    = local.kms_key_arn
   create_brainstore_s3_bucket                    = var.create_brainstore_s3_bucket
   existing_brainstore_s3_bucket_arn              = var.existing_brainstore_s3_bucket_arn
+  create_code_bundle_s3_bucket                   = var.create_code_bundle_s3_bucket
+  existing_code_bundle_s3_bucket_arn             = var.existing_code_bundle_s3_bucket_arn
   brainstore_s3_bucket_retention_days            = var.brainstore_s3_bucket_retention_days
   s3_additional_allowed_origins                  = var.s3_additional_allowed_origins
   s3_code_bundle_additional_allowed_origins      = var.s3_code_bundle_additional_allowed_origins
@@ -432,9 +434,10 @@ module "services" {
   brainstore_automation_writer_hostname = module.brainstore[0].automation_writer_dns_name
 
   # Storage
-  code_bundle_bucket_arn      = module.storage.code_bundle_bucket_arn
-  lambda_responses_bucket_arn = module.storage.lambda_responses_bucket_arn
-  attachment_bucket_name      = local.attachment_s3_bucket_name
+  code_bundle_bucket_arn         = module.storage.code_bundle_bucket_arn
+  code_bundle_bucket_kms_key_arn = var.existing_code_bundle_s3_bucket_kms_key_arn
+  lambda_responses_bucket_arn    = module.storage.lambda_responses_bucket_arn
+  attachment_bucket_name         = local.attachment_s3_bucket_name
 
   # Service configuration
   braintrust_org_name                        = var.braintrust_org_name
@@ -697,11 +700,12 @@ module "loop_runtime_ecs" {
   function_secret_keys_secret_arn = local.function_keyring_secret_arn
   service_token_secret_arn        = local.service_token_keyring_secret_arn
 
-  brainstore_s3_bucket_name        = module.storage.brainstore_bucket_id
-  brainstore_s3_bucket_arn         = module.storage.brainstore_bucket_arn
-  brainstore_s3_bucket_kms_key_arn = var.existing_brainstore_s3_bucket_kms_key_arn
-  code_bundle_bucket               = module.storage.code_bundle_bucket_id
-  code_bundle_bucket_arn           = module.storage.code_bundle_bucket_arn
+  brainstore_s3_bucket_name         = module.storage.brainstore_bucket_id
+  brainstore_s3_bucket_arn          = module.storage.brainstore_bucket_arn
+  brainstore_s3_bucket_kms_key_arn  = var.existing_brainstore_s3_bucket_kms_key_arn
+  code_bundle_bucket                = module.storage.code_bundle_bucket_id
+  code_bundle_bucket_arn            = module.storage.code_bundle_bucket_arn
+  code_bundle_s3_bucket_kms_key_arn = var.existing_code_bundle_s3_bucket_kms_key_arn
 
   brainstore_reader_url = local.loop_runtime_brainstore_reader_url
   ai_proxy_url          = local.loop_runtime_ai_proxy_url
@@ -948,6 +952,7 @@ module "services_common" {
   brainstore_s3_bucket_arn                   = module.storage.brainstore_bucket_arn
   brainstore_s3_bucket_kms_key_arn           = var.existing_brainstore_s3_bucket_kms_key_arn
   code_bundle_s3_bucket_arn                  = module.storage.code_bundle_bucket_arn
+  code_bundle_s3_bucket_kms_key_arn          = var.existing_code_bundle_s3_bucket_kms_key_arn
   lambda_responses_s3_bucket_arn             = module.storage.lambda_responses_bucket_arn
   attachment_s3_bucket_arn                   = local.attachment_s3_bucket_arn
   attachment_s3_bucket_kms_key_arn           = local.attachment_s3_bucket_kms_key_arn

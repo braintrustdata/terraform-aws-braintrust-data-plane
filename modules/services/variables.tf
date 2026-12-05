@@ -438,6 +438,12 @@ variable "code_bundle_bucket_arn" {
   description = "The ARN of the code bundle bucket"
 }
 
+variable "code_bundle_bucket_kms_key_arn" {
+  type        = string
+  description = "Optional ARN of the KMS key encrypting a caller-provided code bundle bucket. When set, the AutomationCron role is granted decrypt on this key, in addition to kms_key_arn."
+  default     = null
+}
+
 variable "lambda_responses_bucket_arn" {
   type        = string
   description = "The ARN of the lambda responses bucket"

@@ -99,6 +99,21 @@ resource "aws_iam_role_policy" "automation_cron_topic_map_report_read" {
             }
           }
         }
+      ] : [],
+      # A caller-provided bucket may use its own key. The bucket can be in
+      # another region, and S3 calls KMS from the key's (= bucket's) region.
+      var.code_bundle_bucket_kms_key_arn != null ? [
+        {
+          Sid      = "TopicMapReportDecryptExternal"
+          Action   = ["kms:Decrypt"]
+          Effect   = "Allow"
+          Resource = var.code_bundle_bucket_kms_key_arn
+          Condition = {
+            StringEquals = {
+              "kms:ViaService" = "s3.${split(":", var.code_bundle_bucket_kms_key_arn)[3]}.amazonaws.com"
+            }
+          }
+        }
       ] : []
     )
   })
