@@ -66,15 +66,62 @@ v8 no longer accepts these inputs. Delete them from your module block or the pla
 
 `service_extra_env_vars` no longer has `APIHandler` or `AIProxy` keys. Remove them. Terraform drops leftover keys without an error, so a value you forget to move silently stops applying. On an ECS-mode v7 stack they already had no effect on API ECS or the gateway; any value you still need belongs in `braintrust_api_extra_env_vars` or `ai_gateway_extra_env_vars` (see [Before you upgrade](#before-you-upgrade)).
 
+## PostgreSQL 17 default
+
+v8 changes the default `postgres_version` from `15` to `17`. If your module block does not set `postgres_version`, the v8 plan upgrades the RDS instance in place from PostgreSQL 15 to 17. The plan shows a new `engine_version` on `aws_db_instance.main` and a new `postgres17` parameter group. The module always sets `allow_major_version_upgrade = true`, so nothing in Terraform stops this upgrade.
+
+If you already set `postgres_version`, the v8 upgrade does not change your database.
+
+### Downtime warning
+
+**A PostgreSQL major version upgrade causes downtime.** RDS stops the database, upgrades it, and starts it again. During this time the API and Brainstore cannot read from or write to PostgreSQL, so Braintrust is not available.
+
+- The duration depends on the size of the database and the number of objects in it. Plan for an outage of many minutes, possibly more than one hour on a large database.
+- Multi-AZ (`postgres_multi_az = true`) does not prevent the outage. RDS upgrades the primary and the standby at the same time.
+- With `postgres_apply_immediately = false` (the default), RDS starts the upgrade in the next `postgres_maintenance_window`, not during `terraform apply`. The outage then occurs at a later time, without a new apply. While the upgrade waits, `PendingModifiedValues.EngineVersion` shows it in `aws rds describe-db-instances`.
+- With `postgres_apply_immediately = true`, the upgrade starts during `terraform apply`.
+- You cannot downgrade the engine in place. To go back to PostgreSQL 15 after the upgrade, you must restore a snapshot that you took before the upgrade. Data written after the snapshot is lost.
+
+Do not do the PostgreSQL upgrade in the same apply as the v8 upgrade. Keep your current version for the v8 upgrade, then upgrade PostgreSQL as a separate change.
+
+### Keep your current PostgreSQL version
+
+Before you apply v8, set `postgres_version` in your module block to the version that runs now:
+
+```hcl
+module "braintrust-data-plane" {
+  # ...
+  postgres_version = "15"
+}
+```
+
+- With `postgres_auto_minor_version_upgrade = true` (the default), use only the major version (`"15"`). A full version such as `"15.7"` causes drift when RDS upgrades the minor version.
+- With `postgres_auto_minor_version_upgrade = false`, use the full version that runs now. To find it, run `aws rds describe-db-instances --db-instance-identifier <deployment_name>-main --query 'DBInstances[0].EngineVersion'`.
+
+Then run `terraform plan`. Make sure that the plan does not change `engine_version` on `aws_db_instance.main` and does not create a new parameter group.
+
+You can keep PostgreSQL 15 on v8 for as long as AWS gives standard support for it. After AWS ends standard support for a major version, RDS Extended Support charges apply. Plan the upgrade to 17 before that date.
+
+### Upgrade to PostgreSQL 17 later
+
+1. Make sure that RDS can upgrade your current version directly to 17: `aws rds describe-db-engine-versions --engine postgres --engine-version <current_version> --query 'DBEngineVersions[0].ValidUpgradeTarget[?IsMajorVersionUpgrade].EngineVersion'`. If no 17.x version is in the list, upgrade the minor version first.
+2. Tell your users about the downtime and select a time for it.
+3. Take a manual snapshot of the database.
+4. Set `postgres_version = "17"`, or remove the input to use the default.
+5. To control when the upgrade starts, set `postgres_apply_immediately = true` for this apply. Otherwise, the upgrade starts in the next maintenance window.
+6. Run `terraform plan`. Make sure that the plan updates `aws_db_instance.main` in place and does not replace it.
+7. Apply, then wait until the RDS instance status is `available`.
+8. Run `ANALYZE` on the `postgres` database. The upgrade does not keep the planner statistics, and queries can be slow until they are rebuilt.
+
 ## What changes on apply
 
-On a stack set up as above that already runs v7.4.0 or later, the upgrade plan should only show:
+On a stack set up as above that already runs v7.4.0 or later, and that sets `postgres_version` (see [PostgreSQL 17 default](#postgresql-17-default)), the upgrade plan should only show:
 
 - The `api_gateway` entry in the `monitoring_contract` output keeps its shape and `enabled = false`; `name` and `stage` become null.
 - The `CloudflareProxy` and `GatewayOrigin` origins are removed from the CloudFront distribution. Nothing routed to either on an ECS-mode stack with the private gateway.
 - The `<deployment>-APIHandler-Lambdas` IAM policy and the `AWSLambdaVPCAccessExecutionRole` attachment are removed from the `APIHandlerRole`. The role itself stays: API ECS tasks use it.
 
-No API ECS, gateway, Brainstore, database, or Redis resources are replaced.
+No API ECS, gateway, Brainstore, database, or Redis resources are replaced. If `postgres_version` is not set, the database also gets the in-place PostgreSQL 17 upgrade and its downtime.
 
 If your stack runs older Braintrust services than v8 pins (v2.25.0), the plan also moves them to that version. That updates the API ECS and gateway task definitions and the Brainstore launch templates, so the API and gateway services roll and the Brainstore instances are replaced, as in any version upgrade. Budget the time and temporary capacity for that rollout.
 
