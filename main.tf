@@ -921,20 +921,21 @@ module "ingress" {
   source = "./modules/ingress"
   count  = local.create_ingress ? 1 : 0
 
-  deployment_name                     = var.deployment_name
-  custom_domain                       = var.custom_domain
-  custom_certificate_arn              = var.custom_certificate_arn
-  waf_acl_id                          = var.waf_acl_id
-  cloudfront_price_class              = var.cloudfront_price_class
-  cloudfront_origin_read_timeout      = var.cloudfront_origin_read_timeout
-  cloudfront_minimum_protocol_version = var.cloudfront_minimum_protocol_version
-  gateway_alb_arn                     = module.gateway_alb[0].gateway_alb_arn
-  gateway_alb_dns_name                = trimprefix(module.gateway_ecs[0].gateway_url, "http://")
-  gateway_cloudfront_ingress_rule_id  = module.gateway_alb[0].gateway_cloudfront_vpc_origin_ingress_rule_id
-  enable_voice_sessions               = var.enable_voice_sessions
-  api_ecs_alb_arn                     = module.api_ecs[0].alb_arn
-  api_ecs_alb_domain                  = module.api_ecs[0].alb_domain
-  api_ecs_alb_https_enabled           = module.api_ecs[0].alb_https_enabled
+  deployment_name                       = var.deployment_name
+  custom_domain                         = var.custom_domain
+  custom_certificate_arn                = var.custom_certificate_arn
+  waf_acl_id                            = var.waf_acl_id
+  cloudfront_price_class                = var.cloudfront_price_class
+  cloudfront_origin_read_timeout        = var.cloudfront_origin_read_timeout
+  cloudfront_origin_connection_attempts = var.cloudfront_origin_connection_attempts
+  cloudfront_minimum_protocol_version   = var.cloudfront_minimum_protocol_version
+  gateway_alb_arn                       = module.gateway_alb[0].gateway_alb_arn
+  gateway_alb_dns_name                  = trimprefix(module.gateway_ecs[0].gateway_url, "http://")
+  gateway_cloudfront_ingress_rule_id    = module.gateway_alb[0].gateway_cloudfront_vpc_origin_ingress_rule_id
+  enable_voice_sessions                 = var.enable_voice_sessions
+  api_ecs_alb_arn                       = module.api_ecs[0].alb_arn
+  api_ecs_alb_domain                    = module.api_ecs[0].alb_domain
+  api_ecs_alb_https_enabled             = module.api_ecs[0].alb_https_enabled
 
   enable_loop_runtime                     = local.create_loop_runtime
   loop_runtime_alb_arn                    = local.create_loop_runtime ? module.loop_runtime_alb[0].loop_runtime_alb_arn : null

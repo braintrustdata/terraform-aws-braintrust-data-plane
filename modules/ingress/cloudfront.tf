@@ -81,8 +81,9 @@ resource "aws_cloudfront_distribution" "dataplane" {
   aliases      = var.custom_domain != null ? [var.custom_domain] : null
 
   origin {
-    origin_id   = local.cloudfront_ApiEcsOrigin
-    domain_name = var.api_ecs_alb_domain
+    origin_id           = local.cloudfront_ApiEcsOrigin
+    domain_name         = var.api_ecs_alb_domain
+    connection_attempts = var.cloudfront_origin_connection_attempts
 
     vpc_origin_config {
       vpc_origin_id            = aws_cloudfront_vpc_origin.api_ecs.id
@@ -100,8 +101,9 @@ resource "aws_cloudfront_distribution" "dataplane" {
   }
 
   origin {
-    domain_name = var.gateway_alb_dns_name
-    origin_id   = local.cloudfront_PrivateGatewayOrigin
+    domain_name         = var.gateway_alb_dns_name
+    origin_id           = local.cloudfront_PrivateGatewayOrigin
+    connection_attempts = var.cloudfront_origin_connection_attempts
 
     vpc_origin_config {
       vpc_origin_id            = aws_cloudfront_vpc_origin.gateway[0].id
@@ -113,8 +115,9 @@ resource "aws_cloudfront_distribution" "dataplane" {
   dynamic "origin" {
     for_each = var.enable_loop_runtime ? [1] : []
     content {
-      domain_name = var.loop_runtime_alb_dns_name
-      origin_id   = local.cloudfront_LoopRuntimeOrigin
+      domain_name         = var.loop_runtime_alb_dns_name
+      origin_id           = local.cloudfront_LoopRuntimeOrigin
+      connection_attempts = var.cloudfront_origin_connection_attempts
 
       vpc_origin_config {
         vpc_origin_id            = aws_cloudfront_vpc_origin.loop_runtime[0].id

@@ -1,21 +1,28 @@
 {
   "allowed_changes": [
     {
+      "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
+      "actions": ["update"],
+      "changed_attributes": ["container_definitions"],
+      "reason": "main bumps Braintrust services to v2.26.0, so the API image tag changes from v2.25.0."
+    },
+    {
+      "address": "module\\.gateway_ecs\\[0\\]\\.aws_ecs_task_definition\\.gateway",
+      "actions": ["update"],
+      "changed_attributes": ["container_definitions"],
+      "reason": "main bumps Braintrust services to v2.26.0, so the gateway image tag changes from v2.25.0."
+    },
+    {
       "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",
       "actions": ["update"],
       "changed_attributes": ["user_data"],
-      "reason": "main #509 keeps ImageMagick off Brainstore hosts and #545 lets BRAINSTORE_ENABLE_SWAP=false disable swap, both in Brainstore user data."
+      "reason": "main bumps Braintrust services to v2.26.0, so BRAINSTORE_RELEASE_VERSION in user data changes from v2.25.0."
     },
     {
-      "address": "module\\.services\\[0\\]\\.aws_lambda_function\\.automation_cron",
+      "address": "module\\.ingress\\[0\\]\\.aws_cloudfront_distribution\\.dataplane",
       "actions": ["update"],
-      "changed_attributes": ["environment"],
-      "reason": "main #525 passes SERVICE_TOKEN_SECRET_KEY to the automation cron, which falls back to the function tools key when no service-token keyring is set."
-    },
-    {
-      "address": "output\\.sandbox_service_(checkpoint_store|private_subnet_ids)",
-      "actions": ["create"],
-      "reason": "New Sandbox Service outputs: the checkpoint URI, and the dedicated subnets (empty without Sandbox Service)."
+      "changed_attributes": ["origin"],
+      "reason": "main #512 raises the default CloudFront origin read timeout from 60 to 120 seconds. The default of 3 connection attempts matches the CloudFront default."
     }
   ]
 }

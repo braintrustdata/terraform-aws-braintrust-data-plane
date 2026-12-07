@@ -5,25 +5,25 @@
       "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],
-      "reason": "main pins Braintrust services v2.25.0, so the API image tag changes from v7.3.0's v2.23.0."
+      "reason": "main pins Braintrust services v2.26.0, so the API image tag changes from v7.3.0's v2.23.0."
     },
     {
       "address": "module\\.gateway_ecs\\[0\\]\\.aws_ecs_task_definition\\.gateway",
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],
-      "reason": "main pins Braintrust services v2.25.0, so the gateway image tag changes from v7.3.0's v2.23.0."
+      "reason": "main pins Braintrust services v2.26.0, so the gateway image tag changes from v7.3.0's v2.23.0."
     },
     {
       "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",
       "actions": ["update"],
       "changed_attributes": ["user_data"],
-      "reason": "main pins Braintrust services v2.25.0, so BRAINSTORE_RELEASE_VERSION in user data changes from v7.3.0's v2.23.0."
+      "reason": "main pins Braintrust services v2.26.0, so BRAINSTORE_RELEASE_VERSION in user data changes from v7.3.0's v2.23.0."
     },
     {
       "address": "module\\.ingress\\[0\\]\\.aws_cloudfront_distribution\\.dataplane",
       "actions": ["update"],
       "changed_attributes": ["origin"],
-      "reason": "v8 removes the CloudflareProxy and hosted-gateway GatewayOrigin origins. No cache behavior routes to either on an ECS-mode stack with the private gateway."
+      "reason": "v8 removes the CloudflareProxy and hosted-gateway GatewayOrigin origins. No cache behavior routes to either on an ECS-mode stack with the private gateway. Main #512 also raises the default origin read timeout from 60 to 120 seconds."
     },
     {
       "address": "module\\.services\\[0\\]\\.aws_iam_policy\\.api_handler_lambda_policies",
