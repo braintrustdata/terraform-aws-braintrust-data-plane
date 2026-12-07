@@ -2,6 +2,11 @@
   "base_ref": "v7.3.0",
   "allowed_changes": [
     {
+      "address": "output\\.code_bundle_s3_bucket_arn",
+      "actions": ["create"],
+      "reason": "The module exposes the code bundle bucket ARN for both the module-owned bucket and a caller-provided one."
+    },
+    {
       "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],
