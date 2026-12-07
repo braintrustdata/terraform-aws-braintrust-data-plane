@@ -79,7 +79,7 @@ resource "aws_ecs_task_definition" "datadog_agent" {
     image             = "public.ecr.aws/datadog/agent:7"
     essential         = true
     cpu               = 256
-    memoryReservation = 512
+    memoryReservation = local.datadog_memory_reservation
 
     portMappings = [{
       containerPort = 4318

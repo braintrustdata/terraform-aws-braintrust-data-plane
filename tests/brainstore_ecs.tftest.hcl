@@ -193,6 +193,32 @@ run "datadog_agent_daemon" {
     )
     error_message = "Readers must send only metrics to the host's Datadog agent."
   }
+
+  assert {
+    condition = (
+      jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].memoryReservation == 114176 &&
+      jsondecode(aws_ecs_task_definition.datadog_agent[0].container_definitions)[0].memoryReservation == 512
+    )
+    error_message = "The Datadog agent's memory must come out of the reader's 7/8 share."
+  }
+}
+
+run "rejects_host_under_8_gib" {
+  command = plan
+  module {
+    source = "./modules/brainstore-ecs"
+  }
+
+  override_data {
+    target = data.aws_ec2_instance_type.host
+    values = {
+      memory_size = 4096
+    }
+  }
+
+  expect_failures = [
+    data.aws_ec2_instance_type.host,
+  ]
 }
 
 run "pulse_metrics_disable_otlp" {

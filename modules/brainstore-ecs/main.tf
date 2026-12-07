@@ -21,8 +21,13 @@ locals {
   cache_dir      = "/mnt/tmp/brainstore"
 
   # The same share of host memory as the CloudFormation ECS readers (7/8). ECS
-  # registers less than the nominal memory, and the Datadog agent needs 512 MiB.
-  memory_reservation = floor(data.aws_ec2_instance_type.host.memory_size * 0.875)
+  # registers about 91% of the nominal memory, so the Datadog agent's share
+  # comes out of the 7/8 for both tasks to fit on hosts down to 8 GiB. The
+  # reservation is soft: Brainstore can still use the rest of the host.
+  datadog_memory_reservation = 512
+  memory_reservation = floor(data.aws_ec2_instance_type.host.memory_size * 0.875) - (
+    var.internal_observability_enabled ? local.datadog_memory_reservation : 0
+  )
   # Same as the Brainstore EC2 readers.
   cache_file_size = "${floor(data.aws_ec2_instance_type.host.total_instance_storage * 0.9)}gb"
 
@@ -105,6 +110,11 @@ data "aws_ec2_instance_type" "host" {
     postcondition {
       condition     = contains(self.supported_architectures, "arm64")
       error_message = "Instance type ${var.instance_type} is not arm64. The ECS hosts and Brainstore task run on Graviton."
+    }
+
+    postcondition {
+      condition     = self.memory_size >= 8192
+      error_message = "Instance type ${var.instance_type} has less than 8 GiB of memory. Brainstore hosts need at least 8 GiB."
     }
   }
 }
