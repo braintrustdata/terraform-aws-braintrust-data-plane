@@ -13,11 +13,16 @@ mock_provider "http" {
 }
 
 variables {
-  braintrust_org_name    = "test-org"
-  primary_org_name       = "test-org"
-  deployment_name        = "bt-test"
-  brainstore_license_key = "test-license"
-  enable_loop_runtime    = true
+  # Lambda MicroVM sandboxes, as v7 stacks pin them before upgrading. Sandbox
+  # Service behavior is covered in sandbox_service_network.tftest.hcl.
+  create_sandbox_service      = false
+  enable_sandbox_service      = false
+  create_loop_runtime_microvm = true
+  braintrust_org_name         = "test-org"
+  primary_org_name            = "test-org"
+  deployment_name             = "bt-test"
+  brainstore_license_key      = "test-license"
+  enable_loop_runtime         = true
 }
 
 run "loop_private_endpoint" {
@@ -45,23 +50,17 @@ run "loop_with_existing_sandbox_vpc_dns_firewall" {
 # Lambda invocation actually has PostgreSQL connectivity at invocation time.
 run "loop_with_private_gateway" {
   command = plan
-  variables {
-    create_ai_gateway = true
-    enable_ai_gateway = true
-  }
 }
 
 run "loop_disabled_with_private_gateway" {
   command = plan
   variables {
     enable_loop_runtime = false
-    create_ai_gateway   = true
-    enable_ai_gateway   = true
   }
 
   assert {
     condition     = length(module.loop_runtime_ecs) == 0 && length(module.gateway_ecs) == 1
-    error_message = "Disabling Loop must retain the independently enabled gateway."
+    error_message = "Disabling Loop must retain the gateway."
   }
 }
 

@@ -37,9 +37,6 @@ module "braintrust-data-plane" {
   # Private mode requires ECS and the private AI gateway.
   # A mode transition causes an outage. See this example README.
   enable_private_dataplane = true
-  enable_ecs_api           = true
-  create_ai_gateway        = true
-  enable_ai_gateway        = true
 
   # Optional private access to both the API and AI Gateway. Defaults to false. When disabled the Quarantine workloads will not be able to access the API or AI Gateway.
   # create_quarantine_api_access = false
@@ -73,8 +70,22 @@ module "braintrust-data-plane" {
   # }
 
   # The optional Loop runtime is disabled by default.
-  enable_voice_sessions = false
-  enable_loop_runtime   = false
+  enable_voice_sessions  = false
+  enable_loop_runtime    = false
+  enable_sandbox_service = true
+  # Loop sandboxes default to Sandbox Service (Firecracker). Stacks still on
+  # Lambda MicroVMs pin the v7 values before upgrading; see MIGRATION_V8.md.
+  create_sandbox_service                     = true
+  create_loop_runtime_microvm                = false
+  sandbox_worker_instance_types              = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
+  sandbox_checkpoint_retention_days          = 14
+  sandbox_service_operator_role_arn          = null
+  sandbox_service_authorized_security_groups = {}
+  # With create_vpc = false, supply three dedicated worker subnets.
+  sandbox_service_existing_private_subnet_1_id = null
+  sandbox_service_existing_private_subnet_2_id = null
+  sandbox_service_existing_private_subnet_3_id = null
+
   # Managed sandbox VPC only; accepts /16 through /21 and creates six /24 subnets.
   # loop_runtime_sandbox_vpc_cidr = "10.255.0.0/16"
 
@@ -225,13 +236,6 @@ module "braintrust-data-plane" {
 
   ### Advanced configuration
 
-  # The maximum number of concurrent executions to reserve and constrain Braintrust lambdas to.
-  # If you run Braintrust in a dedicated account you can leave these at "-1" (unlimited).
-  # If you run Braintrust in a shared account you should set these to a reasonable limit to avoid
-  # impacting other non-Braintrust Lambdas. Recommended 100 to 1000 for production in a shared account.
-  # api_handler_reserved_concurrent_executions = -1
-  # ai_proxy_reserved_concurrent_executions    = -1
-
   # Optional URL-security controls for externally supplied outbound HTTP URLs.
   # Leave unset to use the application default mode of "warn".
   # unsafe_url_request_mode  = "reject"
@@ -276,8 +280,6 @@ module "braintrust-data-plane" {
   # brainstore_extra_env_vars_writer = {}
   #
   # service_extra_env_vars = {
-  #   APIHandler               = {}
-  #   AIProxy                  = {}
   #   BillingCron              = {}
   #   CatchupETL               = {}
   #   MigrateDatabaseFunction  = {}

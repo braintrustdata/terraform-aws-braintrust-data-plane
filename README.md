@@ -10,7 +10,7 @@ For the latest guidance, always refer to the official Braintrust documentation:
 For Braintrust-managed deployments, review the
 [AWS BYOC access model](managed-byoc/README.md).
 
-This module is used to create the VPC, Databases, Lambdas, and associated resources for the self-hosted Braintrust data plane.
+This module is used to create the VPC, databases, API and gateway ECS services, Brainstore, and associated resources for the self-hosted Braintrust data plane.
 
 ## Major versions
 
@@ -20,6 +20,7 @@ Each major version may include required configuration changes or a multi-step ap
 
 - [Migrating from v5 to v6](MIGRATION_V6.md)
 - [Migrating from v6 to v7](MIGRATION_V7.md)
+- [Migrating from v7 to v8](MIGRATION_V8.md)
 
 ### Brainstore and API upgrades
 
@@ -27,9 +28,9 @@ A normal `terraform apply` waits for the reader and, when enabled, fast-reader B
 
 For the gated reader fleets, the helper checks the exact numbered launch-template version, ASG and target health, and termination of old instances. Healthy instances from the previous version do not satisfy it. Refreshes can temporarily double capacity to preserve availability. API deployments remain blocked if a gated refresh fails, health checks fail, or the final attempt reaches its 14-minute waiting budget. Terraform automatically invokes the controller a second time during the same apply after the first waiting budget expires, resuming the active refresh with another 14-minute budget. The final invocation also rechecks readiness when the first attempt completes. Fix any reported failure and rerun `terraform apply`; the gate rechecks AWS state and resumes an active refresh. Each retry gets a fresh waiting budget and inspects live AWS state.
 
-The module installs the deployment Lambda from a regional Braintrust artifact using the active API release tag: the ECS API version when `enable_ecs_api` is true, or the API Lambda version otherwise. The corresponding `braintrust_api_version_override` or `lambda_version_tag_override` is respected. Customers need only Terraform and its providers; no local scripts, build tools, CloudFormation stack, or additional service credentials are required. The Terraform identity needs `lambda:InvokeFunction` on the deployment function, in addition to its existing resource-management permissions. Lambda logs include fleet progress and refresh IDs under `/braintrust/<deployment>/<deployment>-BrainstoreDeployment`.
+The module installs the deployment Lambda from a regional Braintrust artifact using the ECS API release tag. `braintrust_api_version_override` is respected. Customers need only Terraform and its providers; no local scripts, build tools, CloudFormation stack, or additional service credentials are required. The Terraform identity needs `lambda:InvokeFunction` on the deployment function, in addition to its existing resource-management permissions. Lambda logs include fleet progress and refresh IDs under `/braintrust/<deployment>/<deployment>-BrainstoreDeployment`.
 
-This ordering applies only to the module-managed reader and fast-reader Brainstore EC2 fleets. External EKS deployments retain their own rollout process. Bootstrap resources, including database migrations and the AI Proxy Lambda, remain available before Brainstore starts. Existing API versions must remain compatible with the new Brainstore version during the rollout. Manual ASG replacements sharing an existing target group are rejected while old targets remain; they are outside the in-place launch-template rollout path.
+This ordering applies only to the module-managed reader and fast-reader Brainstore EC2 fleets. External EKS deployments retain their own rollout process. Bootstrap resources, including database migrations, remain available before Brainstore starts. Existing API versions must remain compatible with the new Brainstore version during the rollout. Manual ASG replacements sharing an existing target group are rejected while old targets remain; they are outside the in-place launch-template rollout path.
 
 ## How to use this module
 
@@ -185,21 +186,34 @@ Leave the default enabled for existing deployments. Changing it from `true` to
 the same permission the SCP may prohibit; it is not a supported ownership
 handoff for an existing deployment.
 
-## Private AI gateway cutover
+## AI gateway
 
-New deployments use ECS ingress and a private AI gateway by default.
-Existing deployments require the [v7 migration procedure](MIGRATION_V7.md).
+Every standard deployment runs the API on ECS and a private AI gateway in your VPC. There is no option to run without one or to use the hosted Braintrust gateway instead. The module creates an internal ALB and gateway ECS service, sets `GATEWAY_URL` on API ECS, and routes CloudFront `/v1/proxy` and Loop through it. The gateway infrastructure adds AWS charges.
 
-| Input | Default | Purpose |
-| --- | --- | --- |
-| `enable_ecs_api` | `true` | Selects ECS instead of Lambda ingress. |
-| `create_ai_gateway` | `true` | Creates the gateway ALB and ECS service. |
-| `enable_ai_gateway` | `true` | Selects the gateway for API services and Loop. Requires `create_ai_gateway`. |
-| `use_private_ai_gateway_origin` | `true` | Routes CloudFront `/v1/proxy` traffic through a VPC origin. |
+Requests for Braintrust native inference models still go from the private gateway to the Braintrust gateway, which serves those models. Other model calls go from your VPC to the provider.
 
-In public mode, `enable_ecs_api = false` retains Lambda ingress with the private gateway.
-All three gateway inputs must be `false` to disable the gateway and its CloudFront origin.
-Private data planes require ECS and the gateway.
+CloudFront `/v1/proxy` never routes to the API ECS load balancer. Existing deployments must finish the v7 ECS cutover before upgrading to v8. See [Migrating from v7 to v8](MIGRATION_V8.md).
+Private data planes (`enable_private_dataplane = true`) route `/v1/proxy` to the gateway through the API ALB instead of CloudFront. The [private example](examples/braintrust-data-plane-private/README.md#private-request-paths) describes the request paths.
+Terraform waits for the private gateway ECS service to reach steady state before caller updates.
+The service uses the ALB `/health` check. A failed initial deployment leaves existing callers on their previous configuration.
+
+The CloudFront private origin and the module-managed quarantine PrivateLink endpoint also wait for gateway ECS steady state.
+Quarantine PrivateLink remains opt-in through `use_private_gateway_quarantine_proxy`.
+The private gateway requires `ai_gateway_min_capacity` of at least one.
+
+External EKS deployments do not create the API ECS or gateway services. Helm manages them in that mode.
+
+The gateway's default API address is the private API ECS load balancer.
+An API address from organization authentication replaces that default.
+The API ECS service already exists in standard deployments. Its listener accepts traffic from the gateway task security group.
+The listener uses HTTP by default or HTTPS with the configured API ALB certificate and domain.
+This private address removes the dependency cycle between gateway startup and CloudFront cutover.
+External EKS deployments configure the gateway API URL through Helm.
+
+The gate checks service startup. It does not test authenticated inference or health across the complete PrivateLink path.
+Caller-supplied network paths retain their own readiness requirements.
+Existing deployments retain their resource addresses. The change adds one ingress rule for the gateway on the API ALB.
+The separate gateway authorization map preserves the existing legacy rules and follows the separate Loop authorization maps in adjacent modules.
 
 `ai_gateway_usage_signing_key = { arn = "<KMS key ARN>" }` enables signed Gateway
 usage ingestion and grants the Gateway task `kms:Sign` for that key using RS256.
@@ -207,26 +221,18 @@ Use an RSA KMS key with `SIGN_VERIFY` usage whose key policy permits the Gateway
 The destination follows the data plane's API callback URL.
 Use Gateway and API versions that support signed usage ingestion, and configure
 `GATEWAY_USAGE_SIGNING_PUBLIC_KEY` on the receiving API through
-`braintrust_api_extra_env_vars` (or `service_extra_env_vars.APIHandler` for Lambda ingress)
-with the matching base64-encoded SPKI public key before enabling the signer.
+`braintrust_api_extra_env_vars` with the matching base64-encoded SPKI public key before enabling the signer.
 Leave this input `null` (the default) for organization-scoped private ingestion.
-
-An enabled gateway route requires `ai_gateway_min_capacity` of at least one.
-Terraform waits for gateway ECS steady state before caller updates.
-The startup check does not test authenticated inference across the complete request path.
-The [private example](examples/braintrust-data-plane-private/README.md#private-request-paths) describes the request paths.
 
 ## Hosted voice sessions
 
 Hosted voice sessions are disabled by default. Set `enable_voice_sessions = true`
-to enable them. Voice requires a local AI gateway and data plane release version
-2.24.0 or later.
-Voice also requires `enable_ai_gateway = true` to supply `GATEWAY_URL` to the API.
+to enable them. Voice requires data plane release version 2.24.0 or later.
 
 Session creation (`POST /v1/project/*/simulated_user/*/session`) and WebSocket
 connections (`GET /v1/voice_session/*/connect`) use the existing background API
 pool alongside evals. Public deployments route these paths through CloudFront to
-the API ALB, including when `enable_ecs_api = false`. Private deployments route
+the API ALB. Private deployments route
 them through both API ALB listeners. Existing client connectivity and network
 authorization still apply. This module does not configure hosted voice for
 external EKS.
@@ -267,8 +273,7 @@ Restricted sandbox egress requires Loop runtime **2.16.0 or later**, which serve
 The module selects the runtime image and matching MicroVM guest artifact by default.
 Set `loop_runtime_version_override` to pin both to a specific release, such as `"v2.16.0"`.
 
-When `enable_ai_gateway` is true, Loop sends model requests to the private AI gateway.
-Otherwise, Loop uses the hosted gateway or the CloudFront API proxy.
+Loop sends model requests to the private AI gateway.
 
 Loop connects to MicroVM endpoints through an interface VPC endpoint in the main VPC.
 The endpoint policy allows connections only to MicroVMs in the deployment account.
@@ -316,6 +321,101 @@ The flag defaults to `false`, leaving DNS policy to the caller; port 53 resolver
 Do not use the sandbox VPC for access to internal services. Untrusted code can use that access.
 The caller controls routes and, when DNS Firewall management is disabled, must restrict DNS to `loop_runtime_sandbox_egress_gateway_dns_name` before using the sandboxes.
 
+### Firecracker Sandbox Service
+
+Sandbox Service is an optional private EKS worker fleet. Loop Runtime stays on
+ECS. This module requires AWS provider 6.37.0 or later; run `terraform init -upgrade`
+when upgrading an older provider lock.
+
+Sandbox Service follows the same release version as Loop Runtime. The module's
+normal release pins select the default; `loop_runtime_version_override` overrides
+both together. The worker image, guest image and chart are resolved from that
+release's published metadata, without a separate Sandbox Service pin. The
+installer is part of this module; its Helm and Python dependency pins live in
+`modules/sandbox-service/installer/VERSIONS.json`.
+Use compatible API and Loop versions when overriding release versions.
+
+Three flags control the sandbox backend. Each has one job, and they have no
+effect while `enable_loop_runtime` is false:
+
+| Input | Default | Job |
+| --- | --- | --- |
+| `create_sandbox_service` | `true` | Deploy the Firecracker fleet (EKS cluster, workers and installers) |
+| `enable_sandbox_service` | `true` | Run Loop's sandboxes on the fleet; requires `create_sandbox_service` |
+| `create_loop_runtime_microvm` | `false` | Create the Lambda MicroVM sandbox infrastructure; `false` requires `enable_sandbox_service` |
+
+Every chat on Sandbox Service gets a fresh sandbox. Lambda files and running
+processes are not migrated.
+
+**Fresh start.** Enabling Loop uses the fleet by default. One apply; no Lambda
+sandbox infrastructure is created:
+
+```hcl
+enable_loop_runtime = true
+```
+
+**Migration from Loop on Lambda MicroVMs.** Pin the v7 behavior before upgrading
+to v8, then migrate in three applies so running MicroVMs are not attached when
+their network is removed. [MIGRATION_V8.md](MIGRATION_V8.md) has the exact values
+for each step:
+
+1. Pin `create_sandbox_service = false`, `enable_sandbox_service = false` and
+   `create_loop_runtime_microvm = true`, then upgrade.
+2. `create_sandbox_service = true`. The fleet runs beside the MicroVMs and Loop
+   keeps using Lambda.
+3. `enable_sandbox_service = true`. Loop switches. Setting it back to `false`
+   returns Loop to Lambda without recreating anything.
+4. After the MicroVMs expire (`loop_runtime_microvm_maximum_duration_seconds`,
+   8 hours by default), `create_loop_runtime_microvm = false`.
+
+Recreating the Lambda sandbox infrastructure later gives fresh sandboxes; it
+cannot recover earlier environments.
+
+With `create_vpc = true`, the module creates three dedicated worker subnets in
+the main VPC, using address blocks 4, 5 and 6 of its eight equal CIDR divisions.
+They share the existing NAT route and have a separate network ACL. Existing
+application subnets keep their addresses. The ACL permits cluster traffic,
+Loop's worker API and Kubernetes discovery, the private egress proxy, public
+HTTPS and the required runtime and Lambda ephemeral return ports. Security groups further
+restrict individual callers. Guest DNS, metadata and network policy are enforced
+by the worker; subnet ACLs do not provide those controls.
+
+With `create_vpc = false`, supply three distinct dedicated private subnets in
+different availability zones of the main VPC:
+
+```hcl
+sandbox_service_existing_private_subnet_1_id = "subnet-0123456789abcdef0"
+sandbox_service_existing_private_subnet_2_id = "subnet-0123456789abcdef1"
+sandbox_service_existing_private_subnet_3_id = "subnet-0123456789abcdef2"
+```
+
+These must differ from the application subnets. The caller owns subnet routes,
+ACLs and DNS support, including private runtime connectivity and outbound HTTPS
+for images, AWS APIs and release artifacts. The module leaves these controls
+unchanged in existing VPCs.
+
+The default workers use `c8id` instances with nested virtualization and local
+NVMe storage. EKS tries the configured types in order, and the default starts
+with `c8id.2xlarge`; the larger sizes are capacity fallbacks. This adds EKS, EC2 and interface endpoint costs. Filesystem
+checkpoints use a dedicated private S3 bucket owned by deployment storage. The
+bucket exists only while Loop and `create_sandbox_service` are on; Lambda
+MicroVMs do not use it. It has no force-delete setting, so removing the fleet
+or Loop fails while the bucket holds checkpoints until they are explicitly removed.
+`sandbox_checkpoint_retention_days` defaults to 14 and expires checkpoint objects
+without expiring shared base-image chunks. Expired checkpoints start fresh
+sandboxes. Drain workers before removing the fleet.
+For optional private operator access, set `sandbox_service_operator_role_arn`
+and authorize the operator host through `sandbox_service_authorized_security_groups`.
+Managed subnet ACLs admit operator hosts in the application subnets; callers
+using other network paths must allow them in their subnet ACLs.
+Caller-provided permissions boundaries must allow the sandbox roles' EKS,
+autoscaling, DNS, registry and secret-provisioning permissions. The managed-BYOC
+reference permission contract does not currently support this installer: its
+EKS access restrictions and runtime boundary require a separate update.
+Terraform invokes the module's installer Lambdas directly to reach the private
+cluster. Worker hardware changes replace the pool and stop running sandboxes. See [Sandbox Service](modules/sandbox-service/README.md) for ownership,
+upgrade and deletion behavior.
+
 ## Useful scripts
 
 ### dump-logs.sh
@@ -326,7 +426,6 @@ This script will dump the logs for the given deployment and services to the `log
 # ./scripts/dump-logs.sh <deployment_name> [--minutes N] [--service <svc1,svc2,...|all>]
 
 ./scripts/dump-logs.sh bt-sandbox
-Fetching logs for the last 60 minutes for APIHandler...
 Fetching logs for the last 60 minutes for braintrust-api...
 Fetching logs for the last 60 minutes for braintrust-api-ingest...
 Fetching logs for the last 60 minutes for braintrust-api-background...
@@ -335,7 +434,6 @@ Fetching logs for the last 60 minutes for brainstore...
 ✅ Saved logs for braintrust-api to logs-bt-sandbox/braintrust-api.log
 ✅ Saved logs for braintrust-api-ingest to logs-bt-sandbox/braintrust-api-ingest.log
 ✅ Saved logs for braintrust-api-background to logs-bt-sandbox/braintrust-api-background.log
-✅ Saved logs for APIHandler to logs-bt-sandbox/APIHandler.log
 ```
 
 ### create-service-linked-roles.sh
@@ -455,6 +553,10 @@ The `deployment_name` variable is also used to prefix the names of the resources
 #### IAM ownership tag
 
 Release `v7.3.0` tags every IAM role, managed policy and instance profile that the module creates with `BraintrustIAMOwner = "braintrust"`. We use it to tell module-managed IAM apart from IAM that you create yourself. The module reserves the key, so it rejects `BraintrustIAMOwner` in `custom_tags` at plan time in any letter case. Don't change the tag by hand. See [Migrating to v7](MIGRATION_V7.md#v730-iam-ownership-tag) for the upgrade steps.
+
+### CloudFront origin timeouts
+
+Public deployments use `cloudfront_origin_read_timeout` for all CloudFront origins. It defaults to 120 seconds and accepts 1–600 seconds; values above your account's CloudFront quota require an approved increase. `cloudfront_origin_connection_attempts` controls the number of attempts for the same origins. It defaults to 3 and accepts 1, 2, or 3. AWS may require 1 attempt when using a higher read timeout. These settings have no effect in private data plane or external EKS mode, where the module does not create CloudFront.
 
 ### CloudFront Access Logging
 

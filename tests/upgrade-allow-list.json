@@ -1,0 +1,28 @@
+{
+  "allowed_changes": [
+    {
+      "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
+      "actions": ["update"],
+      "changed_attributes": ["container_definitions"],
+      "reason": "main bumps Braintrust services to v2.26.0, so the API image tag changes from v2.25.0."
+    },
+    {
+      "address": "module\\.gateway_ecs\\[0\\]\\.aws_ecs_task_definition\\.gateway",
+      "actions": ["update"],
+      "changed_attributes": ["container_definitions"],
+      "reason": "main bumps Braintrust services to v2.26.0, so the gateway image tag changes from v2.25.0."
+    },
+    {
+      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",
+      "actions": ["update"],
+      "changed_attributes": ["user_data"],
+      "reason": "main bumps Braintrust services to v2.26.0, so BRAINSTORE_RELEASE_VERSION in user data changes from v2.25.0."
+    },
+    {
+      "address": "module\\.ingress\\[0\\]\\.aws_cloudfront_distribution\\.dataplane",
+      "actions": ["update"],
+      "changed_attributes": ["origin"],
+      "reason": "main #512 raises the default CloudFront origin read timeout from 60 to 120 seconds. The default of 3 connection attempts matches the CloudFront default."
+    }
+  ]
+}

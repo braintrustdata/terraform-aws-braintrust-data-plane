@@ -206,7 +206,9 @@ run "loop_runtime_grants_external_key_in_its_region" {
     ai_proxy_url                      = "https://api.example.com/v1/proxy"
     braintrust_api_url                = "https://api.example.com"
 
-    sandbox_egress_gateway_target_group_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bt-test-loop-egress/2222222222222222"
+    sandbox_egress_gateway_target_group_arns = {
+      microvm = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bt-test-loop-egress/2222222222222222"
+    }
   }
 
   assert {
@@ -243,13 +245,10 @@ run "automation_cron_grants_external_key_in_its_region" {
     use_redis_replication_group    = false
     redis_host                     = "redis.example.internal"
     redis_port                     = "6379"
-    whitelisted_origins            = ["https://example.com"]
     kms_key_arn                    = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
     code_bundle_bucket_arn         = "arn:aws:s3:::external-code-bundle-bucket"
     code_bundle_bucket_kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/22222222-2222-2222-2222-222222222222"
-    lambda_responses_bucket_arn    = "arn:aws:s3:::bt-test-lambda-responses"
     api_security_group_id          = "sg-12345678"
-    api_handler_role_arn           = "arn:aws:iam::123456789012:role/bt-test-APIHandlerRole"
     function_tools_secret_key      = "test-secret-key"
     use_quarantine_vpc             = false
   }

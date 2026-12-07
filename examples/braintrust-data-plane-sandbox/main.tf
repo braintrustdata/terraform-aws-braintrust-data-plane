@@ -36,8 +36,22 @@ module "braintrust-data-plane" {
   # btql_audit_logs_best_effort_org_ids = []
 
   # The optional Loop runtime is disabled by default.
-  enable_voice_sessions = false
-  enable_loop_runtime   = false
+  enable_voice_sessions  = false
+  enable_loop_runtime    = false
+  enable_sandbox_service = true
+  # Loop sandboxes default to Sandbox Service (Firecracker). Stacks still on
+  # Lambda MicroVMs pin the v7 values before upgrading; see MIGRATION_V8.md.
+  create_sandbox_service                     = true
+  create_loop_runtime_microvm                = false
+  sandbox_worker_instance_types              = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
+  sandbox_checkpoint_retention_days          = 14
+  sandbox_service_operator_role_arn          = null
+  sandbox_service_authorized_security_groups = {}
+  # With create_vpc = false, supply three dedicated worker subnets.
+  sandbox_service_existing_private_subnet_1_id = null
+  sandbox_service_existing_private_subnet_2_id = null
+  sandbox_service_existing_private_subnet_3_id = null
+
   # Managed sandbox VPC only; accepts /16 through /21 and creates six /24 subnets.
   # loop_runtime_sandbox_vpc_cidr = "10.255.0.0/16"
 
@@ -127,18 +141,19 @@ module "braintrust-data-plane" {
   redis_instance_type = "cache.t4g.small"
   redis_version       = "7.0"
 
-  # Only use this when instructed to by the Braintrust team.
-  # use_global_ai_gateway_origin   = false
-  # global_ai_gateway_origin_domain = "gateway.braintrust.dev"
-
   # Opt in to quarantine → module-managed Gateway PrivateLink. Default false.
-  # Creating the path requires create_ai_gateway and enable_quarantine_vpc; VPCs
+  # Creating the path requires enable_quarantine_vpc; VPCs
   # may each be managed or existing, with private subnets in matching AZs.
   # API ECS receives the URL. External EKS requires this flag to remain false.
   # An explicit quarantine_proxy_url wins without suppressing resource creation.
   # The global gateway origin skips this path; see the variable for exceptions.
   # use_private_gateway_quarantine_proxy = false
   # quarantine_proxy_url                 = null
+
+  # Increase only after AWS raises the CloudFront origin response timeout quota
+  # for your account. AWS may require one connection attempt at higher timeouts.
+  # cloudfront_origin_read_timeout        = 600
+  # cloudfront_origin_connection_attempts = 1
 
   # Minimum TLS protocol version CloudFront negotiates with viewers. Requires
   # custom_certificate_arn to be set (Terraform errors otherwise) and is

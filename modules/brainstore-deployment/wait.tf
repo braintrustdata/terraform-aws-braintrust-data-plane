@@ -7,6 +7,10 @@ resource "aws_lambda_invocation" "rollout" {
     return_on_timeout = true
   })
   lifecycle {
+    # API task definitions are create_before_destroy. A destroy-first replace
+    # of these invocations in the same apply forms a dependency cycle, so match
+    # them. Replacing an invocation only re-runs the waiter.
+    create_before_destroy = true
     postcondition {
       condition     = contains(["complete", "timed_out"], try(jsondecode(self.result).status, ""))
       error_message = "Brainstore deployment returned an unexpected result; API deployment is blocked."
@@ -22,7 +26,11 @@ resource "aws_lambda_invocation" "retry" {
     wait_seconds = aws_lambda_function.waiter.timeout - 60
   })
   lifecycle {
-    replace_triggered_by = [aws_lambda_invocation.rollout]
+    # API task definitions are create_before_destroy. A destroy-first replace
+    # of these invocations in the same apply forms a dependency cycle, so match
+    # them. Replacing an invocation only re-runs the waiter.
+    create_before_destroy = true
+    replace_triggered_by  = [aws_lambda_invocation.rollout]
     postcondition {
       condition     = try(jsondecode(self.result).status == "complete", false)
       error_message = "Brainstore deployment did not complete; API deployment is blocked."

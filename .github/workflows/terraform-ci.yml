@@ -7,8 +7,8 @@ on:
       - main
 
 # How this workflow is laid out:
-#   - `check` runs lint, validate, validate-tofu and check-scripts as 4 separate
-#     jobs at the same time.
+#   - `check` runs lint, validate, validate-tofu, check-scripts and
+#     test-installer as 5 separate jobs at the same time.
 #   - `test` splits the Terraform test files into 8 groups ("shards") and runs
 #     each group as its own job at the same time.
 #   - `terraform` waits for all of the above and passes only if they all passed.
@@ -28,10 +28,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [lint, validate, validate-tofu, check-scripts]
+        task: [lint, validate, validate-tofu, check-scripts, test-installer]
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # The upgrade test archives the pull request's base commit and the v7 release.
+          fetch-depth: 0
 
       - name: Setup Mise
         uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
@@ -40,6 +43,11 @@ jobs:
         run: mise run setup
 
       - name: Run ${{ matrix.task }} task
+        env:
+          # check-scripts runs the v7-to-v8 upgrade check. A pull request
+          # compares against its base commit, a push to main against the
+          # commit it replaced.
+          UPGRADE_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: mise run ${{ matrix.task }}
 
   # The test suite is split across 8 jobs that run at the same time. Each job
@@ -56,6 +64,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # The upgrade test archives the pull request's base commit and the v7 release.
+          fetch-depth: 0
 
       - name: Setup Mise
         uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
@@ -63,6 +74,7 @@ jobs:
       - name: Run tests with Terraform
         env:
           SHARD: ${{ matrix.shard }}
+          UPGRADE_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         # How a job picks its test files:
         #   1. `ls` lists every test file in alphabetical order.
         #   2. `awk` numbers the files 1, 2, 3, ... and keeps every 8th one,
@@ -72,7 +84,10 @@ jobs:
         #   3. Each kept file becomes a `-filter=tests/<file>` argument, so
         #      `terraform test` runs only those files.
         # Adding a new test file needs no change here.
+        # tests/v7_upgrade.tftest.hcl applies the parent from a local copy, so
+        # write it before init.
         run: |
+          uv run scripts/prepare-upgrade-fixture
           terraform init -backend=false -upgrade
           terraform test $(ls tests/*.tftest.hcl | awk -v shard="$SHARD" 'NR % 8 == shard % 8 { print "-filter=" $0 }')
 

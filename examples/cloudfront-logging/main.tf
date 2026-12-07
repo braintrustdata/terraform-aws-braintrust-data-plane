@@ -9,13 +9,34 @@ module "braintrust-data-plane" {
   source = "github.com/braintrustdata/terraform-braintrust-data-plane"
   # ... your eixsting configuration ...
 
-  # Only use this when instructed to by the Braintrust team.
-  # use_global_ai_gateway_origin   = false
-  # global_ai_gateway_origin_domain = "gateway.braintrust.dev"
-
   # The optional Loop runtime is disabled by default.
-  enable_voice_sessions = false
-  enable_loop_runtime   = false
+  enable_voice_sessions  = false
+  enable_loop_runtime    = false
+  enable_sandbox_service = true
+  # Loop sandboxes default to Sandbox Service (Firecracker). Stacks still on
+  # Lambda MicroVMs pin the v7 values before upgrading; see MIGRATION_V8.md.
+  create_sandbox_service                     = true
+  create_loop_runtime_microvm                = false
+  sandbox_worker_instance_types              = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
+  sandbox_checkpoint_retention_days          = 14
+  sandbox_service_operator_role_arn          = null
+  sandbox_service_authorized_security_groups = {}
+  # With create_vpc = false, supply three dedicated worker subnets.
+  sandbox_service_existing_private_subnet_1_id = null
+  sandbox_service_existing_private_subnet_2_id = null
+  sandbox_service_existing_private_subnet_3_id = null
+
+
+  # Optional Secrets Manager secrets containing the JSON keyrings for
+  # FUNCTION_SECRET_KEY and SERVICE_TOKEN_SECRET_KEY. Omit to keep legacy keys.
+  # Encrypt these secrets with the deployment's KMS key. After secret updates,
+  # apply Terraform, redeploy ECS tasks, and refresh Brainstore instances.
+  # function_secret_keys = {
+  #   secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:braintrust-function-keys-AbCdEf"
+  # }
+  # service_token_secret_keys = {
+  #   secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:braintrust-service-token-keys-AbCdEf"
+  # }
 
   # Optional Secrets Manager secrets containing the JSON keyrings for
   # FUNCTION_SECRET_KEY and SERVICE_TOKEN_SECRET_KEY. Omit to keep legacy keys.

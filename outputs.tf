@@ -134,7 +134,7 @@ output "api_security_group_id" {
 }
 
 output "ecs_cluster_arn" {
-  value       = local.create_ai_gateway || local.create_ecs_api ? module.ecs[0].cluster_arn : null
+  value       = local.create_ecs_api ? module.ecs[0].cluster_arn : null
   description = "ARN of the ECS cluster used for ECS services"
 }
 
@@ -165,7 +165,7 @@ output "gateway_target_group_arn" {
 
 output "gateway_url" {
   value       = local.create_ai_gateway ? module.gateway_ecs[0].gateway_url : null
-  description = "Private in-VPC gateway URL. Set enable_ai_gateway to wire GATEWAY_URL on api-ts services."
+  description = "Private in-VPC gateway URL, also set as GATEWAY_URL on API ECS. Null in external EKS mode."
 }
 
 output "gateway_task_security_group_id" {
@@ -205,7 +205,7 @@ output "api_ecs_internal_url" {
 
 output "quarantine_proxy_url" {
   value       = local.create_ecs_api ? local.api_ecs_quarantine_proxy_url : null
-  description = "Effective quarantine proxy base URL. Public mode retains explicit override, gateway endpoint, Function URL, and CloudFront precedence. Private mode derives the proxy URL from the API endpoint when create_quarantine_api_access is true. Otherwise, private mode returns null."
+  description = "Effective QUARANTINE_PROXY_URL on API ECS. Public mode: quarantine_proxy_url override, module-created PrivateLink endpoint /v1/proxy, otherwise the CloudFront /v1/proxy URL (served by the private gateway). Private mode derives the proxy URL from the API endpoint when create_quarantine_api_access is true, otherwise null. Null when API ECS is not created."
 }
 
 output "api_ecs_task_security_group_id" {
@@ -220,17 +220,17 @@ output "loop_runtime_url" {
 
 output "loop_runtime_ai_proxy_url" {
   value       = local.create_loop_runtime ? local.loop_runtime_ai_proxy_url : null
-  description = "LOOP_RUNTIME_AI_PROXY_URL on Loop ECS (private gateway /v1/proxy when enable_ai_gateway, otherwise hosted gateway or CloudFront API /v1/proxy)"
+  description = "LOOP_RUNTIME_AI_PROXY_URL on Loop ECS (private gateway /v1/proxy)"
 }
 
 output "loop_runtime_sandbox_egress_gateway_dns_name" {
-  value       = local.create_loop_runtime ? module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_dns_name : null
-  description = "Loop sandbox egress gateway endpoint DNS name. A supplied sandbox VPC must let sandboxes resolve it."
+  value       = local.create_loop_runtime ? (var.enable_sandbox_service ? module.sandbox_service[0].egress_gateway_dns_name : module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_dns_name) : null
+  description = "Private DNS name of the selected Loop sandbox forward-proxy endpoint."
 }
 
 output "loop_runtime_microvm_image_arn" {
-  value       = local.create_loop_runtime ? module.loop_runtime_sandbox_aws_microvm[0].image_arn : null
-  description = "ARN of the Loop runtime sandbox MicroVM image"
+  value       = local.create_loop_runtime_microvm ? module.loop_runtime_sandbox_aws_microvm[0].image_arn : null
+  description = "Legacy Lambda sandbox image ARN. Null when Loop is disabled or the Lambda sandbox infrastructure has been removed."
 }
 
 output "postgres_database_identifier" {
@@ -292,10 +292,11 @@ output "monitoring_contract" {
       functions = !var.use_deployment_mode_external_eks ? module.services[0].monitoring_functions : {}
     }
 
+    # Kept for the version-2 contract shape. API Gateway no longer exists.
     api_gateway = {
-      enabled = !var.use_deployment_mode_external_eks && !var.enable_ecs_api
-      name    = local.create_ingress ? module.ingress[0].api_gateway_name : null
-      stage   = local.create_ingress ? module.ingress[0].api_gateway_stage_name : null
+      enabled = false
+      name    = null
+      stage   = null
     }
 
     brainstore = {
@@ -335,7 +336,7 @@ output "monitoring_contract" {
         local.create_ecs_api ? { api-ecs = module.api_ecs[0].cloudwatch_log_groups } : {},
         local.create_ai_gateway ? { gateway = module.gateway_ecs[0].cloudwatch_log_groups } : {},
         local.create_loop_runtime ? { loop-runtime = module.loop_runtime_ecs[0].cloudwatch_log_groups } : {},
-        local.create_loop_runtime ? { loop-runtime-sandbox = { group = module.loop_runtime_sandbox_aws_microvm[0].microvm_log_group_name } } : {},
+        local.create_loop_runtime_microvm ? { loop-runtime-sandbox = { group = module.loop_runtime_sandbox_aws_microvm[0].microvm_log_group_name } } : {},
       )
     }
   }
@@ -379,4 +380,39 @@ output "quarantine_lambda_security_group_id" {
 output "quarantine_api_url" {
   description = "Private API base URL for quarantine. Null when private quarantine API access is disabled or the deployment is public."
   value       = local.quarantine_api_url
+}
+
+output "sandbox_service_endpoint" {
+  description = "Private Sandbox Service mTLS discovery URL."
+  value       = local.create_sandbox_service ? module.sandbox_service[0].endpoint : null
+}
+
+output "sandbox_service_client_tls_secret_arn" {
+  description = "Client TLS secret ARN for the private Sandbox Service."
+  value       = local.create_sandbox_service ? module.sandbox_service[0].client_tls_secret_arn : null
+}
+
+output "sandbox_service_cluster_name" {
+  description = "Dedicated private Sandbox Service EKS cluster."
+  value       = local.create_sandbox_service ? module.sandbox_service[0].cluster_name : null
+}
+
+output "sandbox_service_private_subnet_ids" {
+  description = "Dedicated Sandbox Service subnets, empty when disabled."
+  value       = local.create_sandbox_service ? module.sandbox_service[0].private_subnet_ids : []
+}
+
+output "sandbox_service_checkpoint_store" {
+  description = "Sandbox checkpoint URI, null without Sandbox Service."
+  value       = local.create_sandbox_service ? "s3://${module.storage.sandbox_filesystems_bucket_id}/sandbox-filesystems" : null
+}
+
+output "sandbox_service_worker_security_group_id" {
+  description = "Worker security group for caller-managed private endpoint authorizations."
+  value       = local.create_sandbox_service ? module.sandbox_service[0].worker_security_group_id : null
+}
+
+output "sandbox_service_system_security_group_id" {
+  description = "System node and installer security group for caller-managed private endpoint authorizations."
+  value       = local.create_sandbox_service ? module.sandbox_service[0].system_security_group_id : null
 }
