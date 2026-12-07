@@ -48,6 +48,17 @@ for file in "${policy_files[@]}" "${scp_files[@]}" "${trust_files[@]}"; do
   jq empty "$file"
 done
 
+# Terraform refresh retains reads; unused replication and secret-policy writes
+# are absent from this reference's Deployment policy.
+jq -e '
+  [.Statement[] | select(.Effect == "Allow") | .Action |
+    if type == "array" then .[] else . end] as $actions |
+  ($actions | index("s3:PutReplicationConfiguration")) == null and
+  ($actions | index("secretsmanager:PutResourcePolicy")) == null and
+  ($actions | index("s3:GetReplicationConfiguration")) != null and
+  ($actions | index("secretsmanager:GetResourcePolicy")) != null
+' "$policy_dir/deployment-data-policy.json" >/dev/null
+
 # The opt-in quarantine version pruner needs both reads in its runtime ceiling.
 jq -e '
   .Statement[] | select(.Sid == "AllowWorkloadServicePermissions") |

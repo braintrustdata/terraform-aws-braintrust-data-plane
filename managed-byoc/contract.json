@@ -41,7 +41,7 @@
   "policy_sha256": {
     "guardrails/customer-service-control-policy.json": "8f35fac04b16ea3ccc3c3992061aeb8b37bdd30d4d76b4da9207acd86d7146b4",
     "policies/customer-disable-policy.json": "722d09bac6e5d7e68d47813b0dc1051015b2f20846e7398b92ac004f7684cfc9",
-    "policies/deployment-data-policy.json": "a27a7ad1471e95498574c5f0a7fc98045f2c135c5db23a080ffaf95d21528839",
+    "policies/deployment-data-policy.json": "c1529fc690cacf8e159564328ccb56e1d425e356bdf39d092167b4cb05768eab",
     "policies/deployment-diagnostics-policy.json": "c6858a7b3fd08438627ea6494225e6f37b95ab2717f8457927be49e29a7a5549",
     "policies/deployment-eks-policy.json": "253d7b3856daa9ba78f82d9e40e92a2e92ee94cf068db4471784ca0e4579a369",
     "policies/deployment-infrastructure-policy.json": "6da5c260118358cb1179d9f6182209ca56c6ecee747d730745c54efef4dedf94",

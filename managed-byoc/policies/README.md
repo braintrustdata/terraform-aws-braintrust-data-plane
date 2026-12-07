@@ -64,6 +64,11 @@ actions, resources, and conditions are unchanged.
 | [deployment-service-linked-roles-policy.json](deployment-service-linked-roles-policy.json) | Creation of eleven exact AWS default service-linked roles |
 | [deployment-services-policy.json](deployment-services-policy.json) | IAM ownership-tag reads, bounded Scheduler lifecycle and role passing, metrics-only OAM source links |
 
+Deployment can read bucket replication configuration and secret resource policies
+for Terraform refresh. It does not grant `s3:PutReplicationConfiguration` or
+`secretsmanager:PutResourcePolicy`. Previously issued bootstraps retain their
+issued permissions; these omissions add no SCP denies.
+
 When `DiagnosticsActivationEnabled=false`, bootstrap also installs
 [customer-disable-policy.json](customer-disable-policy.json) as the
 `CustomerDiagnosticsActivationControl` inline policy on Deployment. It explicitly
