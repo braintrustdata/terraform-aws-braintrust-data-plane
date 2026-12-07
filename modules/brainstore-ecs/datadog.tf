@@ -156,9 +156,10 @@ resource "aws_ecs_service" "datadog_agent" {
   }
 
   # On destroy, the host agent needs its ECS policy until the daemon's tasks
-  # have stopped.
+  # have stopped; the instance profile depends on it through
+  # brainstore_iam_role_name.
   depends_on = [
-    aws_iam_role_policy_attachment.host_ecs,
+    aws_iam_instance_profile.host,
     aws_iam_role_policy_attachment.task_execution_default,
   ]
 

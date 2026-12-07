@@ -45,6 +45,19 @@ run "burst_readers_on_with_ecs_api" {
   }
 }
 
+run "rejects_burst_readers_with_brainstore_trust_override" {
+  command = plan
+
+  variables {
+    enable_brainstore_burst_readers           = true
+    override_brainstore_iam_role_trust_policy = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+  }
+
+  expect_failures = [
+    var.enable_brainstore_burst_readers,
+  ]
+}
+
 run "burst_readers_in_existing_vpc" {
   command = plan
 

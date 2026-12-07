@@ -40,16 +40,14 @@ variable "permissions_boundary_arn" {
   default     = null
 }
 
-variable "additional_policy_arns" {
-  type        = list(string)
-  description = "Additional IAM policy ARNs to attach to the task role, the same ones the Brainstore EC2 role gets."
-  default     = []
+variable "brainstore_iam_role_name" {
+  type        = string
+  description = "Name of the Brainstore IAM role, shared with the Brainstore EC2 instances. Used for the hosts' instance profile and as the task role. It must trust ecs-tasks.amazonaws.com and have AmazonEC2ContainerServiceforEC2Role."
 }
 
-variable "enable_ssm" {
-  type        = bool
-  description = "Attach AmazonSSMManagedInstanceCore to the host role, as for Brainstore EC2 instances."
-  default     = false
+variable "brainstore_iam_role_arn" {
+  type        = string
+  description = "ARN of the Brainstore IAM role (see brainstore_iam_role_name)."
 }
 
 variable "ecs_cluster_name" {
@@ -236,12 +234,6 @@ variable "brainstore_s3_bucket_arn" {
   description = "ARN of the Brainstore S3 bucket."
 }
 
-variable "brainstore_s3_bucket_kms_key_arn" {
-  type        = string
-  description = "KMS key ARN for a caller-provided SSE-KMS Brainstore bucket. Null when the module owns the bucket."
-  default     = null
-}
-
 variable "lambda_responses_s3_bucket_arn" {
   type        = string
   description = "ARN of the Lambda responses S3 bucket (Brainstore response cache)."
@@ -255,18 +247,6 @@ variable "code_bundle_s3_bucket_arn" {
 variable "locks_s3_path" {
   type        = string
   description = "S3 path prefix for Brainstore locks in the Brainstore bucket."
-}
-
-variable "brainstore_enable_export" {
-  type        = bool
-  description = "Allow the readers to assume export roles, as for Brainstore EC2 instances."
-  default     = false
-}
-
-variable "s3_export_assume_role_arns" {
-  type        = list(string)
-  description = "Roles the readers may assume for export. Empty means any role, with the bt:* external ID."
-  default     = []
 }
 
 variable "database_url_secret_arn" {

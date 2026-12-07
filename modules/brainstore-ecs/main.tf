@@ -144,7 +144,7 @@ resource "aws_ecs_task_definition" "brainstore" {
   # of 1, Brainstore still reads EC2 metadata and tags for its telemetry.
   network_mode       = "host"
   execution_role_arn = aws_iam_role.task_execution.arn
-  task_role_arn      = aws_iam_role.task.arn
+  task_role_arn      = var.brainstore_iam_role_arn
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -245,10 +245,11 @@ resource "aws_ecs_service" "brainstore" {
 
   # ECS requires the target group to be attached to the ALB before it creates
   # the service. On destroy, the host agent needs its ECS policy until the
-  # service's tasks have stopped.
+  # service's tasks have stopped; the instance profile depends on it through
+  # brainstore_iam_role_name.
   depends_on = [
     aws_lb_listener.brainstore,
-    aws_iam_role_policy_attachment.host_ecs,
+    aws_iam_instance_profile.host,
     aws_iam_role_policy_attachment.task_execution_default,
   ]
 

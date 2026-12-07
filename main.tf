@@ -970,6 +970,7 @@ module "services_common" {
   enable_ecs                                 = local.create_ecs_api
   api_ecs_enable_execute_command             = var.api_ecs_enable_execute_command
   enable_brainstore_ec2_ssm                  = var.enable_brainstore_ec2_ssm
+  enable_brainstore_ecs                      = local.enable_brainstore_burst_readers
   custom_tags                                = local.all_custom_tags
   override_api_iam_role_trust_policy         = var.override_api_iam_role_trust_policy
   override_brainstore_iam_role_trust_policy  = var.override_brainstore_iam_role_trust_policy
@@ -1068,8 +1069,8 @@ module "brainstore_burst_readers" {
   role                     = "reader"
   kms_key_arn              = local.kms_key_arn
   permissions_boundary_arn = var.permissions_boundary_arn
-  additional_policy_arns   = var.brainstore_additional_policy_arns
-  enable_ssm               = var.enable_brainstore_ec2_ssm
+  brainstore_iam_role_name = module.services_common.brainstore_iam_role_name
+  brainstore_iam_role_arn  = module.services_common.brainstore_iam_role_arn
 
   ecs_cluster_name = module.ecs[0].cluster_name
   ecs_cluster_arn  = module.ecs[0].capacity_provider_cluster_arn
@@ -1094,13 +1095,10 @@ module "brainstore_burst_readers" {
   extra_env_vars                 = var.brainstore_burst_reader_extra_env_vars
   extra_secrets                  = var.brainstore_burst_reader_extra_secrets
 
-  brainstore_s3_bucket_arn         = module.storage.brainstore_bucket_arn
-  brainstore_s3_bucket_kms_key_arn = var.existing_brainstore_s3_bucket_kms_key_arn
-  lambda_responses_s3_bucket_arn   = module.storage.lambda_responses_bucket_arn
-  code_bundle_s3_bucket_arn        = module.storage.code_bundle_bucket_arn
-  locks_s3_path                    = var.brainstore_locks_s3_path
-  brainstore_enable_export         = var.brainstore_enable_export
-  s3_export_assume_role_arns       = var.s3_export_assume_role_arns
+  brainstore_s3_bucket_arn       = module.storage.brainstore_bucket_arn
+  lambda_responses_s3_bucket_arn = module.storage.lambda_responses_bucket_arn
+  code_bundle_s3_bucket_arn      = module.storage.code_bundle_bucket_arn
+  locks_s3_path                  = var.brainstore_locks_s3_path
 
   database_url_secret_arn      = local.database_url_secret_arn
   redis_url_secret_arn         = module.redis.redis_url_secret_arn

@@ -2319,6 +2319,11 @@ variable "enable_brainstore_burst_readers" {
     condition     = !var.enable_brainstore_burst_readers || (var.enable_ecs_api && !var.use_deployment_mode_external_eks)
     error_message = "enable_brainstore_burst_readers requires enable_ecs_api = true and is not supported with use_deployment_mode_external_eks = true."
   }
+
+  validation {
+    condition     = !var.enable_brainstore_burst_readers || var.override_brainstore_iam_role_trust_policy == null
+    error_message = "enable_brainstore_burst_readers is not supported with override_brainstore_iam_role_trust_policy: the burst readers' ECS tasks must be able to assume the Brainstore role."
+  }
 }
 
 variable "brainstore_burst_reader_instance_type" {

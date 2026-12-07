@@ -27,6 +27,8 @@ variables {
   fleet_name                            = "burst"
   role                                  = "reader"
   kms_key_arn                           = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
+  brainstore_iam_role_name              = "bt-test-brainstore-ec2-role"
+  brainstore_iam_role_arn               = "arn:aws:iam::123456789012:role/bt-test-brainstore-ec2-role"
   ecs_cluster_name                      = "bt-test"
   ecs_cluster_arn                       = "arn:aws:ecs:us-east-1:123456789012:cluster/bt-test"
   vpc_id                                = "vpc-11111111111111111"
