@@ -4,9 +4,11 @@
 
 [customer-service-control-policy.json](customer-service-control-policy.json)
 is the recommended organization baseline for the dedicated BYOC account.
-It is identical across customer bootstraps, with no placeholders or principal
-exceptions. It protects selected account safeguards, not a second copy of each
-role's IAM permissions.
+It combines account-wide safeguards with bootstrap-specific retention patterns
+for Sandbox checkpoints and optional S3 Express storage. The generated package
+fills in those patterns for the account, Region, and reserved prefix. There are
+no principal exceptions. It protects selected account safeguards, not a second
+copy of each role's IAM permissions.
 
 ## Prerequisites and administration
 
@@ -16,6 +18,8 @@ role's IAM permissions.
   the policy. The SCP protects the configuration; it does not enable it.
 - Apply the minified policy, or validated equivalent organization controls,
   through the customer's normal deployment process. Braintrust does not attach it.
+- When several bootstraps share an account, preserve every applicable retention
+  pattern in the organization's policies.
 
 The policy constrains member-account principals, including customer
 administrators and root. AWS service-linked roles and management-account
@@ -30,12 +34,14 @@ administrative recovery path independent of Braintrust.
 | `ProtectOrganizationMembership` | Leaving the AWS organization |
 | `ProtectAccountPublicAccessBlock` | Changing or removing account-level S3 public access protection |
 | `ProtectSecurityServices` | Listed deletion, stop, and disassociation actions for CloudTrail, Config, GuardDuty, Security Hub, and Access Analyzer |
-| `ProtectRetainedData` | Scheduling any KMS key deletion, deleting module-pattern final RDS snapshots, and deleting Brainstore-pattern buckets |
+| `ProtectRetainedData` | Scheduling any KMS key deletion, deleting module-pattern final RDS snapshots, deleting Brainstore-pattern buckets, and deleting this bootstrap's Sandbox checkpoint buckets |
+| `ProtectRetainedBrainstoreExpressBucket` | Deleting matching S3 Express directory buckets in the bootstrap's account and Region |
 | `DenySnapshotAndImageSharing` | Changing AMI, EBS snapshot, and RDS snapshot sharing attributes |
 
-The bucket and snapshot patterns match the module's resource names across
-Regions and bootstraps. The KMS deletion protection covers every key in the
-member account, not only module-tagged keys.
+The Brainstore bucket and final-snapshot patterns apply across Regions and
+bootstraps. Sandbox checkpoint patterns use the reserved bootstrap prefix;
+S3 Express patterns also bind the account and Region. KMS deletion protection
+covers every key in the member account, not only module-tagged keys.
 
 These are specific API restrictions, not complete data-loss or audit-integrity
 guarantees. Object deletion, lifecycle expiration, and security-service updates
