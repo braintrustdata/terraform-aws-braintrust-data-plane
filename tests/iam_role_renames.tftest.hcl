@@ -76,6 +76,35 @@ run "rejects_removed_overrides_on_standalone_roles" {
   expect_failures = [aws_iam_role.api_handler, aws_iam_role.brainstore, aws_iam_role.db_monitoring]
 }
 
+# The rename that MIGRATION_V8.md documents: a replaced role takes the new name,
+# so the guard passes.
+run "renames_standalone_roles_when_they_are_replaced" {
+  command   = plan
+  state_key = "custom_names"
+  module { source = "./modules/iam" }
+
+  variables {
+    override_iam_names = {
+      "role.api_handler"   = { name = "security-api-2" }
+      "role.brainstore"    = { name = "security-brainstore-2" }
+      "role.db_monitoring" = { name = "security-db-monitoring-2" }
+    }
+  }
+
+  plan_options {
+    replace = [aws_iam_role.api_handler[0], aws_iam_role.brainstore[0], aws_iam_role.db_monitoring[0]]
+  }
+
+  assert {
+    condition = (
+      aws_iam_role.api_handler[0].name == "security-api-2"
+      && aws_iam_role.brainstore[0].name == "security-brainstore-2"
+      && aws_iam_role.db_monitoring[0].name == "security-db-monitoring-2"
+    )
+    error_message = "A replaced standalone role must take its new override name."
+  }
+}
+
 run "creates_standalone_roles_with_default_names" {
   command   = apply
   state_key = "default_names"
