@@ -19,7 +19,6 @@ locals {
     api_handler                  = true
     api_ecs_task_execution       = local.create_ecs_api
     brainstore                   = true
-    quarantine_invoke            = var.enable_quarantine_vpc
     quarantine_function          = var.enable_quarantine_vpc
     gateway_task_execution       = local.create_ai_gateway
     gateway_task                 = local.create_ai_gateway

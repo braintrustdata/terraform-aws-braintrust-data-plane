@@ -10,7 +10,6 @@ This is an example configuration for deploying a Braintrust data plane with the 
 
 The Quarantine VPC IAM permissions are automatically deployed when `enable_quarantine_vpc = true`, even when using `use_deployment_mode_external_eks = true`. These IAM resources are created in the `services-common` module:
 
-- `QuarantineInvokeRole` - Role used by the API handler to invoke quarantined functions
 - `QuarantineFunctionRole` - Role used by the quarantined Lambda functions  
 - `APIHandlerQuarantinePolicy` - Policy attached to the API handler role for quarantine operations
 
@@ -101,7 +100,6 @@ Key outputs:
 **Quarantine VPC Resources:**
 
 - `quarantine_vpc_id` - The Quarantine VPC ID for configuring your EKS services
-- `quarantine_invoke_role_arn` - IAM role ARN used by the API handler to invoke quarantined functions
 - `quarantine_function_role_arn` - IAM role ARN used by quarantined Lambda functions
 - `quarantine_private_subnet_1_id` - First private subnet ID in the quarantine VPC
 - `quarantine_private_subnet_2_id` - Second private subnet ID in the quarantine VPC

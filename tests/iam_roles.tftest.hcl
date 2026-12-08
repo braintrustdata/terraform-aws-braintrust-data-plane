@@ -87,7 +87,6 @@ run "creates_every_role_with_its_released_name" {
     condition = (
       aws_iam_role.api_handler[0].name == "bt-test-APIHandlerRole"
       && aws_iam_role.brainstore[0].name == "bt-test-brainstore-ec2-role"
-      && aws_iam_role.quarantine_invoke[0].name == "bt-test-QuarantineInvokeRole"
       && aws_iam_role.quarantine_function[0].name == "bt-test-QuarantineFunctionRole"
     )
     error_message = "The shared API, Brainstore and quarantine roles must keep the physical name that existing stacks have."
@@ -150,7 +149,6 @@ run "creates_every_role_with_its_released_name" {
       aws_iam_policy.api_handler[0].name == "bt-test-APIHandlerRolePolicy"
       && aws_iam_policy.api_handler_quarantine[0].name == "bt-test-APIHandlerQuarantinePolicy"
       && aws_iam_instance_profile.brainstore[0].name == "bt-test-brainstore-instance-profile"
-      && aws_iam_role_policy.quarantine_invoke[0].name == "bt-test-QuarantineInvokeRolePolicy"
       && aws_iam_role_policy.brainstore_s3_access[0].name == "brainstore-s3-bucket"
       && aws_iam_role_policy.brainstore_secrets_access[0].name == "secrets-access"
       && aws_iam_role_policy.brainstore_kms_policy[0].name == "bt-test-brainstore-kms-policy"
@@ -448,7 +446,7 @@ run "roles_keep_the_permissions_boundary" {
   assert {
     condition = alltrue([
       for role in [
-        aws_iam_role.api_handler[0], aws_iam_role.brainstore[0], aws_iam_role.quarantine_invoke[0], aws_iam_role.quarantine_function[0],
+        aws_iam_role.api_handler[0], aws_iam_role.brainstore[0], aws_iam_role.quarantine_function[0],
         aws_iam_role.automation_cron[0], aws_iam_role.billing_cron[0], aws_iam_role.catchup_etl[0], aws_iam_role.migrate_database[0],
         aws_iam_role.default[0], aws_iam_role.quarantine_pruner[0], aws_iam_role.quarantine_warmup[0],
       ] : role.permissions_boundary == "arn:aws:iam::123456789012:policy/boundary"
@@ -534,7 +532,6 @@ run "creates_no_roles_and_reads_lookups_when_create_iam_is_false" {
       && length(aws_iam_role_policy_attachment.brainstore_additional_policy) == 0
       && length(aws_iam_instance_profile.brainstore) == 0
       && length(aws_iam_role_policy.brainstore_redis_secret_access) == 0
-      && length(aws_iam_role.quarantine_invoke) == 0
       && length(aws_iam_role.quarantine_function) == 0
       && length(aws_iam_role.automation_cron) == 0
       && length(aws_iam_role.billing_cron) == 0
@@ -596,7 +593,6 @@ run "external_eks_keeps_only_the_roles_that_helm_workloads_use" {
       length(aws_iam_role.db_monitoring) == 1
       && length(aws_iam_role.api_handler) == 1
       && length(aws_iam_role.brainstore) == 1
-      && length(aws_iam_role.quarantine_invoke) == 1
       && length(aws_iam_role.quarantine_function) == 1
       && length(aws_iam_role.brainstore_deployment_waiter) == 0
       && length(aws_iam_role.api_ecs_task_execution) == 0
@@ -1116,12 +1112,10 @@ run "quarantine_roles_are_absent_without_a_quarantine_vpc" {
 
   assert {
     condition = (
-      length(aws_iam_role.quarantine_invoke) == 0
-      && length(aws_iam_role.quarantine_function) == 0
+      length(aws_iam_role.quarantine_function) == 0
       && length(aws_iam_policy.api_handler_quarantine) == 0
       && length(aws_iam_role_policy_attachment.api_handler_quarantine) == 0
       && length(aws_iam_role.quarantine_warmup) == 0
-      && output.quarantine_invoke_role_arn == null
       && output.quarantine_function_role_arn == null
     )
     error_message = "Quarantine IAM must share the quarantine gate."

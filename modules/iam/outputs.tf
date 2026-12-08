@@ -81,11 +81,6 @@ output "api_handler_role_arn" {
   value       = var.create_iam ? one(aws_iam_role.api_handler[*].arn) : lookup(local.external_role_arns, "api_handler", null)
 }
 
-output "quarantine_invoke_role_arn" {
-  description = "ARN of the role the API handler assumes to invoke quarantined functions. Null when quarantine is off."
-  value       = var.create_iam ? one(aws_iam_role.quarantine_invoke[*].arn) : lookup(local.external_role_arns, "quarantine_invoke", null)
-}
-
 output "quarantine_function_role_arn" {
   description = "ARN of the execution role of quarantined Lambda functions. Null when quarantine is off."
   value       = var.create_iam ? one(aws_iam_role.quarantine_function[*].arn) : lookup(local.external_role_arns, "quarantine_function", null)

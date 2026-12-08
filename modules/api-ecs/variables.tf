@@ -747,12 +747,6 @@ variable "use_quarantine_vpc" {
   default     = false
 }
 
-variable "quarantine_invoke_role_arn" {
-  type        = string
-  description = "ARN of the quarantine invoke role."
-  default     = null
-}
-
 variable "quarantine_function_role_arn" {
   type        = string
   description = "ARN of the quarantine function role."

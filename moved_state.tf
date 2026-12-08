@@ -267,21 +267,6 @@ moved {
 # release. They now live in modules/iam, and the blocks near the end of this
 # file move them on from the services-common addresses below.
 moved {
-  from = module.services[0].aws_iam_role.quarantine_invoke_role
-  to   = module.services_common.aws_iam_role.quarantine_invoke_role[0]
-}
-
-moved {
-  from = module.services[0].aws_iam_role_policy.quarantine_invoke_policy
-  to   = module.services_common.aws_iam_role_policy.quarantine_invoke_policy[0]
-}
-
-moved {
-  from = module.services[0].aws_iam_role_policies_exclusive.quarantine_invoke_role
-  to   = module.services_common.aws_iam_role_policies_exclusive.quarantine_invoke_role[0]
-}
-
-moved {
   from = module.services[0].aws_iam_role.quarantine_function_role
   to   = module.services_common.aws_iam_role.quarantine_function_role[0]
 }
@@ -533,21 +518,6 @@ moved {
 moved {
   from = module.services_common.aws_iam_role_policy.api_diagnostics_transcripts
   to   = module.iam.aws_iam_role_policy.api_handler_diagnostics_transcripts
-}
-
-moved {
-  from = module.services_common.aws_iam_role.quarantine_invoke_role[0]
-  to   = module.iam.aws_iam_role.quarantine_invoke[0]
-}
-
-moved {
-  from = module.services_common.aws_iam_role_policy.quarantine_invoke_policy[0]
-  to   = module.iam.aws_iam_role_policy.quarantine_invoke[0]
-}
-
-moved {
-  from = module.services_common.aws_iam_role_policies_exclusive.quarantine_invoke_role[0]
-  to   = module.iam.aws_iam_role_policies_exclusive.quarantine_invoke[0]
 }
 
 moved {

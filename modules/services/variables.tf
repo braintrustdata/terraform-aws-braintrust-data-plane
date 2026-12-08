@@ -323,12 +323,6 @@ variable "quarantine_warmup_role_arn" {
   default     = null
 }
 
-variable "quarantine_invoke_role_arn" {
-  type        = string
-  description = "The ARN of the IAM role used by the API handler to invoke quarantined functions"
-  default     = null
-}
-
 variable "quarantine_function_role_arn" {
   type        = string
   description = "The ARN of the IAM role used by quarantined Lambda functions"
