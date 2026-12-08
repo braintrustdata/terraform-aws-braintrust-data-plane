@@ -277,6 +277,8 @@ HASHED_INPUTS = [
     "braintrust_api_extra_secrets",
     "ai_gateway_extra_secrets",
     "ai_gateway_usage_signing_key",
+    "function_secret_keys",
+    "service_token_secret_keys",
 ]
 
 # The lookups read these hashed inputs, and no other. They choose which roles
@@ -566,6 +568,10 @@ def rule_self_test():
         "a lookup that depends on a hashed input": (
             synthetic_lookup_graph([("lookup", "custom_ca_bundle_secret_arn")]),
             ["must not depend on the hashed input custom_ca_bundle_secret_arn"],
+        ),
+        "a lookup that depends on a keyring secret": (
+            synthetic_lookup_graph([("lookup", "local"), ("local", "function_secret_keys"), ("local", "service_token_secret_keys")]),
+            ["must not depend on the hashed input function_secret_keys", "must not depend on the hashed input service_token_secret_keys"],
         ),
         # The reverse direction is the hash reading its input from the lookup's side of the graph, which is harmless.
         "a hashed input that depends on the lookup": (synthetic_lookup_graph([("custom_ca_bundle_secret_arn", "lookup")]), []),
