@@ -29,7 +29,9 @@ every top-level attribute it changes in `changed_attributes`, and fails if it
 changes any other. Otherwise allowing an image update on a task definition
 would also let its task role change unnoticed. A create has nothing to compare,
 so an allowed create isn't checked attribute by attribute. Review those entries
-by hand.
+by hand. An entry can also list `runs`, the plan runs it applies to, when a
+change is absent from some runs that share the list, such as an API change on
+external EKS. Without `runs`, it applies to every run that reads the list.
 
 The check also fails when two resources in the parent state share an ARN, or
 when an override_resource in the test names a target that doesn't exist. The
@@ -215,7 +217,10 @@ def load_allow_lists() -> dict[str, list[dict]]:
             missing = {"address", "actions", "reason"} - entry.keys()
             if missing:
                 sys.exit(f"{path}: entry {entry.get('address')!r} lacks {sorted(missing)}")
-        allow_lists[run_name] = entries
+            unknown_runs = set(entry.get("runs", [])) - {name for name, source in ALLOW_LISTS.items() if source == path}
+            if unknown_runs:
+                sys.exit(f"{path}: entry {entry['address']!r} lists runs that don't read this list: {sorted(unknown_runs)}")
+        allow_lists[run_name] = [entry for entry in entries if run_name in entry.get("runs", [run_name])]
     return allow_lists
 
 
