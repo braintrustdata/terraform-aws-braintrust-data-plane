@@ -8,7 +8,7 @@ module "kms" {
 }
 
 resource "aws_kms_key" "loop_runtime_sandbox_ca" {
-  count               = coalesce(var.create_loop_runtime_sandbox_ca_key, local.create_loop_runtime && !local.has_loop_runtime_sandbox_ca_key_override) ? 1 : 0
+  count               = var.create_loop_runtime_sandbox_ca_key ? 1 : 0
   description         = "Wrapping key for Loop Runtime sandbox certificate authorities"
   enable_key_rotation = true
 
@@ -687,9 +687,11 @@ module "loop_runtime_ecs" {
   ecs_cluster_arn                       = module.ecs[0].cluster_arn
   ecs_cluster_name                      = module.ecs[0].cluster_name
 
-  sandbox_ca_kms_key = {
-    arn = local.has_loop_runtime_sandbox_ca_key_override ? var.loop_runtime_extra_env_vars["LOOP_SANDBOX_CA_KMS_KEY"] : one(aws_kms_key.loop_runtime_sandbox_ca[*].arn)
-  }
+  sandbox_ca_kms_key = local.has_loop_runtime_sandbox_ca_key_override ? {
+    arn = var.loop_runtime_extra_env_vars["LOOP_SANDBOX_CA_KMS_KEY"]
+    } : var.create_loop_runtime_sandbox_ca_key ? {
+    arn = aws_kms_key.loop_runtime_sandbox_ca[0].arn
+  } : null
 
   container_image = format("public.ecr.aws/braintrust/loop-runtime:%s", local.loop_runtime_version)
 

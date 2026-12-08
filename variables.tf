@@ -831,12 +831,9 @@ variable "enable_loop_runtime" {
 
 variable "create_loop_runtime_sandbox_ca_key" {
   type        = bool
-  default     = null
-  description = "Create a dedicated KMS wrapping key for Loop sandbox CAs. By default, enabling Loop creates the key unless LOOP_SANDBOX_CA_KMS_KEY is supplied in loop_runtime_extra_env_vars. Set this to true when disabling Loop if a managed key already protects retained checkpoints. Keep that key available until all dependent checkpoints have expired."
-  validation {
-    condition     = var.create_loop_runtime_sandbox_ca_key != false || !var.enable_loop_runtime || contains(keys(var.loop_runtime_extra_env_vars), "LOOP_SANDBOX_CA_KMS_KEY")
-    error_message = "Disabling managed sandbox CA key creation while Loop Runtime is enabled requires LOOP_SANDBOX_CA_KMS_KEY in loop_runtime_extra_env_vars."
-  }
+  default     = false
+  nullable    = false
+  description = "Create a dedicated KMS wrapping key for Loop sandbox CAs. The key is managed independently of enable_loop_runtime and protected from destruction. Keep it managed while checkpoints encrypted with it can be restored."
 }
 
 variable "enable_sandbox_service" {

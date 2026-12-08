@@ -39,6 +39,9 @@ module "braintrust-data-plane" {
   enable_voice_sessions  = false
   enable_loop_runtime    = false
   enable_sandbox_service = true
+  # Use a dedicated KMS key with a compatible Loop runtime to preserve the sandbox CA across restores.
+  # Keep this enabled while any checkpoints depend on the key, even when Loop is disabled.
+  # create_loop_runtime_sandbox_ca_key = true
   # Loop sandboxes default to Sandbox Service (Firecracker). Stacks still on
   # Lambda MicroVMs pin the v7 values before upgrading; see MIGRATION_V8.md.
   create_sandbox_service                     = true

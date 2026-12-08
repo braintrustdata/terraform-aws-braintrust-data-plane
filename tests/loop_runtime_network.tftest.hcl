@@ -27,6 +27,7 @@ variables {
 
 run "loop_private_endpoint" {
   command = plan
+  variables { create_loop_runtime_sandbox_ca_key = true }
 
   assert {
     condition     = length(module.loop_runtime_ecs) == 1 && length(module.loop_runtime_sandbox_aws_microvm) == 1
@@ -54,6 +55,11 @@ run "loop_with_existing_sandbox_vpc_dns_firewall" {
 # Lambda invocation actually has PostgreSQL connectivity at invocation time.
 run "loop_with_private_gateway" {
   command = plan
+
+  assert {
+    condition     = length(module.loop_runtime_ecs) == 1 && length(aws_kms_key.loop_runtime_sandbox_ca) == 0
+    error_message = "Enabling Loop by itself must leave managed CA key ownership unchanged."
+  }
 }
 
 run "loop_disabled_with_private_gateway" {
