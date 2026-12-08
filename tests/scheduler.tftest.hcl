@@ -11,6 +11,28 @@
 
 mock_provider "aws" {
   source = "./tests/mocks/aws"
+
+  # External IAM mode looks roles up. This is a role and instance profile that
+  # security created, for the runs below with create_iam = false. Its hash tag is
+  # the one for modules/iam at its defaults, {"deployment_name":"bt-test"}.
+  mock_data "aws_iam_role" {
+    defaults = {
+      arn  = "arn:aws:iam::123456789012:role/mock"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+      }
+    }
+  }
+  mock_data "aws_iam_instance_profile" {
+    defaults = {
+      arn      = "arn:aws:iam::123456789012:instance-profile/mock"
+      path     = "/"
+      role_arn = "arn:aws:iam::123456789012:role/mock"
+    }
+  }
 }
 
 mock_provider "random" {}
@@ -20,6 +42,8 @@ mock_provider "http" {
 }
 
 variables {
+  region          = "us-east-1"
+  account_id      = "123456789012"
   deployment_name = "bt-test"
 
   # modules/services inputs.
@@ -335,9 +359,9 @@ run "keeps_rule_targets_and_permissions_on_managed_stacks" {
   assert {
     condition = alltrue([
       for permission in [
-        aws_lambda_permission.allow_automation_cron_eventbridge,
-        aws_lambda_permission.allow_billing_cron_eventbridge,
-        aws_lambda_permission.allow_eventbridge,
+        aws_lambda_permission.allow_automation_cron_eventbridge[0],
+        aws_lambda_permission.allow_billing_cron_eventbridge[0],
+        aws_lambda_permission.allow_eventbridge[0],
         aws_lambda_permission.allow_quarantine_pruner_eventbridge[0],
         ] : (
         permission.statement_id == "AllowEventBridgeInvoke"
@@ -350,12 +374,70 @@ run "keeps_rule_targets_and_permissions_on_managed_stacks" {
 
   assert {
     condition = (
-      aws_lambda_permission.allow_automation_cron_eventbridge.function_name == "bt-test-AutomationCron"
-      && aws_lambda_permission.allow_billing_cron_eventbridge.function_name == "bt-test-BillingCron"
-      && aws_lambda_permission.allow_eventbridge.function_name == "bt-test-CatchupETL"
+      aws_lambda_permission.allow_automation_cron_eventbridge[0].function_name == "bt-test-AutomationCron"
+      && aws_lambda_permission.allow_billing_cron_eventbridge[0].function_name == "bt-test-BillingCron"
+      && aws_lambda_permission.allow_eventbridge[0].function_name == "bt-test-CatchupETL"
       && aws_lambda_permission.allow_quarantine_pruner_eventbridge[0].function_name == "bt-test-QuarantinePrunerFunction"
     )
     error_message = "Each Lambda permission must stay on its own function."
+  }
+}
+
+# External IAM mode (create_iam = false) sets manage_lambda_permissions to false at
+# the root. Security owns every resource policy there, so no stack of that kind
+# writes a Lambda permission. The rules and targets stay, disabled. They are
+# infrastructure objects, not IAM, and a disabled rule with no permission can't
+# invoke anything. scripts/check-external-mode-plan scans the root's external plan
+# for the same thing.
+run "creates_no_lambda_permissions_in_external_mode" {
+  command = plan
+  module { source = "./modules/services" }
+
+  variables {
+    enable_quarantine_pruner  = true
+    manage_lambda_permissions = false
+  }
+
+  assert {
+    condition = (
+      length(aws_lambda_permission.allow_automation_cron_eventbridge) == 0
+      && length(aws_lambda_permission.allow_billing_cron_eventbridge) == 0
+      && length(aws_lambda_permission.allow_eventbridge) == 0
+      && length(aws_lambda_permission.allow_quarantine_pruner_eventbridge) == 0
+    )
+    error_message = "A stack that doesn't manage Lambda permissions must create none, the pruner's included."
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_event_rule.automation_cron_schedule.state == "DISABLED"
+      && aws_cloudwatch_event_rule.billing_cron_schedule.state == "DISABLED"
+      && aws_cloudwatch_event_rule.catchup_etl_schedule.state == "DISABLED"
+      && aws_cloudwatch_event_rule.quarantine_pruner_schedule[0].state == "DISABLED"
+      && aws_cloudwatch_event_target.automation_cron_target.rule == "bt-test-automation-cron-schedule"
+      && length(aws_cloudwatch_event_target.quarantine_pruner_target) == 1
+    )
+    error_message = "A stack that doesn't manage Lambda permissions still creates the disabled rules and their targets."
+  }
+}
+
+run "creates_the_pruner_permission_only_with_the_pruner_and_permission_management" {
+  command = plan
+  module { source = "./modules/services" }
+
+  variables {
+    enable_quarantine_pruner  = false
+    manage_lambda_permissions = true
+  }
+
+  assert {
+    condition = (
+      length(aws_lambda_permission.allow_automation_cron_eventbridge) == 1
+      && length(aws_lambda_permission.allow_billing_cron_eventbridge) == 1
+      && length(aws_lambda_permission.allow_eventbridge) == 1
+      && length(aws_lambda_permission.allow_quarantine_pruner_eventbridge) == 0
+    )
+    error_message = "With permission management on and the pruner off, the three cron permissions exist and the pruner's doesn't."
   }
 }
 

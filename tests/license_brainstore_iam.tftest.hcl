@@ -3,8 +3,9 @@ mock_provider "aws" {
 }
 
 variables {
-  deployment_name   = "bt-test"
-  create_ai_gateway = false
+  region          = "us-east-1"
+  account_id      = "123456789012"
+  deployment_name = "bt-test"
 
   created_resources = {
     kms_key_arn                       = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"

@@ -2,6 +2,7 @@ resource "aws_iam_role" "gateway_task_execution" {
   count = var.create_iam && local.create_ai_gateway ? 1 : 0
 
   name                 = local.role_names.gateway_task_execution
+  path                 = local.role_paths.gateway_task_execution
   assume_role_policy   = data.aws_iam_policy_document.ecs_task_assume_role.json
   permissions_boundary = var.permissions_boundary_arn
   tags = merge({
@@ -10,7 +11,7 @@ resource "aws_iam_role" "gateway_task_execution" {
 
   lifecycle {
     precondition {
-      condition = alltrue([
+      condition = !local.is_managed_call || alltrue([
         for arn in [
           local.kms_key_arn,
           var.created_resources.redis_url_secret_arn,
@@ -31,6 +32,12 @@ resource "aws_iam_role_policy_attachment" "gateway_task_execution_default" {
 }
 
 resource "aws_iam_role_policy" "gateway_task_execution_custom_ca_bundle_secret" {
+  # Gate on whether the input is set, not on the ARN, which a caller may create in the same apply and so be unknown at plan.
+  # That works when the caller builds the ARN from a template with literal text around the reference, because Terraform
+  # knows such a string isn't null even while its value is unknown. A direct reference such as
+  # aws_secretsmanager_secret.ca.arn isn't known to be non-null, and neither is "${aws_secretsmanager_secret.ca.arn}",
+  # which is the same reference. Either fails the plan with Invalid count argument, as on v7. Create that secret in an
+  # earlier apply. The signing key gate below tests an object, so it works with a direct reference too.
   count = var.create_iam && local.create_ai_gateway && var.custom_ca_bundle_secret_arn != null ? 1 : 0
 
   name = "${var.deployment_name}-gateway-task-exec-custom-ca"
@@ -45,16 +52,16 @@ resource "aws_iam_role_policy" "gateway_task_execution_custom_ca_bundle_secret" 
           Action = [
             "secretsmanager:GetSecretValue",
           ]
-          Resource = var.custom_ca_bundle_secret_arn
+          Resource = local.custom_ca_bundle_secret_arn
         }
       ],
-      var.custom_ca_bundle_kms_key_arn == null ? [] : [
+      local.custom_ca_bundle_kms_key_arn == null ? [] : [
         {
           Effect = "Allow"
           Action = [
             "kms:Decrypt",
           ]
-          Resource = var.custom_ca_bundle_kms_key_arn
+          Resource = local.custom_ca_bundle_kms_key_arn
           Condition = {
             StringEquals = {
               "kms:ViaService" = "secretsmanager.${data.aws_region.current.region}.amazonaws.com"
@@ -72,7 +79,9 @@ resource "aws_iam_role_policy" "gateway_task_execution_secrets" {
   name = "${var.deployment_name}-gateway-task-exec-secrets"
   role = aws_iam_role.gateway_task_execution[0].id
 
-  policy = jsonencode({
+  # Keep the actions in step with local.customer_gateway_task_execution_secrets_policy in scopes.tf.
+
+  policy = local.is_standalone_call ? local.customer_gateway_task_execution_secrets_policy : jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
@@ -110,7 +119,9 @@ resource "aws_iam_role_policy" "gateway_task_execution_redis_secret" {
   name = "${var.deployment_name}-gateway-task-exec-redis-secret"
   role = aws_iam_role.gateway_task_execution[0].id
 
-  policy = jsonencode({
+  # Keep the actions in step with local.customer_gateway_task_execution_redis_secret_policy in scopes.tf.
+
+  policy = local.is_standalone_call ? local.customer_gateway_task_execution_redis_secret_policy : jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
@@ -140,6 +151,7 @@ resource "aws_iam_role" "gateway_task" {
   count = var.create_iam && local.create_ai_gateway ? 1 : 0
 
   name                 = local.role_names.gateway_task
+  path                 = local.role_paths.gateway_task
   assume_role_policy   = data.aws_iam_policy_document.ecs_task_assume_role.json
   permissions_boundary = var.permissions_boundary_arn
   tags = merge({
@@ -148,6 +160,7 @@ resource "aws_iam_role" "gateway_task" {
 }
 
 resource "aws_iam_role_policy" "gateway_task_usage_signing" {
+  # Gate on whether the key object is set, not on its ARN, which a caller may create in the same apply and so be unknown at plan.
   count = var.create_iam && local.create_ai_gateway && var.ai_gateway_usage_signing_key != null ? 1 : 0
 
   name = "GatewayUsageSigning"
@@ -158,7 +171,7 @@ resource "aws_iam_role_policy" "gateway_task_usage_signing" {
     Statement = [{
       Effect   = "Allow"
       Action   = ["kms:Sign"]
-      Resource = var.ai_gateway_usage_signing_key.arn
+      Resource = local.ai_gateway_usage_signing_key_arn
       Condition = {
         StringEquals = {
           "kms:SigningAlgorithm" = "RSASSA_PKCS1_V1_5_SHA_256"
@@ -174,18 +187,20 @@ resource "aws_iam_role_policy" "gateway_task_usage_event_wal_markers" {
   name = "UsageEventWalMarkers"
   role = aws_iam_role.gateway_task[0].id
 
-  policy = jsonencode({
+  # Keep the actions in step with local.customer_gateway_task_usage_event_wal_markers_policy in scopes.tf.
+
+  policy = local.is_standalone_call ? local.customer_gateway_task_usage_event_wal_markers_policy : jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
-      Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
+      Action   = local.gateway_usage_event_wal_marker_actions
       Resource = ["${local.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*"]
     }]
   })
 
   lifecycle {
     precondition {
-      condition     = local.brainstore_s3_bucket_arn != null
+      condition     = !local.is_managed_call || local.brainstore_s3_bucket_arn != null
       error_message = "The gateway task role needs the Brainstore bucket ARN for usage-event WAL markers. Pass it in created_resources or existing_brainstore_s3_bucket_arn."
     }
   }
@@ -197,12 +212,14 @@ resource "aws_iam_role_policy" "gateway_task_usage_event_kms_access" {
   name = "GatewayUsageEventKmsAccess"
   role = aws_iam_role.gateway_task[0].id
 
-  policy = jsonencode({
+  # Keep the actions in step with local.customer_gateway_task_usage_event_kms_access_policy in scopes.tf.
+
+  policy = local.is_standalone_call ? local.customer_gateway_task_usage_event_kms_access_policy : jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect   = "Allow"
-      Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
-      Resource = [var.existing_brainstore_s3_bucket_kms_key_arn != null ? var.existing_brainstore_s3_bucket_kms_key_arn : local.kms_key_arn]
+      Action   = local.gateway_usage_event_kms_actions
+      Resource = [local.existing_brainstore_s3_bucket_kms_key_arn != null ? local.existing_brainstore_s3_bucket_kms_key_arn : local.kms_key_arn]
       Condition = {
         StringEquals = {
           "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
