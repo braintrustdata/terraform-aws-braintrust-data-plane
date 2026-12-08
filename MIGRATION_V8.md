@@ -250,6 +250,7 @@ Removed inputs, which now belong to `modules/iam` or are gone:
 | `services-common` | Settings that add or change role policies | `api_ecs_enable_execute_command`, `enable_brainstore_ec2_ssm`, `diagnostics_transcript_log_group_name`, `service_additional_policy_arns`, `brainstore_additional_policy_arns`, `brainstore_enable_export`, `s3_export_assume_role_arns` |
 | `services-common` | Bucket and database ARNs that policies name | `database_secret_arn`, `brainstore_s3_bucket_arn`, `brainstore_s3_bucket_kms_key_arn`, `code_bundle_s3_bucket_arn`, `lambda_responses_s3_bucket_arn`, `attachment_s3_bucket_arn`, `attachment_s3_bucket_kms_key_arn`, `external_attachment_s3_bucket_arns`, `external_attachment_s3_bucket_kms_key_arns` |
 | `services-common` | Secret ARNs that policies name | `brainstore_license_key_secret_arn`, `brainstore_license_key_kms_key_arn`, `brainstore_custom_ca_bundle_secret_arn`, `brainstore_custom_ca_bundle_kms_key_arn` |
+| `services-common` | Keyring secret ARNs that the Brainstore policy names | `function_secret_arn`, `service_token_secret_arn`. Pass them to `modules/iam` as `function_secret_keys = { secret_arn = ... }` and `service_token_secret_keys = { secret_arn = ... }`. |
 
 Each `modules/iam` output waits only for the policies of its own role, so the consumer still waits for the permissions it needs.
 
