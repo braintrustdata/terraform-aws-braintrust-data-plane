@@ -7,6 +7,21 @@ module "kms" {
   custom_tags             = local.all_custom_tags
 }
 
+resource "aws_kms_key" "loop_runtime_sandbox_ca" {
+  count               = coalesce(var.create_loop_runtime_sandbox_ca_key, local.create_loop_runtime && !local.has_loop_runtime_sandbox_ca_key_override) ? 1 : 0
+  description         = "Wrapping key for Loop Runtime sandbox certificate authorities"
+  enable_key_rotation = true
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  tags = merge({
+    Name                     = "${var.deployment_name}-loop-sandbox-ca"
+    BraintrustDeploymentName = var.deployment_name
+  }, local.all_custom_tags)
+}
+
 locals {
   # AWS Partner Network (APN) resource tag identifying Braintrust as the partner
   # for every resource this module deploys. This lets AWS provide and route
@@ -21,6 +36,9 @@ locals {
   all_custom_tags = merge(var.custom_tags, local.apn_partner_tags)
 
   kms_key_arn = var.kms_key_arn != "" ? var.kms_key_arn : module.kms[0].key_arn
+
+  has_loop_runtime_sandbox_ca_key_override = contains(keys(var.loop_runtime_extra_env_vars), "LOOP_SANDBOX_CA_KMS_KEY")
+
   bastion_security_group = var.enable_braintrust_support_shell_access ? {
     "Remote Support Bastion" = module.remote_support[0].remote_support_security_group_id
   } : {}
@@ -668,6 +686,10 @@ module "loop_runtime_ecs" {
   private_subnet_ids                    = local.main_vpc_private_subnet_ids
   ecs_cluster_arn                       = module.ecs[0].cluster_arn
   ecs_cluster_name                      = module.ecs[0].cluster_name
+
+  sandbox_ca_kms_key = {
+    arn = local.has_loop_runtime_sandbox_ca_key_override ? var.loop_runtime_extra_env_vars["LOOP_SANDBOX_CA_KMS_KEY"] : one(aws_kms_key.loop_runtime_sandbox_ca[*].arn)
+  }
 
   container_image = format("public.ecr.aws/braintrust/loop-runtime:%s", local.loop_runtime_version)
 

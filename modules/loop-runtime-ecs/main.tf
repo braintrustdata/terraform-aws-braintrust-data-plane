@@ -119,6 +119,9 @@ locals {
     local.sandbox_service_env,
     var.extra_env_vars,
     local.observability_enabled ? module.datadog_agent_telemetry.otlp_env_vars : {},
+    var.sandbox_ca_kms_key == null ? {} : {
+      LOOP_SANDBOX_CA_KMS_KEY = var.sandbox_ca_kms_key.arn
+    },
   )
 
   container_secrets = concat(
@@ -578,6 +581,11 @@ resource "aws_iam_role_policy" "code_bundle_access" {
       },
       {
         Effect   = "Allow"
+        Action   = ["s3:DeleteObject"]
+        Resource = ["${var.code_bundle_bucket_arn}/exo/sandbox-tls-authorities/*"]
+      },
+      {
+        Effect   = "Allow"
         Action   = ["s3:ListBucket"]
         Resource = [var.code_bundle_bucket_arn]
         Condition = {
@@ -585,6 +593,23 @@ resource "aws_iam_role_policy" "code_bundle_access" {
         }
       }
     ]
+  })
+}
+
+resource "aws_iam_role_policy" "sandbox_ca_kms_access" {
+  count = var.sandbox_ca_kms_key == null ? 0 : 1
+  name  = "LoopRuntimeSandboxCaKmsAccess"
+  role  = aws_iam_role.task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["kms:GenerateDataKey", "kms:Decrypt"]
+      Resource = var.sandbox_ca_kms_key.arn
+      Condition = {
+        Null = { "kms:EncryptionContext:braintrust-sandbox-ca" = "false" }
+      }
+    }]
   })
 }
 
@@ -670,7 +695,7 @@ resource "aws_iam_role_policy" "sandbox" {
 }
 
 resource "aws_ecs_task_definition" "loop_runtime" {
-  depends_on = [aws_iam_role_policy.task_execution_secrets]
+  depends_on = [aws_iam_role_policy.task_execution_secrets, aws_iam_role_policy.sandbox_ca_kms_access]
 
   family                   = "${var.deployment_name}-loop-runtime"
   requires_compatibilities = ["FARGATE"]

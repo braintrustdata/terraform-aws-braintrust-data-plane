@@ -829,6 +829,16 @@ variable "enable_loop_runtime" {
   }
 }
 
+variable "create_loop_runtime_sandbox_ca_key" {
+  type        = bool
+  default     = null
+  description = "Create a dedicated KMS wrapping key for Loop sandbox CAs. By default, enabling Loop creates the key unless LOOP_SANDBOX_CA_KMS_KEY is supplied in loop_runtime_extra_env_vars. Set this to true when disabling Loop if a managed key already protects retained checkpoints. Keep that key available until all dependent checkpoints have expired."
+  validation {
+    condition     = var.create_loop_runtime_sandbox_ca_key != false || !var.enable_loop_runtime || contains(keys(var.loop_runtime_extra_env_vars), "LOOP_SANDBOX_CA_KMS_KEY")
+    error_message = "Disabling managed sandbox CA key creation while Loop Runtime is enabled requires LOOP_SANDBOX_CA_KMS_KEY in loop_runtime_extra_env_vars."
+  }
+}
+
 variable "enable_sandbox_service" {
   type        = bool
   default     = true
@@ -1006,6 +1016,12 @@ variable "loop_runtime_extra_env_vars" {
   type        = map(string)
   description = "Extra environment variables for the Loop runtime container."
   default     = {}
+  nullable    = false
+
+  validation {
+    condition     = !contains(keys(var.loop_runtime_extra_env_vars), "LOOP_SANDBOX_CA_KMS_KEY") || can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+$", var.loop_runtime_extra_env_vars["LOOP_SANDBOX_CA_KMS_KEY"]))
+    error_message = "LOOP_SANDBOX_CA_KMS_KEY must be the full ARN of a dedicated symmetric KMS key."
+  }
 }
 
 variable "loop_runtime_microvm_minimum_memory_mib" {

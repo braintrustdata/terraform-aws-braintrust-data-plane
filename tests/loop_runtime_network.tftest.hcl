@@ -32,6 +32,10 @@ run "loop_private_endpoint" {
     condition     = length(module.loop_runtime_ecs) == 1 && length(module.loop_runtime_sandbox_aws_microvm) == 1
     error_message = "Loop must create the runtime and MicroVM modules."
   }
+  assert {
+    condition     = one(aws_kms_key.loop_runtime_sandbox_ca).enable_key_rotation
+    error_message = "Loop must create a dedicated wrapping key with automatic rotation."
+  }
 }
 
 run "loop_with_existing_sandbox_vpc_dns_firewall" {
@@ -61,6 +65,35 @@ run "loop_disabled_with_private_gateway" {
   assert {
     condition     = length(module.loop_runtime_ecs) == 0 && length(module.gateway_ecs) == 1
     error_message = "Disabling Loop must retain the gateway."
+  }
+  assert {
+    condition     = length(aws_kms_key.loop_runtime_sandbox_ca) == 0
+    error_message = "A deployment without Loop must skip the sandbox CA key by default."
+  }
+}
+
+run "retain_the_sandbox_ca_key_with_loop_disabled" {
+  command = plan
+  variables {
+    enable_loop_runtime                = false
+    create_loop_runtime_sandbox_ca_key = true
+  }
+  assert {
+    condition     = length(module.loop_runtime_ecs) == 0 && length(aws_kms_key.loop_runtime_sandbox_ca) == 1
+    error_message = "A retained sandbox CA key must outlive the Loop service."
+  }
+}
+
+run "use_a_caller_owned_sandbox_ca_key" {
+  command = plan
+  variables {
+    loop_runtime_extra_env_vars = {
+      LOOP_SANDBOX_CA_KMS_KEY = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222"
+    }
+  }
+  assert {
+    condition     = length(aws_kms_key.loop_runtime_sandbox_ca) == 0
+    error_message = "Supplying a dedicated CA key must skip managed key creation."
   }
 }
 
