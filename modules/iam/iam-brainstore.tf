@@ -105,6 +105,13 @@ resource "aws_iam_role" "brainstore" {
       ])
       error_message = "The Brainstore role needs the KMS key, database, function tools, Brainstore bucket, Lambda responses bucket and code bundle bucket ARNs. Pass them in created_resources, kms_key_arn or existing_brainstore_s3_bucket_arn."
     }
+
+    # ignore_changes keeps a renamed role's old name, while the stack that looks it
+    # up uses the new one. Only the managed call needs to keep older names.
+    postcondition {
+      condition     = local.is_managed_call || self.name == local.role_names.brainstore
+      error_message = "The Brainstore role is named ${self.name} in AWS, but this call names it ${local.role_names.brainstore}. A name change alone doesn't rename the role. Set override_iam_names[\"role.brainstore\"].name to ${self.name}, or replace aws_iam_role.brainstore[0] to rename it."
+    }
   }
 }
 
