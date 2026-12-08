@@ -4,6 +4,7 @@ module "kms" {
 
   deployment_name         = var.deployment_name
   additional_key_policies = var.additional_kms_key_policies
+  enable_kms_key_freeze   = var.enable_kms_key_freeze
   custom_tags             = local.all_custom_tags
 }
 
@@ -33,7 +34,13 @@ locals {
   apn_partner_tags = {
     "aws-apn-id" = "pc:8ebp76p17b7i08cjqrxaoj0y8"
   }
-  all_custom_tags = merge(var.custom_tags, local.apn_partner_tags)
+  # BraintrustDeploymentName is merged last, after the APN tag, so a caller tag
+  # can't change it. IAM conditions and the KMS tag scope rely on it.
+  all_custom_tags = merge(
+    var.custom_tags,
+    local.apn_partner_tags,
+    { BraintrustDeploymentName = var.deployment_name },
+  )
 
   kms_key_arn = var.kms_key_arn != "" ? var.kms_key_arn : module.kms[0].key_arn
 
@@ -395,6 +402,7 @@ module "storage" {
   s3_lambda_responses_additional_allowed_origins = var.s3_lambda_responses_additional_allowed_origins
   enable_s3_bucket_abac                          = var.enable_s3_bucket_abac
   manage_s3_public_access_block                  = var.manage_s3_public_access_block
+  manage_s3_bucket_policies                      = var.create_iam
   s3_server_access_logging                       = var.s3_server_access_logging
   custom_tags                                    = local.all_custom_tags
 }
@@ -460,12 +468,21 @@ module "services" {
   enable_quarantine_pruner = var.enable_quarantine_pruner
   quarantine_pruner_mode   = var.quarantine_pruner_mode
 
+  # External IAM mode writes no Lambda permission or S3 bucket policy, so the Lambda
+  # permissions for the kept EventBridge rules belong to security there. This follows
+  # storage's manage_s3_bucket_policies.
+  manage_lambda_permissions = var.create_iam
+
   kms_key_arn                         = local.kms_key_arn
   automation_cron_role_arn            = module.iam.automation_cron_role_arn
   billing_cron_role_arn               = module.iam.billing_cron_role_arn
   catchup_etl_role_arn                = module.iam.catchup_etl_role_arn
+  automation_cron_schedule_role_arn   = module.iam.automation_cron_schedule_role_arn
+  billing_cron_schedule_role_arn      = module.iam.billing_cron_schedule_role_arn
+  catchup_etl_schedule_role_arn       = module.iam.catchup_etl_schedule_role_arn
   migrate_database_role_arn           = module.iam.migrate_database_role_arn
   quarantine_pruner_role_arn          = module.iam.quarantine_pruner_role_arn
+  quarantine_pruner_schedule_role_arn = module.iam.quarantine_pruner_schedule_role_arn
   quarantine_warmup_role_arn          = module.iam.quarantine_warmup_role_arn
   api_security_group_id               = module.services_common.api_security_group_id
   function_tools_secret_key           = local.function_secret_key
@@ -978,8 +995,20 @@ module "services_common" {
   quarantine_vpc_id     = local.quarantine_vpc_id
 }
 
+# create_iam = false is external IAM mode: this call creates no IAM and looks up
+# the roles and instance profile that the customer's security team created by
+# running modules/iam on its own. The root never passes iam_owner, so the child
+# keeps its default, "braintrust". The managed call has empty name overrides and
+# no existing_iam references, because the variables reject both when create_iam
+# is true.
 module "iam" {
   source = "./modules/iam"
+
+  create_iam         = var.create_iam
+  override_iam_names = var.override_iam_names
+  existing_iam       = var.existing_iam
+  region             = data.aws_region.current.region
+  account_id         = data.aws_caller_identity.current.account_id
 
   deployment_name                   = var.deployment_name
   permissions_boundary_arn          = var.permissions_boundary_arn
@@ -1024,6 +1053,11 @@ module "iam" {
   service_token_secret_keys                  = var.service_token_secret_keys
   ai_gateway_usage_signing_key               = var.ai_gateway_usage_signing_key
 
+  # A standalone run has no created_resources, so the child needs to know whether
+  # the override is set and which credentials secret it names.
+  use_postgres_connection_override                    = local.use_postgres_connection_override
+  postgres_connection_override_credentials_secret_arn = try(var.postgres_connection_override.credentials_secret_arn, null)
+
   # Exact ARNs of the KMS key, secrets, buckets and quarantine VPC this module
   # creates. Terraform tracks this object as one value, so every policy that
   # reads it waits for all of them. Keep fleet values out of it, as explained
@@ -1050,6 +1084,65 @@ module "iam" {
   # port, so the monitoring policy must not wait for the fleets.
   brainstore_asg_names                = local.create_brainstore_ec2 ? [for fleet in module.brainstore[0].deployment_fleets : fleet.asg_name] : []
   brainstore_deployment_log_group_arn = !var.use_deployment_mode_external_eks ? module.brainstore_deployment[0].waiter_log_group_arn : null
+}
+
+# Stores the create_iam value this stack first applied with, and checks it on
+# every later plan. ignore_changes keeps the planned output equal to the stored
+# value, so the postcondition compares the first applied value with the current
+# one, and a change in either direction fails at plan time. A flip to false would
+# plan to destroy every role the stack created, and a flip to true would try to
+# create roles that security already owns. A precondition can't read self, and
+# without ignore_changes the planned output would be the new value, which is why
+# this is a postcondition on an ignored input.
+#
+# Destroy plans don't evaluate it, so a plain terraform destroy works. It lives at
+# the root, not in modules/iam, because it describes this stack and must not exist
+# in security's own state. It can't stop a manual state edit, -replace or taint on
+# the marker, a -target run that skips it, or a stale saved plan. See MIGRATION_V8.md.
+resource "terraform_data" "iam_ownership_mode" {
+  input = var.create_iam
+
+  # Created only after every role and profile this stack creates or looks up
+  # exists, so a failed IAM apply leaves no marker and the corrected create_iam can
+  # still plan. The list names each role and profile ARN output, not the whole
+  # module. On a managed stack those outputs wait for more than the roles: the waiter
+  # policy reads the Brainstore ASG names and the waiter log group, and created_resources
+  # carries the KMS key, buckets and secrets, so the marker also waits for the database,
+  # the Brainstore ASGs, the waiter log group and the KMS key. The default role has no
+  # output, so the marker doesn't wait for it. Nothing depends on the marker, so this
+  # can't form a cycle. Add each new role output here. The graph check in
+  # scripts/check-iam-dependencies fails when one is missing.
+  depends_on = [
+    module.iam.api_ecs_task_execution_role_arn,
+    module.iam.api_handler_role_arn,
+    module.iam.automation_cron_role_arn,
+    module.iam.automation_cron_schedule_role_arn,
+    module.iam.billing_cron_role_arn,
+    module.iam.billing_cron_schedule_role_arn,
+    module.iam.brainstore_deployment_waiter_role_arn,
+    module.iam.brainstore_instance_profile_arn,
+    module.iam.brainstore_role_arn,
+    module.iam.catchup_etl_role_arn,
+    module.iam.catchup_etl_schedule_role_arn,
+    module.iam.db_monitoring_role_arn,
+    module.iam.gateway_task_execution_role_arn,
+    module.iam.gateway_task_role_arn,
+    module.iam.migrate_database_role_arn,
+    module.iam.quarantine_function_role_arn,
+    module.iam.quarantine_invoke_role_arn,
+    module.iam.quarantine_pruner_role_arn,
+    module.iam.quarantine_pruner_schedule_role_arn,
+    module.iam.quarantine_warmup_role_arn,
+  ]
+
+  lifecycle {
+    ignore_changes = [input]
+
+    postcondition {
+      condition     = self.output == var.create_iam
+      error_message = "create_iam can't change on a stack that has already applied this module. See MIGRATION_V8.md."
+    }
+  }
 }
 
 module "brainstore" {

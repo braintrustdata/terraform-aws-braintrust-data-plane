@@ -1,6 +1,7 @@
 locals {
   catchup_etl_base_function_name = "CatchupETL"
   catchup_etl_function_name      = "${var.deployment_name}-${local.catchup_etl_base_function_name}"
+  catchup_etl_function_arn       = "${local.lambda_function_arn_base}${local.catchup_etl_function_name}"
   catchup_etl_original_handler   = "index.handler"
 }
 
@@ -62,11 +63,42 @@ resource "aws_lambda_function" "catchup_etl" {
   tags = local.common_tags
 }
 
+resource "aws_scheduler_schedule" "catchup_etl" {
+  name        = "${var.deployment_name}-catchup-etl-schedule"
+  group_name  = aws_scheduler_schedule_group.scheduled_jobs.name
+  description = "Schedule for Braintrust Catchup ETL Lambda function"
+
+  schedule_expression          = "rate(10 minutes)"
+  schedule_expression_timezone = "UTC"
+
+  flexible_time_window {
+    mode = "OFF"
+  }
+
+  target {
+    arn      = local.catchup_etl_function_arn
+    role_arn = var.catchup_etl_schedule_role_arn
+    input    = local.scheduled_event_input
+
+    retry_policy {
+      maximum_event_age_in_seconds = 86400
+      maximum_retry_attempts       = 185
+    }
+  }
+}
+
+# The v7 rule stays for v8.0 and is disabled once its schedule exists, so a
+# failed Scheduler create leaves this job running on the rule. The depends_on
+# orders the disable after the schedule, which no value reference expresses.
+# The release after v8.0 deletes the rule, its target and its permission.
 resource "aws_cloudwatch_event_rule" "catchup_etl_schedule" {
   name                = "${var.deployment_name}-catchup-etl-schedule"
   description         = "Schedule for Braintrust Catchup ETL Lambda function"
   schedule_expression = "rate(10 minutes)"
+  state               = "DISABLED"
   tags                = local.common_tags
+
+  depends_on = [aws_scheduler_schedule.catchup_etl]
 }
 
 resource "aws_cloudwatch_event_target" "catchup_etl_target" {
@@ -75,7 +107,12 @@ resource "aws_cloudwatch_event_target" "catchup_etl_target" {
   arn       = aws_lambda_function.catchup_etl.arn
 }
 
+# External IAM mode (create_iam = false) writes no Lambda permission or S3 bucket
+# policy, because security owns them there. The rule above is disabled, so a stack
+# without this permission has no job that needs it.
 resource "aws_lambda_permission" "allow_eventbridge" {
+  count = var.manage_lambda_permissions ? 1 : 0
+
   statement_id  = "AllowEventBridgeInvoke"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.catchup_etl.function_name

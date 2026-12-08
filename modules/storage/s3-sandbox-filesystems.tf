@@ -21,7 +21,7 @@ resource "aws_s3_bucket_abac" "sandbox_filesystems" {
 }
 
 resource "aws_s3_bucket_policy" "sandbox_filesystems" {
-  count  = var.create_sandbox_filesystems_bucket ? 1 : 0
+  count  = var.create_sandbox_filesystems_bucket && var.manage_s3_bucket_policies ? 1 : 0
   bucket = aws_s3_bucket.sandbox_filesystems[0].id
   policy = jsonencode({
     Version = "2012-10-17"

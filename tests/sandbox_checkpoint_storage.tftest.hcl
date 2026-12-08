@@ -16,6 +16,7 @@ run "checkpoints_have_deployment_storage_lifetime" {
     condition = (
       !aws_s3_bucket.sandbox_filesystems[0].force_destroy &&
       aws_s3_bucket_public_access_block.sandbox_filesystems[0].block_public_policy &&
+      length(aws_s3_bucket_policy.sandbox_filesystems) == 1 &&
       one([for rule in aws_s3_bucket_lifecycle_configuration.sandbox_filesystems[0].rule : rule if rule.id == "ExpireSandboxCheckpoints"]).filter[0].prefix == "sandbox-filesystems/sandbox-checkpoints-v1/" &&
       one([for rule in aws_s3_bucket_lifecycle_configuration.sandbox_filesystems[0].rule : rule if rule.id == "ExpireSandboxCheckpoints"]).expiration[0].days == 14 &&
       output.sandbox_filesystems_bucket_id == aws_s3_bucket.sandbox_filesystems[0].id
@@ -32,6 +33,7 @@ run "retention_override_and_bucket_controls" {
   variables {
     sandbox_checkpoint_retention_days = 30
     manage_s3_public_access_block     = false
+    manage_s3_bucket_policies         = false
     enable_s3_bucket_abac             = true
     kms_key_arn                       = "arn:aws:kms:us-east-1:123456789012:key/checkpoints"
   }
@@ -39,6 +41,7 @@ run "retention_override_and_bucket_controls" {
     condition = (
       one([for rule in aws_s3_bucket_lifecycle_configuration.sandbox_filesystems[0].rule : rule if rule.id == "ExpireSandboxCheckpoints"]).expiration[0].days == 30 &&
       length(aws_s3_bucket_public_access_block.sandbox_filesystems) == 0 &&
+      length(aws_s3_bucket_policy.sandbox_filesystems) == 0 &&
       aws_s3_bucket_abac.sandbox_filesystems[0].abac_status[0].status == "Enabled" &&
       one(aws_s3_bucket_server_side_encryption_configuration.sandbox_filesystems[0].rule).apply_server_side_encryption_by_default[0].kms_master_key_id == var.kms_key_arn
     )

@@ -171,7 +171,7 @@ run "private_cluster_and_safe_worker_release" {
   }
   assert {
     condition = (
-      jsondecode(aws_iam_role_policy.release.policy).Statement[0] == { Effect = "Allow", Action = "eks:DescribeCluster", Resource = aws_eks_cluster.sandbox.arn } &&
+      jsondecode(aws_iam_role_policy.release.policy).Statement[0] == { Sid = "AllowDescribeSandboxCluster", Effect = "Allow", Action = "eks:DescribeCluster", Resource = aws_eks_cluster.sandbox.arn } &&
       [for statement in jsondecode(aws_iam_role_policy.release.policy).Statement : statement.Action if can(regex("^(eks:|autoscaling:)", one(flatten([statement.Action]))))] == ["eks:DescribeCluster", "autoscaling:SuspendProcesses"] &&
       jsondecode(aws_iam_role_policy.release.policy).Statement[2].Condition == {
         StringEquals = { "autoscaling:ResourceTag/eks:cluster-name" = aws_eks_cluster.sandbox.name }

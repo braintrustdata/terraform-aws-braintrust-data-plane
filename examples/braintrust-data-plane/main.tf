@@ -157,6 +157,13 @@ module "braintrust-data-plane" {
   #  }
   #
 
+  ### IAM ownership
+  # New deployments only: set create_iam = false when your security team creates
+  # the IAM roles and the Brainstore instance profile. The module then looks them
+  # up and writes no IAM, no S3 bucket policy and no Lambda permission. It can't be
+  # changed on an existing stack. See examples/braintrust-data-plane-external-iam.
+  # create_iam = false
+
   ### S3 Block Public Access
   # New deployments only: skip bucket Block Public Access configuration when
   # customer controls own protection. Do not change this on an existing stack.
@@ -341,6 +348,10 @@ module "braintrust-data-plane" {
   # (main and/or quarantine); does not modify customer-managed existing_* VPC endpoints.
   # s3_vpc_endpoint_resource_org_ids     = ["o-xxxxxxxxxx"]
   # s3_vpc_endpoint_resource_account_ids = ["123456789012"]
+
+  # Optional: freeze the KMS key. Turn it on in an apply after the one that creates the key, and
+  # after the v8 upgrade on an existing stack. See MIGRATION_V8.md.
+  # enable_kms_key_freeze = true
 
   ### Braintrust Remote Support
 

@@ -83,6 +83,7 @@ run "service_uses_tls_private_egress_and_scoped_discovery" {
       local.merged_env_vars.LOOP_SANDBOX_CA_KMS_KEY == var.sandbox_ca_kms_key.arn &&
       one(aws_iam_role_policy.sandbox_ca_kms_access).role == aws_iam_role.task.id &&
       one(jsondecode(one(aws_iam_role_policy.sandbox_ca_kms_access).policy).Statement) == {
+        Sid      = "AllowUseSandboxCaKey"
         Effect   = "Allow"
         Action   = ["kms:GenerateDataKey", "kms:Decrypt"]
         Resource = var.sandbox_ca_kms_key.arn

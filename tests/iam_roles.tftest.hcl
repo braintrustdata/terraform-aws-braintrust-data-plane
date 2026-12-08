@@ -9,6 +9,28 @@
 
 mock_provider "aws" {
   source = "./tests/mocks/aws"
+
+  # External IAM mode looks roles up. This is a role and instance profile that
+  # security created, for the runs below with create_iam = false. Its hash tag is
+  # the one for modules/iam at its defaults, {"deployment_name":"bt-test"}.
+  mock_data "aws_iam_role" {
+    defaults = {
+      arn  = "arn:aws:iam::123456789012:role/mock"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "3a8654887effef3376d0ba4cf1b497329ddb84a846e56f2833da91ecd70b11c1"
+      }
+    }
+  }
+  mock_data "aws_iam_instance_profile" {
+    defaults = {
+      arn      = "arn:aws:iam::123456789012:instance-profile/mock"
+      path     = "/"
+      role_arn = "arn:aws:iam::123456789012:role/mock"
+    }
+  }
   mock_data "aws_partition" {
     defaults = { partition = "aws" }
   }
@@ -18,6 +40,8 @@ mock_provider "aws" {
 }
 
 variables {
+  region          = "us-east-1"
+  account_id      = "123456789012"
   deployment_name = "bt-test"
 
   created_resources = {
@@ -84,12 +108,31 @@ run "creates_every_role_with_its_released_name" {
 
   assert {
     condition = (
+      aws_iam_role.automation_cron_schedule[0].name == "bt-test-AutomationCronScheduleRole"
+      && aws_iam_role.billing_cron_schedule[0].name == "bt-test-BillingCronScheduleRole"
+      && aws_iam_role.catchup_etl_schedule[0].name == "bt-test-CatchupETLScheduleRole"
+      && aws_iam_role.quarantine_pruner_schedule[0].name == "bt-test-QuarantinePrunerScheduleRole"
+    )
+    error_message = "The Scheduler invocation roles must be named <deployment_name>-<Job>ScheduleRole."
+  }
+
+  assert {
+    condition = (
       output.role_names == local.role_names
       && output.role_names.gateway_task == "bt-test-gateway-task"
       && output.role_names.api_handler == aws_iam_role.api_handler[0].name
       && output.role_names.brainstore == aws_iam_role.brainstore[0].name
+      && output.role_names.automation_cron_schedule == aws_iam_role.automation_cron_schedule[0].name
+      && output.role_names.billing_cron_schedule == aws_iam_role.billing_cron_schedule[0].name
+      && output.role_names.catchup_etl_schedule == aws_iam_role.catchup_etl_schedule[0].name
+      && output.role_names.quarantine_pruner_schedule == aws_iam_role.quarantine_pruner_schedule[0].name
     )
     error_message = "role_names must publish the same names that the roles use."
+  }
+
+  assert {
+    condition     = output.instance_profile_names == local.instance_profile_names && output.instance_profile_names.brainstore == aws_iam_instance_profile.brainstore[0].name
+    error_message = "instance_profile_names must publish the same names that the instance profiles use."
   }
 
   assert {
@@ -466,7 +509,7 @@ run "roles_keep_the_tag_order_of_their_source_modules" {
   }
 }
 
-run "creates_no_roles_when_create_iam_is_false" {
+run "creates_no_roles_and_reads_lookups_when_create_iam_is_false" {
   command = plan
   module { source = "./modules/iam" }
 
@@ -500,18 +543,41 @@ run "creates_no_roles_when_create_iam_is_false" {
       && length(aws_iam_role.default) == 0
       && length(aws_iam_role.quarantine_pruner) == 0
       && length(aws_iam_role.quarantine_warmup) == 0
+      && length(aws_iam_role.automation_cron_schedule) == 0
+      && length(aws_iam_role.billing_cron_schedule) == 0
+      && length(aws_iam_role.catchup_etl_schedule) == 0
+      && length(aws_iam_role.quarantine_pruner_schedule) == 0
+      && length(aws_iam_role_policy.automation_cron_schedule) == 0
+      && length(aws_iam_role_policy.billing_cron_schedule) == 0
+      && length(aws_iam_role_policy.catchup_etl_schedule) == 0
+      && length(aws_iam_role_policy.quarantine_pruner_schedule) == 0
     )
     error_message = "create_iam = false must create no roles or policies."
   }
 
   assert {
-    condition     = output.role_names.db_monitoring == "bt-test-db-monitoring" && output.db_monitoring_role_arn == null && output.gateway_task_role_arn == null
-    error_message = "Names must stay available when nothing is created, and ARNs must be null."
+    condition     = output.role_names.db_monitoring == "bt-test-db-monitoring" && output.db_monitoring_role_arn == "arn:aws:iam::123456789012:role/mock" && output.gateway_task_role_arn == "arn:aws:iam::123456789012:role/mock"
+    error_message = "Names must stay available when nothing is created, and ARNs must come from the lookups."
   }
 
   assert {
-    condition     = output.role_names.api_handler == "bt-test-APIHandlerRole" && output.api_handler_role_arn == null && output.brainstore_instance_profile_arn == null && output.catchup_etl_role_arn == null
-    error_message = "The shared, Brainstore and Lambda role names must stay available, and their ARNs must be null."
+    condition     = output.role_names.api_handler == "bt-test-APIHandlerRole" && output.api_handler_role_arn == "arn:aws:iam::123456789012:role/mock" && output.brainstore_instance_profile_arn == "arn:aws:iam::123456789012:instance-profile/mock" && output.catchup_etl_role_arn == "arn:aws:iam::123456789012:role/mock"
+    error_message = "The shared, Brainstore and Lambda role names must stay available, and their ARNs must come from the lookups."
+  }
+
+  assert {
+    condition = (
+      output.role_names.automation_cron_schedule == "bt-test-AutomationCronScheduleRole"
+      && output.role_names.billing_cron_schedule == "bt-test-BillingCronScheduleRole"
+      && output.role_names.catchup_etl_schedule == "bt-test-CatchupETLScheduleRole"
+      && output.role_names.quarantine_pruner_schedule == "bt-test-QuarantinePrunerScheduleRole"
+      && output.automation_cron_schedule_role_arn == "arn:aws:iam::123456789012:role/mock"
+      && output.billing_cron_schedule_role_arn == "arn:aws:iam::123456789012:role/mock"
+      && output.catchup_etl_schedule_role_arn == "arn:aws:iam::123456789012:role/mock"
+      && output.quarantine_pruner_schedule_role_arn == null
+      && output.instance_profile_names.brainstore == "bt-test-brainstore-instance-profile"
+    )
+    error_message = "The Scheduler role and instance profile names must stay available when nothing is created, and their ARNs must come from the lookups, or be null for the pruner that is off."
   }
 }
 
@@ -522,6 +588,7 @@ run "external_eks_keeps_only_the_roles_that_helm_workloads_use" {
   variables {
     use_deployment_mode_external_eks = true
     enable_quarantine_vpc            = true
+    enable_eks_pod_identity          = true
   }
 
   assert {
@@ -549,8 +616,11 @@ run "external_eks_keeps_only_the_roles_that_helm_workloads_use" {
       && length(aws_iam_role.migrate_database) == 0
       && length(aws_iam_role.default) == 0
       && length(aws_iam_role.quarantine_warmup) == 0
+      && length(aws_iam_role.automation_cron_schedule) == 0
+      && length(aws_iam_role.billing_cron_schedule) == 0
+      && length(aws_iam_role.catchup_etl_schedule) == 0
     )
-    error_message = "External EKS has no Brainstore EC2 fleets or Lambda services, so it needs no instance profile or Lambda roles."
+    error_message = "External EKS has no Brainstore EC2 fleets or Lambda services, so it needs no instance profile, Lambda roles or Scheduler roles."
   }
 
   assert {
@@ -651,14 +721,9 @@ run "rejects_waiter_role_without_a_brainstore_fleet" {
   expect_failures = [aws_iam_role.brainstore_deployment_waiter[0]]
 }
 
-run "api_role_trusts_lambda_and_ecs_tasks" {
+run "brainstore_role_trusts_only_ec2_by_default" {
   command = plan
   module { source = "./modules/iam" }
-
-  assert {
-    condition     = [for statement in jsondecode(aws_iam_role.api_handler[0].assume_role_policy).Statement : statement.Principal.Service] == ["lambda.amazonaws.com", "ecs-tasks.amazonaws.com"]
-    error_message = "The shared API role must trust Lambda and ECS tasks, in that order."
-  }
 
   assert {
     condition     = [for statement in jsondecode(aws_iam_role.brainstore[0].assume_role_policy).Statement : statement.Principal.Service] == ["ec2.amazonaws.com"]
@@ -666,7 +731,32 @@ run "api_role_trusts_lambda_and_ecs_tasks" {
   }
 }
 
-run "api_role_trusts_only_lambda_on_external_eks" {
+run "api_role_trusts_only_ecs_tasks" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  assert {
+    condition     = [for statement in jsondecode(aws_iam_role.api_handler[0].assume_role_policy).Statement : statement.Principal.Service] == ["ecs-tasks.amazonaws.com"]
+    error_message = "The shared API role must trust only ECS tasks."
+  }
+}
+
+run "drops_lambda_trust_in_external_eks" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    use_deployment_mode_external_eks = true
+    enable_eks_pod_identity          = true
+  }
+
+  assert {
+    condition     = [for statement in jsondecode(aws_iam_role.api_handler[0].assume_role_policy).Statement : statement.Sid] == ["AllowEKSPodIdentityAssumeRole"]
+    error_message = "On external EKS the shared API role must trust only the configured EKS identity, not Lambda or ECS tasks."
+  }
+}
+
+run "rejects_empty_api_trust_on_external_eks" {
   command = plan
   module { source = "./modules/iam" }
 
@@ -674,10 +764,19 @@ run "api_role_trusts_only_lambda_on_external_eks" {
     use_deployment_mode_external_eks = true
   }
 
-  assert {
-    condition     = [for statement in jsondecode(aws_iam_role.api_handler[0].assume_role_policy).Statement : statement.Principal.Service] == ["lambda.amazonaws.com"]
-    error_message = "Without API ECS, the shared API role must not trust ECS tasks."
+  expect_failures = [aws_iam_role.api_handler[0]]
+}
+
+run "rejects_irsa_without_cluster_arn_on_external_eks" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    use_deployment_mode_external_eks = true
+    enable_eks_irsa                  = true
   }
+
+  expect_failures = [aws_iam_role.api_handler[0]]
 }
 
 run "api_and_brainstore_roles_trust_the_named_eks_cluster" {
@@ -769,6 +868,7 @@ run "api_policy_names_the_caller_provided_buckets_and_keys" {
     existing_attachment_s3_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/44444444-4444-4444-4444-444444444444"
     s3_export_assume_role_arns                = ["arn:aws:iam::210987654321:role/export"]
     use_deployment_mode_external_eks          = true
+    enable_eks_pod_identity                   = true
   }
 
   assert {
@@ -796,7 +896,7 @@ run "api_policy_names_the_caller_provided_buckets_and_keys" {
   }
 
   assert {
-    condition     = jsondecode(aws_iam_policy.api_handler[0].policy).Statement[4].Sid == "AttachmentBucketKMSAccess" && jsondecode(aws_iam_policy.api_handler[0].policy).Statement[4].Resource == "arn:aws:kms:us-east-1:123456789012:key/44444444-4444-4444-4444-444444444444"
+    condition     = jsondecode(aws_iam_policy.api_handler[0].policy).Statement[4].Sid == "AllowUseAttachmentBucketKMSKey" && jsondecode(aws_iam_policy.api_handler[0].policy).Statement[4].Resource == "arn:aws:kms:us-east-1:123456789012:key/44444444-4444-4444-4444-444444444444"
     error_message = "A KMS-encrypted attachment bucket must grant its key, and without API ECS there is no ECS Exec statement before it."
   }
 }
@@ -944,6 +1044,7 @@ run "external_eks_brainstore_reads_only_the_ai_proxy_url_parameter" {
 
   variables {
     use_deployment_mode_external_eks = true
+    enable_eks_pod_identity          = true
   }
 
   assert {
@@ -1043,7 +1144,7 @@ run "quarantine_policies_name_the_quarantine_vpc" {
   }
 
   assert {
-    condition     = one([for statement in jsondecode(aws_iam_policy.api_handler_quarantine[0].policy).Statement : statement if try(statement.Sid, null) == "QuarantinePublish"]).Condition.StringEquals["lambda:VpcIds"] == "vpc-87654321"
+    condition     = one([for statement in jsondecode(aws_iam_policy.api_handler_quarantine[0].policy).Statement : statement if try(statement.Sid, null) == "AllowPublishQuarantineFunctions"]).Condition.StringEquals["lambda:VpcIds"] == "vpc-87654321"
     error_message = "The API role may publish quarantine functions only in the quarantine VPC."
   }
 
@@ -1124,6 +1225,7 @@ run "gateway_usage_event_wal_markers" {
 
   assert {
     condition = jsondecode(aws_iam_role_policy.gateway_task_usage_event_wal_markers[0].policy).Statement == [{
+      Sid      = "AllowManageUsageEventWALMarkers"
       Effect   = "Allow"
       Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
       Resource = ["${var.created_resources.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*"]
@@ -1138,6 +1240,7 @@ run "gateway_usage_event_kms_uses_the_managed_bucket_key" {
 
   assert {
     condition = jsondecode(aws_iam_role_policy.gateway_task_usage_event_kms_access[0].policy).Statement == [{
+      Sid      = "AllowKMSDataKeysThroughS3"
       Effect   = "Allow"
       Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
       Resource = [var.created_resources.kms_key_arn]
@@ -1159,6 +1262,7 @@ run "gateway_usage_event_kms_uses_an_external_bucket_key" {
 
   assert {
     condition = jsondecode(aws_iam_role_policy.gateway_task_usage_event_kms_access[0].policy).Statement == [{
+      Sid      = "AllowKMSDataKeysThroughS3"
       Effect   = "Allow"
       Action   = ["kms:Decrypt", "kms:GenerateDataKey"]
       Resource = [var.existing_brainstore_s3_bucket_kms_key_arn]
