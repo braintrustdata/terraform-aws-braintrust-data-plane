@@ -1,6 +1,7 @@
 locals {
   quarantine_pruner_base_function_name = "QuarantinePrunerFunction"
   quarantine_pruner_function_name      = "${var.deployment_name}-${local.quarantine_pruner_base_function_name}"
+  quarantine_pruner_function_arn       = "${local.lambda_function_arn_base}${local.quarantine_pruner_function_name}"
   quarantine_pruner_original_handler   = "index.handler"
 }
 
@@ -58,14 +59,47 @@ resource "aws_lambda_function" "quarantine_pruner" {
 
 # The schedule stays enabled in every mode; the handler returns early when mode
 # is off.
+resource "aws_scheduler_schedule" "quarantine_pruner" {
+  count = var.enable_quarantine_pruner ? 1 : 0
+
+  name        = "${var.deployment_name}-quarantine-pruner-schedule"
+  group_name  = aws_scheduler_schedule_group.scheduled_jobs.name
+  description = "Trigger quarantine pruner Lambda function."
+
+  schedule_expression          = "rate(1 hour)"
+  schedule_expression_timezone = "UTC"
+  state                        = "ENABLED"
+
+  flexible_time_window {
+    mode = "OFF"
+  }
+
+  target {
+    arn      = local.quarantine_pruner_function_arn
+    role_arn = var.quarantine_pruner_schedule_role_arn
+    input    = local.scheduled_event_input
+
+    retry_policy {
+      maximum_event_age_in_seconds = 86400
+      maximum_retry_attempts       = 185
+    }
+  }
+}
+
+# The v7 rule stays for v8.0 and is disabled once its schedule exists, so a
+# failed Scheduler create leaves this job running on the rule. The depends_on
+# orders the disable after the schedule, which no value reference expresses.
+# The release after v8.0 deletes the rule, its target and its permission.
 resource "aws_cloudwatch_event_rule" "quarantine_pruner_schedule" {
   count = var.enable_quarantine_pruner ? 1 : 0
 
   name                = "${var.deployment_name}-quarantine-pruner-schedule"
   description         = "Trigger quarantine pruner Lambda function."
   schedule_expression = "rate(1 hour)"
-  state               = "ENABLED"
+  state               = "DISABLED"
   tags                = local.common_tags
+
+  depends_on = [aws_scheduler_schedule.quarantine_pruner]
 }
 
 resource "aws_cloudwatch_event_target" "quarantine_pruner_target" {
