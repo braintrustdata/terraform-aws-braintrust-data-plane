@@ -79,7 +79,6 @@ locals {
     gateway_task                 = "${var.deployment_name}-gateway-task"
     api_handler                  = "${var.deployment_name}-APIHandlerRole"
     brainstore                   = "${var.deployment_name}-brainstore-ec2-role"
-    quarantine_invoke            = "${var.deployment_name}-QuarantineInvokeRole"
     quarantine_function          = "${var.deployment_name}-QuarantineFunctionRole"
     automation_cron              = "${var.deployment_name}-AutomationCronRole"
     billing_cron                 = "${var.deployment_name}-BillingCronRole"

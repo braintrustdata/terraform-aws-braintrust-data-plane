@@ -64,7 +64,7 @@ variable "override_iam_names" {
   validation {
     condition = alltrue([
       for key in keys(var.override_iam_names) : contains([
-        "role.api_handler", "role.api_ecs_task_execution", "role.brainstore", "role.quarantine_invoke", "role.quarantine_function",
+        "role.api_handler", "role.api_ecs_task_execution", "role.brainstore", "role.quarantine_function",
         "role.gateway_task_execution", "role.gateway_task", "role.db_monitoring", "role.brainstore_deployment_waiter",
         "role.automation_cron", "role.billing_cron", "role.catchup_etl", "role.migrate_database", "role.quarantine_pruner",
         "role.quarantine_warmup", "role.automation_cron_schedule", "role.billing_cron_schedule", "role.catchup_etl_schedule",
@@ -114,7 +114,7 @@ variable "existing_iam" {
   validation {
     condition = alltrue([
       for key in keys(var.existing_iam) : contains([
-        "role.api_handler", "role.api_ecs_task_execution", "role.brainstore", "role.quarantine_invoke", "role.quarantine_function",
+        "role.api_handler", "role.api_ecs_task_execution", "role.brainstore", "role.quarantine_function",
         "role.gateway_task_execution", "role.gateway_task", "role.db_monitoring", "role.brainstore_deployment_waiter",
         "role.automation_cron", "role.billing_cron", "role.catchup_etl", "role.migrate_database", "role.quarantine_pruner",
         "role.quarantine_warmup", "role.automation_cron_schedule", "role.billing_cron_schedule", "role.catchup_etl_schedule",

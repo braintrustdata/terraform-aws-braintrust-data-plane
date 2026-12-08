@@ -191,14 +191,6 @@ override_resource {
 }
 
 override_resource {
-  target = aws_iam_role.quarantine_invoke[0]
-  values = {
-    arn = "arn:aws-manifest:iam::123456789012:role/manifest-quarantine_invoke"
-    id  = "manifest-quarantine_invoke"
-  }
-}
-
-override_resource {
   target = aws_iam_role.quarantine_function[0]
   values = {
     arn = "arn:aws-manifest:iam::123456789012:role/manifest-quarantine_function"

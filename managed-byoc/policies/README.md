@@ -274,7 +274,7 @@ See [Diagnostics](../diagnostics.md) for activation, expiry, and revocation.
 ## External feature requirements
 
 The base boundary permits the API handler to assume only prefixed internal
-`QuarantineInvokeRole` and `AIProxyInvokeRole` targets. Module-generated target
+`AIProxyInvokeRole` targets. Module-generated target
 trust identifies that data plane's API handler.
 
 The Gateway boundary permits `sts:AssumeRole` from this bootstrap's prefixed
