@@ -308,7 +308,7 @@ enable_loop_runtime = true
    create_loop_runtime_microvm = true
    ```
 
-3. **Switch Loop.** New chats use Firecracker. Existing chats start fresh sandboxes; Lambda files and running processes are not migrated. Running MicroVMs keep their outbound path through Loop until step 4 removes them. The MicroVM infrastructure is still there, so setting `enable_sandbox_service = false` returns Loop to Lambda without recreating anything.
+3. **Switch Loop.** New chats use Firecracker. Existing chats start fresh sandboxes; Lambda files and running processes are not migrated. Running MicroVMs keep their outbound path through Loop until step 4 removes them. The MicroVM infrastructure and the Loop task role's MicroVM policy (`LoopRuntimeSandbox`) are still there, so old Loop tasks, an ECS rollback and setting `enable_sandbox_service = false` all reach Lambda without recreating anything.
 
    ```hcl
    create_sandbox_service      = true

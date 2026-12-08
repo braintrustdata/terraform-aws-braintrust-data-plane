@@ -175,6 +175,7 @@ run "loop_runtime_ecs" {
     brainstore_license_key_kms_key_arn       = "arn:aws-manifest:kms:us-east-1:123456789012:key/license"
     enable_execute_command                   = true
     diagnostics_transcript_log_group_name    = "/braintrust-byoc/bt-manifest/diagnostics"
+    create_sandbox_task_role_policy          = true
     additional_task_role_policy_json         = run.loop_microvm.task_role_policy_json
     function_secret_keys_secret_arn          = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf"
     service_token_secret_arn                 = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf"
@@ -236,7 +237,7 @@ run "loop_runtime_ecs_sandbox_service" {
     brainstore_license_key_kms_key_arn       = "arn:aws-manifest:kms:us-east-1:123456789012:key/license"
     enable_execute_command                   = true
     diagnostics_transcript_log_group_name    = "/braintrust-byoc/bt-manifest/diagnostics"
-    # The root passes an empty document in this mode, and the module then creates no MicroVM policy.
+    # Without MicroVM infrastructure the root passes an empty document and creates no MicroVM policy.
     additional_task_role_policy_json = jsonencode({ Version = "2012-10-17", Statement = [] })
     sandbox_service = {
       endpoint              = "https://nodes.bt-manifest.sandbox.internal"

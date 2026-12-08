@@ -723,7 +723,8 @@ module "loop_runtime_ecs" {
     kubernetes_ca         = module.sandbox_service[0].kubernetes_ca
   } : null
   sandbox_env_vars                 = var.enable_sandbox_service ? {} : module.loop_runtime_sandbox_aws_microvm[0].sandbox_env_vars
-  additional_task_role_policy_json = var.enable_sandbox_service ? jsonencode({ Version = "2012-10-17", Statement = [] }) : module.loop_runtime_sandbox_aws_microvm[0].task_role_policy_json
+  create_sandbox_task_role_policy  = local.create_loop_runtime_microvm
+  additional_task_role_policy_json = local.create_loop_runtime_microvm ? module.loop_runtime_sandbox_aws_microvm[0].task_role_policy_json : jsonencode({ Version = "2012-10-17", Statement = [] })
 
   database_url_secret_arn     = local.database_url_secret_arn
   redis_url_secret_arn        = module.redis.redis_url_secret_arn
