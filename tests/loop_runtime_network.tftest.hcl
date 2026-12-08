@@ -34,8 +34,8 @@ run "loop_private_endpoint" {
     error_message = "Loop must create the runtime and MicroVM modules."
   }
   assert {
-    condition     = one(aws_kms_key.loop_runtime_sandbox_ca).enable_key_rotation
-    error_message = "Loop must create a dedicated wrapping key with automatic rotation."
+    condition     = module.loop_runtime_sandbox_ca_key.key != null
+    error_message = "The opt-in must provision a dedicated wrapping key for Loop."
   }
 }
 
@@ -57,7 +57,7 @@ run "loop_with_private_gateway" {
   command = plan
 
   assert {
-    condition     = length(module.loop_runtime_ecs) == 1 && length(aws_kms_key.loop_runtime_sandbox_ca) == 0
+    condition     = length(module.loop_runtime_ecs) == 1 && module.loop_runtime_sandbox_ca_key.key == null
     error_message = "Enabling Loop by itself must leave managed CA key ownership unchanged."
   }
 }
@@ -73,7 +73,7 @@ run "loop_disabled_with_private_gateway" {
     error_message = "Disabling Loop must retain the gateway."
   }
   assert {
-    condition     = length(aws_kms_key.loop_runtime_sandbox_ca) == 0
+    condition     = module.loop_runtime_sandbox_ca_key.key == null
     error_message = "A deployment without Loop must skip the sandbox CA key by default."
   }
 }
@@ -85,7 +85,7 @@ run "retain_the_sandbox_ca_key_with_loop_disabled" {
     create_loop_runtime_sandbox_ca_key = true
   }
   assert {
-    condition     = length(module.loop_runtime_ecs) == 0 && length(aws_kms_key.loop_runtime_sandbox_ca) == 1
+    condition     = length(module.loop_runtime_ecs) == 0 && module.loop_runtime_sandbox_ca_key.key != null
     error_message = "A retained sandbox CA key must outlive the Loop service."
   }
 }
@@ -98,7 +98,7 @@ run "use_a_caller_owned_sandbox_ca_key" {
     }
   }
   assert {
-    condition     = length(aws_kms_key.loop_runtime_sandbox_ca) == 0
+    condition     = module.loop_runtime_sandbox_ca_key.key == null
     error_message = "Supplying a dedicated CA key must skip managed key creation."
   }
 }

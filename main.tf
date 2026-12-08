@@ -8,19 +8,12 @@ module "kms" {
   custom_tags             = local.all_custom_tags
 }
 
-resource "aws_kms_key" "loop_runtime_sandbox_ca" {
-  count               = var.create_loop_runtime_sandbox_ca_key ? 1 : 0
-  description         = "Wrapping key for Loop Runtime sandbox certificate authorities"
-  enable_key_rotation = true
+module "loop_runtime_sandbox_ca_key" {
+  source = "./modules/loop-runtime-sandbox-ca-key"
 
-  lifecycle {
-    prevent_destroy = true
-  }
-
-  tags = merge({
-    Name                     = "${var.deployment_name}-loop-sandbox-ca"
-    BraintrustDeploymentName = var.deployment_name
-  }, local.all_custom_tags)
+  create_key      = var.create_loop_runtime_sandbox_ca_key
+  deployment_name = var.deployment_name
+  custom_tags     = local.all_custom_tags
 }
 
 locals {
@@ -706,9 +699,7 @@ module "loop_runtime_ecs" {
 
   sandbox_ca_kms_key = local.has_loop_runtime_sandbox_ca_key_override ? {
     arn = var.loop_runtime_extra_env_vars["LOOP_SANDBOX_CA_KMS_KEY"]
-    } : var.create_loop_runtime_sandbox_ca_key ? {
-    arn = aws_kms_key.loop_runtime_sandbox_ca[0].arn
-  } : null
+  } : module.loop_runtime_sandbox_ca_key.key
 
   container_image = format("public.ecr.aws/braintrust/loop-runtime:%s", local.loop_runtime_version)
 
