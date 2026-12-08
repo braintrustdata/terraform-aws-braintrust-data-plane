@@ -1,6 +1,13 @@
+# Execution roles for the Lambda functions in modules/services, including the
+# quarantine pruner and warmup roles. The services module exists whenever
+# external EKS is off. Each role has its own count that combines create_iam
+# with that gate.
+
 # Dedicated execution role for AutomationCron so it does not share the broad APIHandlerRole.
-resource "aws_iam_role" "automation_cron_role" {
-  name = "${var.deployment_name}-AutomationCronRole"
+resource "aws_iam_role" "automation_cron" {
+  count = var.create_iam && local.create_lambda_services ? 1 : 0
+
+  name = local.role_names.automation_cron
 
   assume_role_policy = jsonencode({ # nosemgrep
     Version = "2012-10-17"
@@ -18,50 +25,57 @@ resource "aws_iam_role" "automation_cron_role" {
   permissions_boundary = var.permissions_boundary_arn
 
   tags = local.iam_tags
+
+  lifecycle {
+    precondition {
+      condition     = local.kms_key_arn != null && var.created_resources.code_bundle_s3_bucket_arn != null
+      error_message = "The AutomationCron role needs the KMS key and code bundle bucket ARNs. Pass them in created_resources or kms_key_arn."
+    }
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "automation_cron_vpc_access" {
-  role       = aws_iam_role.automation_cron_role.name
+  count = var.create_iam && local.create_lambda_services ? 1 : 0
+
+  role       = aws_iam_role.automation_cron[0].name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
 resource "aws_iam_role_policy" "automation_cron_topic_map_report_read" {
+  count = var.create_iam && local.create_lambda_services ? 1 : 0
+
   name = "${var.deployment_name}-AutomationCronTopicMapReportRead"
-  role = aws_iam_role.automation_cron_role.id
+  role = aws_iam_role.automation_cron[0].id
 
   policy = jsonencode({ # nosemgrep
     Version = "2012-10-17"
-    Statement = concat(
-      [
-        {
-          Sid      = "TopicMapReportRead"
-          Action   = ["s3:GetObject"]
-          Effect   = "Allow"
-          Resource = "${var.code_bundle_bucket_arn}/bundles/topic_maps/*/*.report.json"
-        }
-      ],
-      # The code bundle bucket uses SSE-KMS with this key when set.
-      var.kms_key_arn != null ? [
-        {
-          Sid      = "TopicMapReportDecrypt"
-          Action   = ["kms:Decrypt"]
-          Effect   = "Allow"
-          Resource = var.kms_key_arn
-          Condition = {
-            StringEquals = {
-              "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
-            }
+    Statement = [
+      {
+        Sid      = "TopicMapReportRead"
+        Action   = ["s3:GetObject"]
+        Effect   = "Allow"
+        Resource = "${var.created_resources.code_bundle_s3_bucket_arn}/bundles/topic_maps/*/*.report.json"
+      },
+      # The code bundle bucket uses SSE-KMS with this key.
+      {
+        Sid      = "TopicMapReportDecrypt"
+        Action   = ["kms:Decrypt"]
+        Effect   = "Allow"
+        Resource = local.kms_key_arn
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
           }
         }
-      ] : []
-    )
+      }
+    ]
   })
 }
 
-resource "aws_iam_role" "quarantine_pruner_role" {
-  count = var.enable_quarantine_pruner ? 1 : 0
+resource "aws_iam_role" "quarantine_pruner" {
+  count = var.create_iam && local.create_lambda_services && var.enable_quarantine_pruner ? 1 : 0
 
-  name = "${var.deployment_name}-QuarantinePrunerRole"
+  name = local.role_names.quarantine_pruner
 
   assume_role_policy = jsonencode({ # nosemgrep
     Version = "2012-10-17"
@@ -82,19 +96,19 @@ resource "aws_iam_role" "quarantine_pruner_role" {
 }
 
 resource "aws_iam_role_policy_attachment" "quarantine_pruner_vpc_access" {
-  count = var.enable_quarantine_pruner ? 1 : 0
+  count = var.create_iam && local.create_lambda_services && var.enable_quarantine_pruner ? 1 : 0
 
-  role       = aws_iam_role.quarantine_pruner_role[0].name
+  role       = aws_iam_role.quarantine_pruner[0].name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
 # Quarantine functions are created at runtime, so their names are not known
 # here. The tag condition limits the pruner to them.
 resource "aws_iam_role_policy" "quarantine_pruner_delete_versions" {
-  count = var.enable_quarantine_pruner ? 1 : 0
+  count = var.create_iam && local.create_lambda_services && var.enable_quarantine_pruner ? 1 : 0
 
   name = "${var.deployment_name}-QuarantinePrunerDeleteVersions"
-  role = aws_iam_role.quarantine_pruner_role[0].id
+  role = aws_iam_role.quarantine_pruner[0].id
 
   policy = jsonencode({ # nosemgrep
     Version = "2012-10-17"
@@ -130,8 +144,10 @@ resource "aws_iam_role_policy" "quarantine_pruner_delete_versions" {
   })
 }
 
-resource "aws_iam_role" "default_role" {
-  name = "${var.deployment_name}-DefaultRole"
+resource "aws_iam_role" "default" {
+  count = var.create_iam && local.create_lambda_services ? 1 : 0
+
+  name = local.role_names.default
 
   assume_role_policy = jsonencode({ # nosemgrep
     Version = "2012-10-17"
@@ -151,92 +167,18 @@ resource "aws_iam_role" "default_role" {
   tags = local.iam_tags
 }
 
-resource "aws_iam_role_policy_attachment" "lambda_vpc_access" {
-  role       = aws_iam_role.default_role.name
+resource "aws_iam_role_policy_attachment" "default_vpc_access" {
+  count = var.create_iam && local.create_lambda_services ? 1 : 0
+
+  role       = aws_iam_role.default[0].name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
-resource "aws_iam_role" "billing_cron" {
-  name = "${var.deployment_name}-BillingCronRole"
+resource "aws_iam_role_policy" "default" {
+  count = var.create_iam && local.create_lambda_services ? 1 : 0
 
-  assume_role_policy = jsonencode({ # nosemgrep
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Action = "sts:AssumeRole"
-        Effect = "Allow"
-        Principal = {
-          Service = "lambda.amazonaws.com"
-        }
-      }
-    ]
-  })
-
-  permissions_boundary = var.permissions_boundary_arn
-
-  tags = local.iam_tags
-}
-
-resource "aws_iam_role_policy_attachment" "billing_cron_vpc_access" {
-  role       = aws_iam_role.billing_cron.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
-}
-
-resource "aws_iam_role" "catchup_etl" {
-  name = "${var.deployment_name}-CatchupETLRole"
-
-  assume_role_policy = jsonencode({ # nosemgrep
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Action = "sts:AssumeRole"
-        Effect = "Allow"
-        Principal = {
-          Service = "lambda.amazonaws.com"
-        }
-      }
-    ]
-  })
-
-  permissions_boundary = var.permissions_boundary_arn
-
-  tags = local.iam_tags
-}
-
-resource "aws_iam_role_policy_attachment" "catchup_etl_vpc_access" {
-  role       = aws_iam_role.catchup_etl.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
-}
-
-resource "aws_iam_role" "migrate_database" {
-  name = "${var.deployment_name}-MigrateDatabaseFunctionRole"
-
-  assume_role_policy = jsonencode({ # nosemgrep
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Action = "sts:AssumeRole"
-        Effect = "Allow"
-        Principal = {
-          Service = "lambda.amazonaws.com"
-        }
-      }
-    ]
-  })
-
-  permissions_boundary = var.permissions_boundary_arn
-
-  tags = local.iam_tags
-}
-
-resource "aws_iam_role_policy_attachment" "migrate_database_vpc_access" {
-  role       = aws_iam_role.migrate_database.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
-}
-
-resource "aws_iam_role_policy" "default_role_policy" {
   name = "${var.deployment_name}-DefaultRolePolicy"
-  role = aws_iam_role.default_role.id
+  role = aws_iam_role.default[0].id
 
   policy = jsonencode({ # nosemgrep
     Version = "2012-10-17"
@@ -271,11 +213,100 @@ resource "aws_iam_role_policy" "default_role_policy" {
   })
 }
 
+resource "aws_iam_role" "billing_cron" {
+  count = var.create_iam && local.create_lambda_services ? 1 : 0
 
+  name = local.role_names.billing_cron
+
+  assume_role_policy = jsonencode({ # nosemgrep
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "lambda.amazonaws.com"
+        }
+      }
+    ]
+  })
+
+  permissions_boundary = var.permissions_boundary_arn
+
+  tags = local.iam_tags
+}
+
+resource "aws_iam_role_policy_attachment" "billing_cron_vpc_access" {
+  count = var.create_iam && local.create_lambda_services ? 1 : 0
+
+  role       = aws_iam_role.billing_cron[0].name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+}
+
+resource "aws_iam_role" "catchup_etl" {
+  count = var.create_iam && local.create_lambda_services ? 1 : 0
+
+  name = local.role_names.catchup_etl
+
+  assume_role_policy = jsonencode({ # nosemgrep
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "lambda.amazonaws.com"
+        }
+      }
+    ]
+  })
+
+  permissions_boundary = var.permissions_boundary_arn
+
+  tags = local.iam_tags
+}
+
+resource "aws_iam_role_policy_attachment" "catchup_etl_vpc_access" {
+  count = var.create_iam && local.create_lambda_services ? 1 : 0
+
+  role       = aws_iam_role.catchup_etl[0].name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+}
+
+resource "aws_iam_role" "migrate_database" {
+  count = var.create_iam && local.create_lambda_services ? 1 : 0
+
+  name = local.role_names.migrate_database
+
+  assume_role_policy = jsonencode({ # nosemgrep
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Action = "sts:AssumeRole"
+        Effect = "Allow"
+        Principal = {
+          Service = "lambda.amazonaws.com"
+        }
+      }
+    ]
+  })
+
+  permissions_boundary = var.permissions_boundary_arn
+
+  tags = local.iam_tags
+}
+
+resource "aws_iam_role_policy_attachment" "migrate_database_vpc_access" {
+  count = var.create_iam && local.create_lambda_services ? 1 : 0
+
+  role       = aws_iam_role.migrate_database[0].name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+}
 
 resource "aws_iam_role" "quarantine_warmup" {
-  count = var.use_quarantine_vpc ? 1 : 0
-  name  = "${var.deployment_name}-QuarantineWarmupRole"
+  count = var.create_iam && local.create_lambda_services && var.enable_quarantine_vpc ? 1 : 0
+
+  name = local.role_names.quarantine_warmup
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -291,15 +322,17 @@ resource "aws_iam_role" "quarantine_warmup" {
 }
 
 resource "aws_iam_role_policy_attachment" "quarantine_warmup_vpc_access" {
-  count      = var.use_quarantine_vpc ? 1 : 0
+  count = var.create_iam && local.create_lambda_services && var.enable_quarantine_vpc ? 1 : 0
+
   role       = aws_iam_role.quarantine_warmup[0].name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
 resource "aws_iam_role_policy" "quarantine_warmup" {
-  count = var.use_quarantine_vpc ? 1 : 0
-  name  = "${var.deployment_name}-QuarantineWarmupPolicy"
-  role  = aws_iam_role.quarantine_warmup[0].id
+  count = var.create_iam && local.create_lambda_services && var.enable_quarantine_vpc ? 1 : 0
+
+  name = "${var.deployment_name}-QuarantineWarmupPolicy"
+  role = aws_iam_role.quarantine_warmup[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -312,7 +345,7 @@ resource "aws_iam_role_policy" "quarantine_warmup" {
         Condition = {
           StringEquals = {
             "aws:RequestTag/BraintrustQuarantine" = "true"
-            "lambda:VpcIds"                       = var.quarantine_vpc_id
+            "lambda:VpcIds"                       = local.quarantine_vpc_id
           }
         }
       },
@@ -338,7 +371,7 @@ resource "aws_iam_role_policy" "quarantine_warmup" {
         Sid      = "PassQuarantineRole"
         Effect   = "Allow"
         Action   = "iam:PassRole"
-        Resource = var.quarantine_function_role_arn
+        Resource = aws_iam_role.quarantine_function[0].arn
         Condition = {
           StringEquals = { "iam:PassedToService" = "lambda.amazonaws.com" }
         }
@@ -351,4 +384,11 @@ resource "aws_iam_role_policy" "quarantine_warmup" {
       }
     ]
   })
+
+  lifecycle {
+    precondition {
+      condition     = local.quarantine_vpc_id != null
+      error_message = "The quarantine warmup policy needs the quarantine VPC ID. Pass it in created_resources or existing_quarantine_vpc_id."
+    }
+  }
 }

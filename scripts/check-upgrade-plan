@@ -150,6 +150,14 @@ SELF_TEST_MUTATIONS = [
             "module.api_ecs[0].aws_ecs_task_definition.braintrust_api_ingest",
         ],
     ),
+    Mutation(
+        module="services",
+        attribute="catchup_etl_role_arn",
+        correct="module.iam.catchup_etl_role_arn",
+        wrong="module.iam.billing_cron_role_arn",
+        plan_runs=STANDARD_PLAN_RUNS,
+        rejected_addresses=["module.services[0].aws_lambda_function.catchup_etl"],
+    ),
     # The code bundle bucket is the one bucket every run takes from created_resources.
     # The Brainstore bucket is a caller-provided one in the optional-inputs run, so
     # swapping it there changes nothing. The shared API and Brainstore roles exist
