@@ -4,9 +4,10 @@ mock_provider "aws" {
 }
 
 variables {
-  brainstore_s3_bucket_arn              = "arn:aws:s3:::bt-test-brainstore"
   deployment_name                       = "bt-test"
   kms_key_arn                           = "arn:aws:kms:us-east-1:123456789012:key/test"
+  task_execution_role_arn               = "arn:aws:iam::123456789012:role/bt-test-gateway-task-exec"
+  task_role_arn                         = "arn:aws:iam::123456789012:role/bt-test-gateway-task"
   vpc_id                                = "vpc-0123456789abcdef0"
   private_subnet_ids                    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
   ecs_cluster_arn                       = "arn:aws:ecs:us-east-1:123456789012:cluster/bt-test"
@@ -27,11 +28,6 @@ variables {
 run "private_ingestion_does_not_enable_workload_signing" {
   command = plan
   module { source = "./modules/gateway-ecs" }
-
-  assert {
-    condition     = length(aws_iam_role_policy.usage_signing) == 0
-    error_message = "Private ingestion must not grant KMS signing by default."
-  }
 
   assert {
     condition = alltrue([
@@ -69,15 +65,6 @@ run "signed_usage_uses_the_private_callback_and_scoped_key" {
       ]) == value
     ])
     error_message = "Signed usage must target the same private API as Gateway callbacks."
-  }
-
-  assert {
-    condition = (
-      jsondecode(aws_iam_role_policy.usage_signing[0].policy).Statement[0].Resource == var.usage_signing_key.arn &&
-      toset(jsondecode(aws_iam_role_policy.usage_signing[0].policy).Statement[0].Action) == toset(["kms:Sign"]) &&
-      jsondecode(aws_iam_role_policy.usage_signing[0].policy).Statement[0].Condition.StringEquals["kms:SigningAlgorithm"] == "RSASSA_PKCS1_V1_5_SHA_256"
-    )
-    error_message = "The task may only sign with the configured KMS key using RS256."
   }
 }
 

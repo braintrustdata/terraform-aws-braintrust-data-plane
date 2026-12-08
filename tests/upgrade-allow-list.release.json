@@ -75,12 +75,12 @@
       "reason": "main #524 sets apply_method on every default parameter. The values don't change, and immediate is already how RDS applies these dynamic parameters."
     },
     {
-      "address": "module\\.gateway_ecs\\[0\\]\\.aws_iam_role_policy\\.usage_event_wal_markers",
+      "address": "module\\.iam\\.aws_iam_role_policy\\.gateway_task_usage_event_wal_markers\\[0\\]",
       "actions": ["create"],
       "reason": "main #522 lets the gateway read and write usage-event WAL markers."
     },
     {
-      "address": "module\\.gateway_ecs\\[0\\]\\.aws_iam_role_policy\\.usage_event_kms_access",
+      "address": "module\\.iam\\.aws_iam_role_policy\\.gateway_task_usage_event_kms_access\\[0\\]",
       "actions": ["create"],
       "reason": "main #527 lets the gateway use the usage-event KMS key through S3."
     },
