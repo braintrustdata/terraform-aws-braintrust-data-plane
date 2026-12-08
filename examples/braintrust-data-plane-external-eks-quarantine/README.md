@@ -22,7 +22,8 @@ These resources are available for use by your EKS-deployed services via EKS Pod 
 
 1. **EKS Configuration**:
    - Set `use_deployment_mode_external_eks = true`
-   - Set `enable_eks_pod_identity = true`
+   - Set `enable_eks_pod_identity = true`, or `enable_eks_irsa = true` with `existing_eks_cluster_arn`. The API role has no other trust on external EKS, so the plan fails without one of them (or `override_api_iam_role_trust_policy`).
+   - IRSA reads the cluster's OIDC issuer at plan time, so the EKS cluster has to exist before the first plan. If you use IRSA, create the cluster first (step 4 below) and set `enable_eks_irsa = true` and `existing_eks_cluster_arn` on the first apply.
 
 2. **Quarantine VPC**:
    - Set `enable_quarantine_vpc = true` (this is the default)
@@ -45,6 +46,8 @@ These resources are available for use by your EKS-deployed services via EKS Pod 
    terraform apply
    ```
 
+   **Note** - As shipped, `main.tf` sets `enable_eks_pod_identity = true`, so this first apply creates the API and Brainstore roles trusting `pods.eks.amazonaws.com` with no cluster or namespace condition. Step 5a limits that trust once the cluster exists.
+
 4. **Create your EKS cluster** (outside of this Terraform module):
    - Deploy your EKS cluster in your AWS account
    - Note the EKS cluster ARN, namespace, and security group ID
@@ -53,7 +56,9 @@ These resources are available for use by your EKS-deployed services via EKS Pod 
 
    After your EKS cluster is created, update `main.tf` with the following configurations and re-apply:
 
-   a. **Enable EKS Pod Identity or IRSA**:
+   a. **Limit the role trust to your cluster and namespace**:
+
+      These values condition both the API and Brainstore role trusts, and only one namespace is supported, so API and Brainstore pods must run in that namespace. A wrong value doesn't fail the apply. It only shows up when pods try to get credentials.
 
       ```hcl
       existing_eks_cluster_arn = "<your EKS cluster ARN>"

@@ -764,6 +764,7 @@ run "treats_empty_kms_key_arn_as_null" {
   assert {
     condition = (
       jsondecode(aws_iam_role_policy.brainstore_kms_policy[0].policy).Statement == [{
+        Sid       = "AllowUseKMSKeys"
         Effect    = "Allow"
         Action    = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"]
         Resource  = ["arn:aws:kms:us-east-1:123456789012:key/*"]
@@ -979,7 +980,7 @@ run "renders_brainstore_secrets_policy_with_optional_strings_unset" {
   }
 
   assert {
-    condition     = strcontains(aws_iam_role_policy.brainstore_secrets_access[0].policy, "DatabaseSecret-*") && sha256(aws_iam_role_policy.brainstore_secrets_access[0].policy) == "99972b492c616cccb67af1a2e8d18522cefcd6592e5b37731edd4644e2a4671e"
+    condition     = strcontains(aws_iam_role_policy.brainstore_secrets_access[0].policy, "DatabaseSecret-*") && sha256(aws_iam_role_policy.brainstore_secrets_access[0].policy) == "812c325b8cbaa71f7c03eb27753bff291bd77aa31cab95318f3f175f6759a0cd"
     error_message = "With no override secret, the Brainstore secrets policy must grant the module-created database secret. The pinned hash is the SHA-256 of its JSON, which the next run compares."
   }
 }
@@ -1038,7 +1039,7 @@ run "treats_empty_and_null_inputs_alike_in_hash" {
   }
 
   assert {
-    condition     = sha256(aws_iam_role_policy.brainstore_secrets_access[0].policy) == "99972b492c616cccb67af1a2e8d18522cefcd6592e5b37731edd4644e2a4671e"
+    condition     = sha256(aws_iam_role_policy.brainstore_secrets_access[0].policy) == "812c325b8cbaa71f7c03eb27753bff291bd77aa31cab95318f3f175f6759a0cd"
     error_message = "An empty string must render the same Brainstore secrets policy as an unset input."
   }
 }
@@ -1233,6 +1234,8 @@ run "includes_transcript_log_group_when_one_gate_is_on" {
 # changes either makes every external stack's plan fail until security applies again
 # at that version, and its notes must say so. These two runs fail on such a change.
 # This one pins the hash of a fixed set that includes an empty list.
+# External EKS has no ECS trust, so each run sets enable_eks_pod_identity. That
+# input is not hashed.
 run "pins_config_hash_inputs_and_value" {
   command = plan
   module { source = "./modules/iam" }
@@ -1240,6 +1243,7 @@ run "pins_config_hash_inputs_and_value" {
   variables {
     iam_owner                                           = "customer"
     use_deployment_mode_external_eks                    = true
+    enable_eks_pod_identity                             = true
     internal_observability_enabled                      = true
     enable_quarantine_vpc                               = true
     enable_quarantine_pruner                            = true
@@ -1295,6 +1299,7 @@ run "hashes_every_input_with_its_own_value" {
   variables {
     iam_owner                                           = "customer"
     use_deployment_mode_external_eks                    = true
+    enable_eks_pod_identity                             = true
     internal_observability_enabled                      = true
     enable_quarantine_vpc                               = true
     enable_quarantine_pruner                            = true
