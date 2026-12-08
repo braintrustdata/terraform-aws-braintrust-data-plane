@@ -53,6 +53,7 @@ jobs:
           # compares against its base commit, a push to main against the
           # commit it replaced.
           UPGRADE_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+          UPGRADE_PARENT_ALREADY_V8: ${{ github.base_ref == 'next/v8' }}
         run: mise run ${{ matrix.task }}
 
   # The test suite is split across 8 jobs that run at the same time. Each job
