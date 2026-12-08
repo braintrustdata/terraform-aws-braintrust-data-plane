@@ -28,9 +28,13 @@ uv run scripts/check-iam-ownership-tags --self-test
 uv run scripts/build-sandbox-installer --check
 uv run scripts/check-iam-dependencies
 uv run scripts/check-iam-dependencies --self-test
+uv run scripts/check-permission-manifest --self-test
 uv run scripts/check-external-mode-plan --self-test
 # Runs the external mode test and reads its plan JSON. Assertions can't list a plan's resources.
 uv run scripts/check-external-mode-plan
+# Runs the root KMS freeze test and reads its plan JSON. Assertions can't read a child module's resources.
+uv run scripts/check-kms-freeze-wiring --self-test
+uv run scripts/check-kms-freeze-wiring
 uv run scripts/check-upgrade-plan
 # Proves the check above rejects a workload or the database on the wrong role in every run that wiring applies to.
 uv run scripts/check-upgrade-plan --self-test
@@ -45,6 +49,16 @@ run = "terraform test"
 description = "Run the Sandbox Service installer unit tests"
 # The Lambda runtime provides boto3; tests also need the TLS library it downloads.
 run = "uv run --python 3.13 --with boto3 --with cryptography python -m unittest discover -s modules/sandbox-service/installer"
+
+[tasks.manifest]
+description = "Generate the permission manifest and check its Sids"
+run = """
+#!/usr/bin/env bash
+set -euo pipefail
+# The generation files live in a subdirectory that terraform test skips, so point init at it.
+terraform init -backend=false -test-directory=tests/permission-manifest
+uv run scripts/check-permission-manifest --output permission-manifest.json --versions-output permission-manifest-versions.json
+"""
 
 [tasks.validate]
 description = "Validate the Terraform module and example code"
