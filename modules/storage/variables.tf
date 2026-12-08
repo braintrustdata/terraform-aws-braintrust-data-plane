@@ -17,8 +17,8 @@ variable "brainstore_s3_bucket_retention_days" {
 
 variable "brainstore_locks_s3_path" {
   type        = string
-  description = "S3 path under the Brainstore bucket that holds Brainstore lock objects. Objects under this path expire after 1 day."
-  default     = "/locks/lock"
+  description = "S3 path prefix under the Brainstore bucket for Brainstore locks. Lock objects under <path>/lock/ expire after 1 day."
+  default     = "/locks"
 }
 
 variable "create_brainstore_s3_bucket" {
