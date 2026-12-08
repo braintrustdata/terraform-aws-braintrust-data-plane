@@ -1,3 +1,148 @@
 {
-  "allowed_changes": []
+  "allowed_changes": [
+    {
+      "address": "module\\.ingress\\[0\\]\\.aws_cloudfront_distribution\\.dataplane",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "origin"
+      ],
+      "reason": "v8 removes the CloudflareProxy and hosted-gateway GatewayOrigin origins. No cache behavior routes to either on an ECS-mode stack with the private gateway. Main #512 also raises the default origin read timeout from 60 to 120 seconds."
+    },
+    {
+      "address": "module\\.services\\[0\\]\\.aws_iam_policy\\.api_handler_lambda_policies",
+      "actions": [
+        "delete"
+      ],
+      "reason": "v8 removes the APIHandler Lambda. This policy only granted it Lambda log, CatchupETL invoke and VPC permissions; API ECS doesn't use it."
+    },
+    {
+      "address": "module\\.services\\[0\\]\\.aws_iam_role_policy_attachment\\.api_handler_lambda_policies",
+      "actions": [
+        "delete"
+      ],
+      "reason": "v8 removes the APIHandler Lambda, so the APIHandler-Lambdas policy is no longer attached to APIHandlerRole. The role stays for API ECS."
+    },
+    {
+      "address": "module\\.services\\[0\\]\\.aws_iam_role_policy_attachment\\.vpc_access",
+      "actions": [
+        "delete"
+      ],
+      "reason": "v8 removes the APIHandler Lambda, so APIHandlerRole no longer needs AWSLambdaVPCAccessExecutionRole. API ECS tasks get network access from ECS."
+    },
+    {
+      "address": "output\\.sandbox_service_(checkpoint_store|private_subnet_ids)",
+      "actions": [
+        "create"
+      ],
+      "reason": "New Sandbox Service outputs: the checkpoint URI, and the dedicated subnets (empty without Sandbox Service)."
+    },
+    {
+      "address": "module\\.services\\[0\\]\\.aws_scheduler_schedule_group\\.scheduled_jobs",
+      "actions": [
+        "create"
+      ],
+      "reason": "Scheduler runs the four scheduled Lambda functions, and the one schedule group holds their schedules (Scheduler cutover)."
+    },
+    {
+      "address": "module\\.services\\[0\\]\\.aws_scheduler_schedule\\.(automation_cron|billing_cron|catchup_etl|quarantine_pruner\\[0\\])",
+      "actions": [
+        "create"
+      ],
+      "reason": "Each scheduled job gets a schedule that replaces its EventBridge rule. The pruner's exists only when enable_quarantine_pruner is true."
+    },
+    {
+      "address": "module\\.iam\\.aws_iam_role\\.(automation_cron_schedule|billing_cron_schedule|catchup_etl_schedule|quarantine_pruner_schedule)\\[0\\]",
+      "actions": [
+        "create"
+      ],
+      "reason": "Scheduler assumes one new invocation role per job, and the role is Scheduler's authorization path. The Lambda permission for events.amazonaws.com stays until the release after v8.0. The pruner's exists only when enable_quarantine_pruner is true."
+    },
+    {
+      "address": "module\\.iam\\.aws_iam_role_policy\\.(automation_cron_schedule|billing_cron_schedule|catchup_etl_schedule|quarantine_pruner_schedule)\\[0\\]",
+      "actions": [
+        "create"
+      ],
+      "reason": "Each invocation role has an inline policy that allows lambda:InvokeFunction on its one function. The pruner's exists only when enable_quarantine_pruner is true."
+    },
+    {
+      "address": "module\\.services\\[0\\]\\.aws_cloudwatch_event_rule\\.(automation_cron_schedule|billing_cron_schedule|catchup_etl_schedule|quarantine_pruner_schedule\\[0\\])",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "state"
+      ],
+      "reason": "Each rule is disabled after its schedule exists, so a failed Scheduler create leaves that job on its rule. The release after v8.0 deletes the rules."
+    },
+    {
+      "address": "terraform_data\\.iam_ownership_mode",
+      "actions": [
+        "create"
+      ],
+      "reason": "The ownership marker records the create_iam value a stack first applied with, and blocks any later change to it. Every stack gets one."
+    },
+    {
+      "address": "module\\.iam\\.aws_iam_role\\.(api_handler|brainstore|db_monitoring|brainstore_deployment_waiter|automation_cron|billing_cron|catchup_etl|migrate_database|default|quarantine_pruner|quarantine_warmup|quarantine_invoke|quarantine_function)\\[0\\]",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "assume_role_policy"
+      ],
+      "reason": "Every statement in a module-generated trust gets a Sid. The API handler trust also drops lambda.amazonaws.com outside the Lambda API path. Roles that use the shared ECS trust document change too, but the mock returns fixed policy-document JSON, so they show no diff here."
+    },
+    {
+      "address": "module\\.iam\\.aws_iam_policy\\.(api_handler|api_handler_lambda_policies|api_handler_quarantine)\\[0\\]",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "policy"
+      ],
+      "reason": "Every statement in the module's managed policies gets a Sid, and existing Sids are renamed to the effect-first pattern. IAM stores a new default policy version."
+    },
+    {
+      "address": "module\\.iam\\.aws_iam_role_policy\\.(api_ecs_task_execution_secrets|api_handler_cloudwatch_metrics|api_handler_external_attachment_read|brainstore_s3_access|brainstore_secrets_access|brainstore_export_assume_role|brainstore_cloudwatch_metrics|brainstore_cloudwatch_logs_access|brainstore_kms_policy|brainstore_ssm_parameter_access|brainstore_redis_secret_access|gateway_task_execution_custom_ca_bundle_secret|gateway_task_execution_secrets|gateway_task_execution_redis_secret|gateway_task_customer_assume_role|brainstore_deployment_waiter|automation_cron_topic_map_report_read|quarantine_pruner_delete_versions|default|quarantine_warmup|quarantine_invoke|quarantine_function_deny_ec2|brainstore_diagnostics_transcripts|api_handler_diagnostics_transcripts|gateway_task_diagnostics_transcripts|gateway_task_diagnostics_execute_command)\\[0\\]",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "policy"
+      ],
+      "reason": "Every statement in the module's inline policies gets a Sid, and existing Sids are renamed to the effect-first pattern. PutRolePolicy updates each in place."
+    },
+    {
+      "address": "module\\.kms\\[0\\]\\.aws_kms_key\\.braintrust",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "policy"
+      ],
+      "reason": "The nine key-policy Sids are renamed to the effect-first pattern. This is a one-time PutKeyPolicy; the root kms:* statement keeps its permissions under its new Sid."
+    },
+    {
+      "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener\\.api_ecs_http",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "tags",
+        "tags_all"
+      ],
+      "reason": "The customer listener gets the shared tags that its internal-listener sibling already has."
+    },
+    {
+      "address": "module\\.iam\\.aws_iam_role_policy\\.gateway_task_usage_event_(kms_access|wal_markers)\\[0\\]",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "policy"
+      ],
+      "reason": "main already has the gateway usage-event policies from #522 and #527. v8 gives each statement a Sid, so PutRolePolicy updates them in place."
+    }
+  ]
 }
