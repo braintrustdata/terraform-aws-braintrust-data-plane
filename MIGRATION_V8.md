@@ -120,7 +120,7 @@ With quarantine on, the API role already has `lambda:InvokeFunction` on function
 
 The API service rolls onto the new task definition in the same apply. If the role is deleted before the old tasks drain, those tasks fail quarantined function calls until they are replaced.
 
-Don't set `api_version_override` below v2.26.0 on v8. Older API versions call quarantined functions through the role, and the role no longer exists.
+Don't set `braintrust_api_version_override` below v2.26.0 on v8. Older API versions call quarantined functions through the role, and the role no longer exists.
 
 ### External EKS needs an API role trust
 
