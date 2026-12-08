@@ -143,6 +143,40 @@
         "policy"
       ],
       "reason": "main already has the gateway usage-event policies from #522 and #527. v8 gives each statement a Sid, so PutRolePolicy updates them in place."
+    },
+    {
+      "address": "module\\.(iam\\.aws_iam_(role|role_policy|role_policies_exclusive)\\.quarantine_invoke|services_common\\.aws_iam_(role\\.quarantine_invoke_role|role_policy\\.quarantine_invoke_policy|role_policies_exclusive\\.quarantine_invoke_role))\\[0\\]",
+      "actions": [
+        "delete"
+      ],
+      "reason": "The API invokes quarantined functions with its own role from services v2.26.0, so the quarantine invoke role is removed."
+    },
+    {
+      "address": "output\\.quarantine_invoke_role_arn",
+      "actions": [
+        "delete"
+      ],
+      "reason": "The quarantine invoke role is removed, so its output is too."
+    },
+    {
+      "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "container_definitions"
+      ],
+      "reason": "QUARANTINE_INVOKE_ROLE is removed with the quarantine invoke role."
+    },
+    {
+      "address": "module\\.services\\[0\\]\\.aws_lambda_function\\.quarantine_warmup\\[0\\]",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "environment"
+      ],
+      "reason": "QUARANTINE_INVOKE_ROLE is removed with the quarantine invoke role."
     }
   ]
 }

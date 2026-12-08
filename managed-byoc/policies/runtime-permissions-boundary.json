@@ -131,6 +131,7 @@
       "Effect": "Allow",
       "Action": "sts:AssumeRole",
       "Resource": [
+        "arn:<AWS_PARTITION>:iam::<AWS_ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*-QuarantineInvokeRole",
         "arn:<AWS_PARTITION>:iam::<AWS_ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*-AIProxyInvokeRole"
       ],
       "Condition": {
