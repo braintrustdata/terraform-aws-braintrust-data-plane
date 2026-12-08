@@ -76,7 +76,7 @@ On a stack set up as above that already runs v7.4.0 or later, the upgrade plan s
 
 No API ECS, gateway, Brainstore, database, or Redis resources are replaced.
 
-If your stack runs older Braintrust services than v8 pins (v2.25.0), the plan also moves them to that version. That updates the API ECS and gateway task definitions and the Brainstore launch templates, so the API and gateway services roll and the Brainstore instances are replaced, as in any version upgrade. Budget the time and temporary capacity for that rollout.
+If your stack runs older Braintrust services than v8 pins (v2.26.0), the plan also moves them to that version. That updates the API ECS and gateway task definitions and the Brainstore launch templates, so the API and gateway services roll and the Brainstore instances are replaced, as in any version upgrade. Budget the time and temporary capacity for that rollout.
 
 CloudFront `/v1/proxy` always routes to the private gateway, never to the API ECS load balancer.
 
