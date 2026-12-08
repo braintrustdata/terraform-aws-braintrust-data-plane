@@ -345,6 +345,9 @@ locals {
       "/logs3/overflow" = {
         for method in ["options", "post"] : method => local.snippet_api_json_text_method
       }
+      "/patterns/reopen" = {
+        for method in ["options", "post"] : method => local.snippet_api_json_text_method
+      }
       "/logs-migration/status" = {
         for method in ["get", "options"] : method => local.snippet_api_json_text_method
       }
