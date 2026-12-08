@@ -31,7 +31,6 @@ override_module {
     brainstore_instance_security_group_id = "sg-22222222222222222"
     brainstore_iam_role_name              = "bt-test-brainstore"
     brainstore_iam_role_arn               = "arn:aws:iam::123456789012:role/bt-test-brainstore"
-    quarantine_invoke_role_arn            = "arn:aws:iam::123456789012:role/bt-test-quarantine-invoke"
     quarantine_function_role_arn          = "arn:aws:iam::123456789012:role/bt-test-quarantine"
     quarantine_lambda_security_group_id   = "sg-33333333333333333"
   }

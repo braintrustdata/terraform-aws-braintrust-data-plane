@@ -3,63 +3,6 @@
 # even when use_deployment_mode_external_eks = true, as they are required for
 # running user-defined functions in an isolated environment.
 
-# The role used by the API handler to invoke the user-defined quarantined functions
-resource "aws_iam_role" "quarantine_invoke" {
-  count = var.create_iam && var.enable_quarantine_vpc ? 1 : 0
-
-  name = local.role_names.quarantine_invoke
-  path = local.role_paths.quarantine_invoke
-  assume_role_policy = jsonencode({ # nosemgrep
-    Statement = [
-      {
-        Sid    = "AllowAPIHandlerAssumeRole"
-        Action = "sts:AssumeRole"
-        Effect = "Allow"
-        Principal = {
-          AWS = aws_iam_role.api_handler[0].arn
-        }
-      }
-    ]
-    Version = "2012-10-17"
-  })
-
-  permissions_boundary = var.permissions_boundary_arn
-
-  tags = local.iam_tags
-}
-
-resource "aws_iam_role_policy" "quarantine_invoke" {
-  count = var.create_iam && var.enable_quarantine_vpc ? 1 : 0
-
-  name = "${var.deployment_name}-QuarantineInvokeRolePolicy"
-  role = aws_iam_role.quarantine_invoke[0].id
-  policy = jsonencode({ # nosemgrep
-    Statement = [
-      {
-        Sid      = "AllowInvokeQuarantineFunctions"
-        Action   = "lambda:InvokeFunction"
-        Effect   = "Allow"
-        Resource = "*"
-        Condition = {
-          StringEquals = {
-            "aws:ResourceTag/BraintrustQuarantine" = "true"
-          }
-        }
-      }
-    ]
-    Version = "2012-10-17"
-  })
-}
-
-resource "aws_iam_role_policies_exclusive" "quarantine_invoke" {
-  count = var.create_iam && var.enable_quarantine_vpc ? 1 : 0
-
-  role_name = aws_iam_role.quarantine_invoke[0].name
-  policy_names = [
-    aws_iam_role_policy.quarantine_invoke[0].name
-  ]
-}
-
 # The role used by the quarantined functions
 resource "aws_iam_role" "quarantine_function" {
   count = var.create_iam && var.enable_quarantine_vpc ? 1 : 0

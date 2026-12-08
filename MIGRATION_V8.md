@@ -111,6 +111,17 @@ These are in-place updates. None of them replaces a resource, republishes a Lamb
 - **The API ALB's HTTP listener gets the module's tags.** The deploying principal needs `elasticloadbalancing:AddTags` on listener ARNs.
 - **`BraintrustDeploymentName` is reserved.** It's now merged after `custom_tags`, so a caller tag can't change it. If your `custom_tags` sets `BraintrustDeploymentName` to anything other than `deployment_name`, expect a tag update on nearly every resource. IAM conditions and the KMS tag scope rely on that tag.
 
+### The quarantine invoke role is removed
+
+With quarantine on, the API role already has `lambda:InvokeFunction` on functions tagged `BraintrustQuarantine = true`, through `<deployment_name>-APIHandlerQuarantinePolicy`. From Braintrust services v2.26.0, the API invokes quarantined functions with its own credentials and no longer assumes `<deployment_name>-QuarantineInvokeRole`. v8 pins v2.26.0, so the plan destroys these:
+
+- `<deployment_name>-QuarantineInvokeRole`, its inline policy `<deployment_name>-QuarantineInvokeRolePolicy`, and its `aws_iam_role_policies_exclusive`, at their v7 addresses under `module.services_common`.
+- The `QUARANTINE_INVOKE_ROLE` environment variable on the API ECS task definition and the QuarantineWarmup Lambda.
+
+The API service rolls onto the new task definition in the same apply. If the role is deleted before the old tasks drain, those tasks fail quarantined function calls until they are replaced.
+
+Don't set `braintrust_api_version_override` below v2.26.0 on v8. Older API versions call quarantined functions through the role, and the role no longer exists.
+
 ### External EKS needs an API role trust
 
 The API role no longer trusts Lambda on external EKS, so an external-EKS stack now fails at plan time unless it sets one of these: `enable_eks_pod_identity = true`, `enable_eks_irsa = true` with `existing_eks_cluster_arn`, or `override_api_iam_role_trust_policy`. Set the one that matches how your pods get credentials.
@@ -135,7 +146,6 @@ This release moves these roles and the policies and attachments that belong to t
 | Shared API role | `<deployment_name>-APIHandlerRole` | `module.services_common.aws_iam_role.api_handler_role` | `module.iam.aws_iam_role.api_handler[0]` |
 | Brainstore role | `<deployment_name>-brainstore-ec2-role` | `module.services_common.aws_iam_role.brainstore_role` | `module.iam.aws_iam_role.brainstore[0]` |
 | Brainstore instance profile | `<deployment_name>-brainstore-instance-profile` | `module.brainstore[0].aws_iam_instance_profile.brainstore` | `module.iam.aws_iam_instance_profile.brainstore[0]` |
-| Quarantine invoke role | `<deployment_name>-QuarantineInvokeRole` | `module.services_common.aws_iam_role.quarantine_invoke_role[0]` | `module.iam.aws_iam_role.quarantine_invoke[0]` |
 | Quarantine function role | `<deployment_name>-QuarantineFunctionRole` | `module.services_common.aws_iam_role.quarantine_function_role[0]` | `module.iam.aws_iam_role.quarantine_function[0]` |
 | AutomationCron role | `<deployment_name>-AutomationCronRole` | `module.services[0].aws_iam_role.automation_cron_role` | `module.iam.aws_iam_role.automation_cron[0]` |
 | BillingCron role | `<deployment_name>-BillingCronRole` | `module.services[0].aws_iam_role.billing_cron` | `module.iam.aws_iam_role.billing_cron[0]` |
@@ -566,7 +576,7 @@ existing_iam = {
 | `api_handler` | `<deployment_name>-APIHandlerRole` | Always |
 | `api_ecs_task_execution` | `<deployment_name>-api-ecs-task-exec` | Always, with ECS |
 | `brainstore` | `<deployment_name>-brainstore-ec2-role` | Always. The instance profile `<deployment_name>-brainstore-instance-profile` is `instance_profile.brainstore`. |
-| `quarantine_invoke`, `quarantine_function` | `<deployment_name>-QuarantineInvokeRole`, `<deployment_name>-QuarantineFunctionRole` | Quarantine on |
+| `quarantine_function` | `<deployment_name>-QuarantineFunctionRole` | Quarantine on |
 | `gateway_task_execution`, `gateway_task` | `<deployment_name>-gateway-task-exec`, `<deployment_name>-gateway-task` | Always |
 | `db_monitoring` | `<deployment_name>-db-monitoring` | Always |
 | `brainstore_deployment_waiter` | `<deployment_name>-brainstore-deployment` | Always |
@@ -846,7 +856,7 @@ Removed outputs. `services-common` no longer creates these roles, so its outputs
 | `services-common` | `api_handler_role_name` | `role_names["api_handler"]`. This is the default name. A live role can keep an older physical name, so take the name from the ARN output if you need the live one. |
 | `services-common` | `brainstore_iam_role_arn` | `brainstore_role_arn` |
 | `services-common` | `brainstore_iam_role_name` | `brainstore_instance_profile_arn`, which now carries the wait for the Brainstore policies. `role_names["brainstore"]` gives the default role name. A live role can keep an older physical name, so take the name from `brainstore_role_arn` if you need the live one. |
-| `services-common` | `quarantine_invoke_role_arn` | `quarantine_invoke_role_arn` |
+| `services-common` | `quarantine_invoke_role_arn` | None. The role is removed (see [The quarantine invoke role is removed](#the-quarantine-invoke-role-is-removed)). |
 | `services-common` | `quarantine_function_role_arn` | `quarantine_function_role_arn` |
 
 **Note** - The `moved` blocks live in the root module's `moved_state.tf`, and Terraform applies them only to the root module's own addresses. If you call a child module directly, your state has the old addresses and the root blocks don't reach them. Add your own `moved` blocks that map each old address to wherever you create the resource now, or the next apply destroys and recreates it. The root module's `moved_state.tf` is the complete list of addresses to move. The table above has one row per role, but each role also has policies and attachments that need their own blocks.

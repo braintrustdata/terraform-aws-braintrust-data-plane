@@ -40,10 +40,6 @@ module "dataplane" {
 
 # The root outputs that read role ARNs from the lookups. An ARN that is unknown in
 # a plan means a lookup was deferred.
-output "quarantine_invoke_role_arn" {
-  value = module.dataplane.quarantine_invoke_role_arn
-}
-
 output "quarantine_function_role_arn" {
   value = module.dataplane.quarantine_function_role_arn
 }

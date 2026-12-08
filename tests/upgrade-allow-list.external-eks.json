@@ -53,6 +53,20 @@
         "policy"
       ],
       "reason": "The nine key-policy Sids are renamed to the effect-first pattern. This is a one-time PutKeyPolicy; the root kms:* statement keeps its permissions under its new Sid."
+    },
+    {
+      "address": "module\\.services_common\\.aws_iam_(role|role_policy|role_policies_exclusive)\\.quarantine_invoke_(role|policy)\\[0\\]",
+      "actions": [
+        "delete"
+      ],
+      "reason": "The API invokes quarantined functions with its own role from services v2.26.0, so v8 removes the quarantine invoke role that main still has in services_common."
+    },
+    {
+      "address": "output\\.quarantine_invoke_role_arn",
+      "actions": [
+        "delete"
+      ],
+      "reason": "The quarantine invoke role is removed, so its output is too."
     }
   ]
 }

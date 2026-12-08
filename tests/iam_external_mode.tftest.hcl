@@ -785,8 +785,7 @@ run "keeps_role_lookups_known_after_unrelated_upstream_change" {
   # either ARN is unknown.
   assert {
     condition = (
-      output.quarantine_invoke_role_arn == run.applies_an_external_stack_with_a_caller_owned_quarantine_vpc.quarantine_invoke_role_arn
-      && output.quarantine_function_role_arn == run.applies_an_external_stack_with_a_caller_owned_quarantine_vpc.quarantine_function_role_arn
+      output.quarantine_function_role_arn == run.applies_an_external_stack_with_a_caller_owned_quarantine_vpc.quarantine_function_role_arn
     )
     error_message = "An unrelated change upstream of a hashed input must leave the role lookups, and so every role ARN, known at plan time."
   }
