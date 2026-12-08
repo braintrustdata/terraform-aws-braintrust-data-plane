@@ -7,7 +7,8 @@ resource "aws_s3_bucket" "code_bundle_bucket" {
 
   lifecycle {
     # S3 does not support renaming buckets
-    ignore_changes = [bucket_prefix]
+    ignore_changes  = [bucket_prefix]
+    prevent_destroy = true
   }
 
   tags = local.common_tags
@@ -18,6 +19,10 @@ resource "aws_s3_bucket_abac" "code_bundle_bucket" {
 
   bucket = aws_s3_bucket.code_bundle_bucket[0].id
 
+  lifecycle {
+    prevent_destroy = true
+  }
+
   abac_status {
     status = "Enabled"
   }
@@ -27,6 +32,10 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "code_bundle_bucke
   count = var.create_code_bundle_s3_bucket ? 1 : 0
 
   bucket = aws_s3_bucket.code_bundle_bucket[0].id
+
+  lifecycle {
+    prevent_destroy = true
+  }
 
   rule {
     apply_server_side_encryption_by_default {
@@ -42,6 +51,11 @@ resource "aws_s3_bucket_versioning" "code_bundle_bucket" {
   count = var.create_code_bundle_s3_bucket ? 1 : 0
 
   bucket = aws_s3_bucket.code_bundle_bucket[0].id
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
   versioning_configuration {
     status = "Enabled"
   }
@@ -51,6 +65,10 @@ resource "aws_s3_bucket_cors_configuration" "code_bundle_bucket" {
   count = var.create_code_bundle_s3_bucket ? 1 : 0
 
   bucket = aws_s3_bucket.code_bundle_bucket[0].id
+
+  lifecycle {
+    prevent_destroy = true
+  }
 
   cors_rule {
     allowed_headers = ["*"]
@@ -65,6 +83,10 @@ resource "aws_s3_bucket_lifecycle_configuration" "code_bundle_bucket" {
 
   bucket     = aws_s3_bucket.code_bundle_bucket[0].id
   depends_on = [aws_s3_bucket_versioning.code_bundle_bucket]
+
+  lifecycle {
+    prevent_destroy = true
+  }
 
 
   rule {
@@ -94,6 +116,10 @@ resource "aws_s3_bucket_public_access_block" "code_bundle_bucket" {
 
   bucket = aws_s3_bucket.code_bundle_bucket[0].id
 
+  lifecycle {
+    prevent_destroy = true
+  }
+
   block_public_acls       = true
   block_public_policy     = true
   ignore_public_acls      = true
@@ -104,6 +130,10 @@ resource "aws_s3_bucket_policy" "code_bundle_bucket" {
   count = var.create_code_bundle_s3_bucket ? 1 : 0
 
   bucket = aws_s3_bucket.code_bundle_bucket[0].id
+
+  lifecycle {
+    prevent_destroy = true
+  }
 
   policy = jsonencode({
     Version = "2012-10-17"

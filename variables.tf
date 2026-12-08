@@ -2263,7 +2263,7 @@ variable "existing_brainstore_s3_bucket_arn" {
 
 variable "create_code_bundle_s3_bucket" {
   type        = bool
-  description = "Whether this module creates and manages the code bundle S3 bucket (the default). Set to false to consume a caller-provided bucket via existing_code_bundle_s3_bucket_arn; the module then creates no bucket, lifecycle, policy, encryption, versioning, CORS, ABAC, or public-access resources for it."
+  description = "Whether this module creates and manages the code bundle S3 bucket (the default). Set to false only for a bucket this module did not create, via existing_code_bundle_s3_bucket_arn. The module then creates no bucket, lifecycle, policy, encryption, versioning, CORS, ABAC, or public-access resources. The module-managed bucket and its configuration cannot be destroyed. Turning this off for a bucket already in state is rejected."
   default     = true
 }
 

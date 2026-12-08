@@ -91,7 +91,7 @@ Instance families without local storage (`m8g`, `c8g`, `r8g`, `m7g`, `c7g`, `r7g
 
 ## Tearing down
 
-Since this sandbox has `DANGER_disable_database_deletion_protection = true`, you can destroy after emptying S3 buckets.
+Since this sandbox has `DANGER_disable_database_deletion_protection = true`, you can destroy the database after emptying S3 buckets. The code bundle bucket has `prevent_destroy` set, so Terraform still refuses to delete that bucket or its CORS, lifecycle, and policy. That rejection is what stops `create_code_bundle_s3_bucket = false` from stripping configuration off a bucket this module created.
 
 The Braintrust platform writes data to S3 buckets after deployment. S3 buckets with versioning enabled must have all object versions and delete markers removed before Terraform can delete them. The buckets follow the naming pattern `<deployment_name>-brainstore-*`, `<deployment_name>-code-bundles-*`, and `<deployment_name>-lambda-responses-*`.
 
