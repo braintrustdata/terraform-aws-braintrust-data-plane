@@ -1,4 +1,4 @@
-# Plan-only tests: Brainstore lock objects under <locks_s3_path>/lock/ expire
+# Plan-only tests: Brainstore lock objects under brainstore_locks_s3_path expire
 # after 1 day. No AWS calls are made.
 mock_provider "aws" {}
 
@@ -31,7 +31,7 @@ run "custom_locks_prefix_follows_locks_s3_path" {
   }
 
   variables {
-    brainstore_locks_s3_path = "/custom/locks/"
+    brainstore_locks_s3_path = "/custom/locks/lock/"
   }
 
   assert {

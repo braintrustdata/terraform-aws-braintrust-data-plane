@@ -384,7 +384,7 @@ module "storage" {
   create_brainstore_s3_bucket                    = var.create_brainstore_s3_bucket
   existing_brainstore_s3_bucket_arn              = var.existing_brainstore_s3_bucket_arn
   brainstore_s3_bucket_retention_days            = var.brainstore_s3_bucket_retention_days
-  brainstore_locks_s3_path                       = var.brainstore_locks_s3_path
+  brainstore_locks_s3_path                       = "${trimsuffix(var.brainstore_locks_s3_path, "/")}/lock"
   s3_additional_allowed_origins                  = var.s3_additional_allowed_origins
   s3_code_bundle_additional_allowed_origins      = var.s3_code_bundle_additional_allowed_origins
   s3_lambda_responses_additional_allowed_origins = var.s3_lambda_responses_additional_allowed_origins

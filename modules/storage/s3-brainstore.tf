@@ -48,7 +48,7 @@ resource "aws_s3_bucket_versioning" "brainstore" {
 }
 
 locals {
-  brainstore_locks_lifecycle_prefix = "${trim(var.brainstore_locks_s3_path, "/") == "" ? "" : "${trim(var.brainstore_locks_s3_path, "/")}/"}lock/"
+  brainstore_locks_lifecycle_prefix = "${trim(var.brainstore_locks_s3_path, "/")}/"
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "brainstore" {
@@ -117,7 +117,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "brainstore" {
     status = "Enabled"
 
     filter {
-      # Brainstore object-store locks live under <locks_s3_path>/lock/.
+      # Brainstore object-store lock objects, e.g. locks/lock/.
       prefix = local.brainstore_locks_lifecycle_prefix
     }
 
