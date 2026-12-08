@@ -839,6 +839,28 @@ variable "url_security_allow_cidrs" {
   default     = ""
 }
 
+variable "enable_brainstore_dedicated_compute" {
+  type        = bool
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Requires the ECS API data plane."
+  default     = false
+
+  validation {
+    condition     = !var.enable_brainstore_dedicated_compute || (var.enable_ecs_api && !var.use_deployment_mode_external_eks)
+    error_message = "enable_brainstore_dedicated_compute requires enable_ecs_api = true and is not supported with use_deployment_mode_external_eks = true."
+  }
+}
+
+variable "brainstore_dedicated_compute_max_instances_per_size" {
+  type        = number
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Maximum hosts in each pool size ASG."
+  default     = 8
+
+  validation {
+    condition     = var.brainstore_dedicated_compute_max_instances_per_size >= 1
+    error_message = "brainstore_dedicated_compute_max_instances_per_size must be at least 1."
+  }
+}
+
 variable "enable_loop_runtime" {
   type        = bool
   description = "Deploy the dedicated Loop runtime ECS/Fargate service and its MicroVM sandbox. Requires the ECS API data plane and Brainstore."
