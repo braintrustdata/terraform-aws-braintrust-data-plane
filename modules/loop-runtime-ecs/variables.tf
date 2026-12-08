@@ -203,8 +203,8 @@ variable "sandbox_env_vars" {
 
 variable "create_sandbox_task_role_policy" {
   type        = bool
-  description = "Attach additional_task_role_policy_json to the task role. The root sets this while the MicroVM sandbox infrastructure exists, including while Loop uses Sandbox Service."
-  default     = false
+  description = "Attach additional_task_role_policy_json to the task role. The root sets this while the MicroVM sandbox infrastructure exists, including while Loop uses Sandbox Service. Null keeps the earlier behavior: attach it only when sandbox_service is null."
+  default     = null
 }
 
 variable "additional_task_role_policy_json" {

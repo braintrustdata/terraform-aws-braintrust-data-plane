@@ -83,7 +83,7 @@ run "legacy_backend_can_be_selected_with_fresh_sandboxes" {
     source = "./modules/loop-runtime-ecs"
   }
   assert {
-    condition     = local.merged_env_vars.EXO_SANDBOX_PROVIDER == "aws-lambda-microvm" && length(aws_ecs_task_definition.loop_runtime.volume) == 0 && length(aws_eks_access_entry.sandbox_worker_nodes) == 0 && !contains(keys(local.merged_env_vars), "EXO_SANDBOX_SERVICE_DNS_URL")
+    condition     = local.merged_env_vars.EXO_SANDBOX_PROVIDER == "aws-lambda-microvm" && length(aws_iam_role_policy.sandbox) == 1 && length(aws_ecs_task_definition.loop_runtime.volume) == 0 && length(aws_eks_access_entry.sandbox_worker_nodes) == 0 && !contains(keys(local.merged_env_vars), "EXO_SANDBOX_SERVICE_DNS_URL")
     error_message = "Selecting the legacy backend must omit service TLS and discovery configuration."
   }
 }
