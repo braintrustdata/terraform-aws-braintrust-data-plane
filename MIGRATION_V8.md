@@ -122,6 +122,8 @@ The API service rolls onto the new task definition in the same apply. If the rol
 
 Don't set `braintrust_api_version_override` below v2.26.0 on v8. Older API versions call quarantined functions through the role, and the role no longer exists.
 
+**External EKS with quarantine: upgrade the API first.** The plan destroys the role on external EKS too, but Helm owns the API there, so this apply doesn't upgrade it. Before you apply v8, upgrade the Helm-deployed API to v2.26.0 or newer and remove `QUARANTINE_INVOKE_ROLE` from its environment. An older API keeps failing quarantined function calls after the apply, until you upgrade it.
+
 ### External EKS needs an API role trust
 
 The API role no longer trusts Lambda on external EKS, so an external-EKS stack now fails at plan time unless it sets one of these: `enable_eks_pod_identity = true`, `enable_eks_irsa = true` with `existing_eks_cluster_arn`, or `override_api_iam_role_trust_policy`. Set the one that matches how your pods get credentials.
