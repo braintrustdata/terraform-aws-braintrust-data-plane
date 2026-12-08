@@ -2263,13 +2263,13 @@ variable "existing_brainstore_s3_bucket_arn" {
 
 variable "create_code_bundle_s3_bucket" {
   type        = bool
-  description = "Whether this module creates and manages the code bundle S3 bucket (the default). Set to false to consume a caller-provided bucket via existing_code_bundle_s3_bucket_arn; the module then creates no bucket, lifecycle, policy, encryption, versioning, CORS, ABAC, or public-access resources for it."
+  description = "Whether this module creates and manages the code bundle S3 bucket (the default). Set to false only on a new stack's first apply, with existing_code_bundle_s3_bucket_arn, for a bucket this module has never managed. Setting false on a stack that omitted this input, or previously set it to true, destroys the module-managed bucket. S3 refuses to delete a non-empty bucket, so the apply fails after the bucket's managed configuration is already gone."
   default     = true
 }
 
 variable "existing_code_bundle_s3_bucket_arn" {
   type        = string
-  description = "ARN of an existing code bundle S3 bucket to consume when create_code_bundle_s3_bucket is false. The bucket's lifecycle and CORS are owned by the caller, and it must allow the Braintrust origins."
+  description = "ARN of a code bundle S3 bucket this module has never managed, consumed when create_code_bundle_s3_bucket is false on a new stack's first apply. The bucket's lifecycle and CORS are owned by the caller, and it must allow the Braintrust origins. Pointing this at a bucket the module already created does not keep that bucket."
   default     = null
 
   validation {

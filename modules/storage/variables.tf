@@ -51,7 +51,7 @@ variable "existing_brainstore_s3_bucket_arn" {
 
 variable "create_code_bundle_s3_bucket" {
   type        = bool
-  description = "Whether this module creates and manages the code bundle S3 bucket. When false, existing_code_bundle_s3_bucket_arn must be provided and no bucket resources are created."
+  description = "Whether this module creates and manages the code bundle S3 bucket. Set false only on a new stack's first apply, for a bucket this module has never managed. On a stack that omitted this input or previously set it true, false destroys the module-managed bucket."
   default     = true
 }
 
