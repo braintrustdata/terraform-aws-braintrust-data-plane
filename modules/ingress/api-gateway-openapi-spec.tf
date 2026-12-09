@@ -412,6 +412,11 @@ locals {
           consumes = ["application/json", "application/x-protobuf"]
         })
       }
+      "/otel/v1/metrics" = {
+        for method in ["options", "post"] : method => merge(local.snippet_api_json_method, {
+          consumes = ["application/x-protobuf"]
+        })
+      }
       "/ping" = {
         for method in ["get", "options"] : method => local.snippet_api_json_text_method
       }
