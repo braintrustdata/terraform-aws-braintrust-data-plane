@@ -237,6 +237,7 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
     },
     "remote-support": {
         "custom_tags": TAGS,
+        "database_port": "Sets the port in the bastion user data, not a policy.",
         "lambda_function_arns": "Goes into the bastion user data, not a policy.",
         "permissions_boundary_arn": BOUNDARY,
     },
@@ -358,6 +359,7 @@ SENTINELS = [
     ),
     (f"{SECRET}custom-ca-bundle-AbCdEf", "${input:custom_ca_bundle_secret_arn}"),
     (f"{KEY}00000000-0000-0000-0000-000000000002", "${input:custom_ca_bundle_kms_key_arn}"),
+    (f"{KEY}00000000-0000-0000-0000-000000000008", "${input:database_credentials_kms_key_arn}"),
     (f"{SECRET}existing-license-key-AbCdEf", "${input:existing_brainstore_license_key_secret_arn}"),
     (f"{KEY}00000000-0000-0000-0000-000000000003", "${input:existing_brainstore_license_key_kms_key_arn}"),
     (f"arn:{MANIFEST_PARTITION}:s3:::existing-brainstore-bucket", "${input:existing_brainstore_s3_bucket_arn}"),

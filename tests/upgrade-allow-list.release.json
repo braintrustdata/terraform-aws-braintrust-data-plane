@@ -63,13 +63,13 @@
       "reason": "main #422 holds the API ECS services until the database migration invocation finishes."
     },
     {
-      "address": "module\\.database\\.aws_db_instance\\.main",
+      "address": "module\\.database\\[0\\]\\.aws_db_instance\\.main",
       "actions": ["update"],
       "changed_attributes": ["apply_immediately"],
       "reason": "main #515 sets apply_immediately explicitly. The default, false, matches the provider default."
     },
     {
-      "address": "module\\.database\\.aws_db_parameter_group\\.main",
+      "address": "module\\.database\\[0\\]\\.aws_db_parameter_group\\.main",
       "actions": ["update"],
       "changed_attributes": ["parameter"],
       "reason": "main #524 sets apply_method on every default parameter. The values don't change, and immediate is already how RDS applies these dynamic parameters."

@@ -401,6 +401,13 @@ locals {
         Resource  = local.brainstore_role_custom_ca_bundle_kms_key
         Condition = local.kms_via_secrets_manager_condition
       }],
+      var.database_credentials_kms_key_arn == null ? [] : [{
+        Sid       = "AllowKMSDecryptDatabaseCredentialsKeyForSecretsManager"
+        Effect    = "Allow"
+        Action    = "kms:Decrypt"
+        Resource  = var.database_credentials_kms_key_arn
+        Condition = local.kms_via_secrets_manager_condition
+      }],
     )
   })
 

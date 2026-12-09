@@ -67,6 +67,7 @@ run "remote_support_logs_and_shell" {
     private_subnet_ids                     = ["subnet-22222222", "subnet-33333333"]
     database_host                          = "db.example.internal"
     database_secret_arn                    = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:database"
+    database_credentials_kms_key_arn       = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000008"
     redis_url_secret_arn                   = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:redis"
     redis_url_secret_version_id            = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     kms_key_arn                            = "arn:aws-manifest:kms:us-east-1:123456789012:key/test"

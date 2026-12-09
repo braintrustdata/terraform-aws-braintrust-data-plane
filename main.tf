@@ -63,25 +63,48 @@ locals {
   # Object presence remains plan-known even when its fields reference resources
   # whose values will not be known until apply.
   use_postgres_connection_override = var.postgres_connection_override != null
-  postgres_credentials_secret_arn = coalesce(
-    try(var.postgres_connection_override.credentials_secret_arn, null),
-    module.database.postgres_database_secret_arn,
+  # Assembles a module-owned URL secret when services should not use the URL secret from module.database.
+  use_assembled_database_url = local.use_postgres_connection_override || !var.create_database
+  postgres_credentials_secret_arn = (
+    var.create_database
+    ? coalesce(
+      try(var.postgres_connection_override.credentials_secret_arn, null),
+      module.database[0].postgres_database_secret_arn,
+    )
+    : var.existing_postgres_connection.credentials_secret_arn
   )
   postgres_credentials = jsondecode(data.aws_secretsmanager_secret_version.postgres_credentials.secret_string)
   postgres_username    = local.postgres_credentials.username
   postgres_password    = local.postgres_credentials.password
-  postgres_host = coalesce(
-    try(var.postgres_connection_override.host, null),
-    module.database.postgres_database_address,
+  postgres_host = (
+    var.create_database
+    ? coalesce(
+      try(var.postgres_connection_override.host, null),
+      module.database[0].postgres_database_address,
+    )
+    : var.existing_postgres_connection.host
   )
-  database_url_override_suffix = substr(sha1(join("|", [
-    try(coalesce(var.postgres_connection_override.host, ""), ""),
-    try(coalesce(var.postgres_connection_override.credentials_secret_arn, ""), ""),
-  ])), 0, 8)
+  postgres_port = (
+    var.create_database
+    ? module.database[0].postgres_database_port
+    : var.existing_postgres_connection.port
+  )
+  database_credentials_kms_key_arn = var.create_database ? null : var.existing_postgres_connection.credentials_kms_key_arn
+  database_url_override_suffix = substr(sha1(join("|", concat(
+    [
+      try(coalesce(var.postgres_connection_override.host, ""), ""),
+      try(coalesce(var.postgres_connection_override.credentials_secret_arn, ""), ""),
+    ],
+    var.create_database ? [] : [
+      var.existing_postgres_connection.host,
+      var.existing_postgres_connection.credentials_secret_arn,
+      tostring(var.existing_postgres_connection.port),
+    ],
+  ))), 0, 8)
   database_url_secret_arn = (
-    local.use_postgres_connection_override
+    local.use_assembled_database_url
     ? aws_secretsmanager_secret.database_url_override[0].arn
-    : module.database.postgres_database_url_secret_arn
+    : module.database[0].postgres_database_url_secret_arn
   )
 
   # API ECS and the private gateway are always created outside external EKS mode.
@@ -313,6 +336,7 @@ module "quarantine_vpc" {
 
 module "database" {
   source                              = "./modules/database"
+  count                               = var.create_database ? 1 : 0
   deployment_name                     = var.deployment_name
   postgres_instance_type              = var.postgres_instance_type
   multi_az                            = var.postgres_multi_az
@@ -419,7 +443,7 @@ module "services" {
   postgres_username = local.postgres_username
   postgres_password = local.postgres_password
   postgres_host     = local.postgres_host
-  postgres_port     = module.database.postgres_database_port
+  postgres_port     = local.postgres_port
 
   use_redis_replication_group = var.use_redis_replication_group
   redis_auth_token            = module.redis.redis_auth_token
@@ -1031,6 +1055,7 @@ module "iam" {
   existing_brainstore_license_key_secret     = var.existing_brainstore_license_key_secret
   existing_brainstore_s3_bucket_arn          = var.existing_brainstore_s3_bucket_arn
   existing_brainstore_s3_bucket_kms_key_arn  = var.existing_brainstore_s3_bucket_kms_key_arn
+  database_credentials_kms_key_arn           = local.database_credentials_kms_key_arn
   existing_attachment_s3_bucket_arn          = local.attachment_s3_bucket_arn
   existing_attachment_s3_bucket_kms_key_arn  = local.attachment_s3_bucket_kms_key_arn
   external_attachment_s3_bucket_arns         = var.external_attachment_s3_bucket_arns
@@ -1227,7 +1252,7 @@ module "brainstore" {
   ai_proxy_url_ssm_parameter                    = local.brainstore_ai_proxy_url_ssm_parameter
   monitoring_telemetry                          = var.monitoring_telemetry
   database_host                                 = local.postgres_host
-  database_port                                 = module.database.postgres_database_port
+  database_port                                 = local.postgres_port
   database_secret_arn                           = local.postgres_credentials_secret_arn
   function_secret_arn                           = local.function_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.function_keyring_secret_arn
   service_token_secret_arn                      = local.service_token_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.service_token_keyring_secret_arn

@@ -484,9 +484,21 @@ aws events enable-rule --name spiderman-billing-cron-schedule
 
 The rule still has its target and Lambda permission in v8.0, so the job resumes. Both may fire, which is safe. Don't re-apply the module until the invocation is fixed, because the apply disables the rule again. If the fix is a module input, apply it. That apply disables the rule again, so recheck `Invocations` and `TargetErrorCount` right away, and re-enable the rule if deliveries still fail. This works only on managed stacks in v8.0. An external stack has no rule permission, because it writes no Lambda permission, so enabling its rule invokes nothing. Have your security team fix its invocation role instead. The release after v8.0 deletes the rules everywhere. It's a manual AWS write, so it needs the same change approval as any other write on that account.
 
+## Database address
+
+v8 makes the database module optional. The address of a module-created database moves from `module.database` to `module.database[0]`. A `moved` block keeps that apply in place. Leave `create_database` unset, or set it to `true`, and the instance is not replaced.
+
+## Existing database
+
+`create_database = false` with `existing_postgres_connection` uses a database this module does not create. The module does not import that instance and does not change it. The caller opens the database port for the security groups listed under [Existing Postgres database](README.md#existing-postgres-database). The credentials secret must be in the deployment account and region, and the Terraform identity must be able to read it during plan.
+
+The CloudWatch companion module's RDS alarms still expect a module-owned instance. Leave those alarms off in this mode.
+
 ## Rollback
 
 **Rolling back to v7 after the v8 apply isn't supported.** We tested a direct downgrade on live stacks. Re-pinning v7.5.0 after a completed v8 apply, and after one that failed partway, failed during `terraform plan` with a dependency cycle in both cases, before any downgrade apply. If the upgrade fails, don't roll back. Fix the cause, plan again on v8 and finish the upgrade there. That's the recovery we tested.
+
+v7 also has no reverse `moved` block for the database address. A plan that got past the cycle above would destroy `module.database[0]` and create `module.database`, which recreates the RDS instance.
 
 The rest of this section is the risk if a v7 plan gets past that failure. v7 has no `moved` blocks for the `module.iam` addresses. Such a plan on v8 state destroys the moved IAM at the new addresses and creates it again at the old ones. It also destroys the schedules, the schedule group and the four invocation roles. The EventBridge rules, targets and Lambda permissions stay in v8.0, so that plan doesn't create them again. It doesn't re-enable them either. In AWS provider v6.74.0, `aws_cloudwatch_event_rule` suppresses a `state` diff when the old value is set and the configuration is empty, and v7 sets no `state` on the AutomationCron, BillingCron and CatchupETL rules. So after that plan their schedules are gone and those three rules are still `DISABLED`, and the jobs stop silently until you apply v8 again or run `aws events enable-rule --name <deployment_name>-<job>-schedule` for each one (`automation-cron`, `billing-cron` and `catchup-etl`). Only the pruner rule comes back, because v7 sets `state = "ENABLED"` on it.
 

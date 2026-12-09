@@ -69,6 +69,12 @@ module "braintrust-data-plane" {
   #   host                   = "database.example.internal"
   #   credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-AbCdEf"
   # }
+  #
+  # create_database = false
+  # existing_postgres_connection = {
+  #   host                   = "database.example.internal"
+  #   credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-AbCdEf"
+  # }
 
   postgres_instance_type = "db.r8g.large"
 
