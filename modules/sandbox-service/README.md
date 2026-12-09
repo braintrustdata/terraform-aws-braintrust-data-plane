@@ -27,7 +27,9 @@ pinned binary. Installer source changes re-run both functions.
 The worker image, guest image and chart are pinned together in
 `VERSIONS.json`, because Braintrust publishes them from one commit. Terraform
 reads no release metadata. The chart URL embeds its SHA-256 digest, which the
-installer verifies. The installer
+installer verifies. To move the pins to another Braintrust release tag or commit,
+run `scripts/lock-sandbox-service-versions <version> --braintrust <checkout>`
+with a Braintrust repository checkout. The installer
 reads the existing deployment license by ARN and version and writes a
 Kubernetes Secret for worker telemetry. Terraform passes only the
 secret ARN and version to the installer; Helm values reference the Kubernetes Secret.
