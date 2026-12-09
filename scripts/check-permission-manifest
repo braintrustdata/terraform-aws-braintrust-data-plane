@@ -150,6 +150,10 @@ PROFILE_FILES = [
         "sandbox_service.tftest.hcl",
         [Profile("sandbox_service_cluster_and_installer", "sandbox-service")],
     ),
+    GenerationFile(
+        "brainstore_ecs.tftest.hcl",
+        [Profile("brainstore_ecs_burst_reader", "brainstore-ecs")],
+    ),
 ]
 
 # Every variable of a profile's module must be set to a value other than its
@@ -166,7 +170,6 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
     "iam": {
         "create_iam": "False creates no policies. External mode has its own plan check.",
         "custom_tags": TAGS,
-        "enable_brainstore_ecs": "Braintrust staff only. Burst readers are internal-only and rejected in external mode.",
         "existing_iam": "Supplies customer-created role ARNs in external mode, where the module writes no policy.",
         "internal_observability_enabled": OBSERVABILITY,
         "override_api_iam_role_trust_policy": "Replaces the trust policy with a caller-written document, which the manifest can't predict.",
@@ -410,6 +413,13 @@ FILE_SENTINELS = {
         ("subnet-0123456789abcdef0", "${input:sandbox_service_private_subnet_1_id}"),
         ("subnet-0123456789abcdef1", "${input:sandbox_service_private_subnet_2_id}"),
         ("subnet-0123456789abcdef2", "${input:sandbox_service_private_subnet_3_id}"),
+    ],
+    # The burst readers' task and hosts use the shared Brainstore role, and the
+    # Datadog key is staff-only observability.
+    "brainstore_ecs.tftest.hcl": [
+        ("manifest-iam.brainstore", "${role:brainstore}"),
+        (f"{SECRET}burst-extra-AbCdEf", "${input:brainstore_burst_reader_extra_secret_arn}"),
+        (f"{SECRET}datadog-api-key-AbCdEf", "${input:internal_observability_api_key_secret_arn}"),
     ],
 }
 GENERIC_SENTINELS = [
