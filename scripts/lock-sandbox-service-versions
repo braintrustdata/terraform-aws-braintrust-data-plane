@@ -45,7 +45,10 @@ MANIFEST_TYPES = ", ".join([
 def chart_version(version: str) -> str:
     if re.fullmatch(r"[0-9a-f]{40}", version):
         return f"0.0.0-{version}"
-    match = re.fullmatch(r"v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)", version)
+    # The same strict SemVer check the release workflow uses before it publishes an X.Y.Z alias.
+    number = r"(0|[1-9][0-9]*)"
+    identifier = r"(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+    match = re.fullmatch(rf"v?({number}\.{number}\.{number}(-{identifier}(\.{identifier})*)?)", version)
     if match:
         return match.group(1)
     sys.exit(f"{version} is neither a full commit SHA nor a SemVer release tag, so it has no published chart.")
