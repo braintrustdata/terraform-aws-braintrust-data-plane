@@ -195,6 +195,12 @@ variable "override_api_iam_role_trust_policy" {
   default     = null
 }
 
+variable "enable_brainstore_ecs" {
+  description = "Lets the Brainstore role run Brainstore on ECS: trusted by ECS tasks and usable as an ECS container instance role."
+  type        = bool
+  default     = false
+}
+
 variable "override_brainstore_iam_role_trust_policy" {
   type        = string
   description = "Advanced: If provided, this will completely replace the trust policy for the Brainstore IAM role. Must be a valid JSON string representing the IAM trust policy document."

@@ -45,6 +45,7 @@ mock_data "aws_secretsmanager_secret_version" {
 mock_data "aws_ec2_instance_type" {
   defaults = {
     total_instance_storage  = 950
+    memory_size             = 131072
     supported_architectures = ["arm64"]
   }
 }

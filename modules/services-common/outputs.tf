@@ -20,6 +20,7 @@ output "brainstore_iam_role_name" {
     aws_iam_role_policy.brainstore_ssm_parameter_access,
     aws_iam_role_policy.brainstore_cloudwatch_logs_access,
     aws_iam_role_policy.brainstore_cloudwatch_metrics,
+    aws_iam_role_policy_attachment.brainstore_ecs_container_instance,
   ]
 }
 
