@@ -152,7 +152,7 @@ PROFILE_FILES = [
     ),
     GenerationFile(
         "brainstore_ecs.tftest.hcl",
-        [Profile("brainstore_ecs_burst_reader", "brainstore-ecs")],
+        [Profile("brainstore_ecs_reader", "brainstore-ecs")],
     ),
 ]
 
@@ -414,7 +414,7 @@ FILE_SENTINELS = {
         ("subnet-0123456789abcdef1", "${input:sandbox_service_private_subnet_2_id}"),
         ("subnet-0123456789abcdef2", "${input:sandbox_service_private_subnet_3_id}"),
     ],
-    # The burst readers' task and hosts use the shared Brainstore role, and the
+    # Brainstore's ECS tasks and hosts use the shared Brainstore role, and the
     # Datadog key is staff-only observability.
     "brainstore_ecs.tftest.hcl": [
         ("manifest-iam.brainstore", "${role:brainstore}"),

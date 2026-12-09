@@ -536,7 +536,7 @@ variable "brainstore_deployment_log_group_arn" {
 
 variable "enable_brainstore_ecs" {
   type        = bool
-  description = "Internal-only. Lets the Brainstore role run Brainstore on ECS: trusted by ECS tasks and usable as an ECS container instance role. Managed mode only: it has no effect when create_iam is false, and the root rejects the burst readers that set it in external mode."
+  description = "Internal-only. Lets the Brainstore role run Brainstore on ECS: trusted by ECS tasks and usable as an ECS container instance role. Managed mode only: it has no effect when create_iam is false, and the root rejects Brainstore on ECS in external mode."
   default     = false
   nullable    = false
 }

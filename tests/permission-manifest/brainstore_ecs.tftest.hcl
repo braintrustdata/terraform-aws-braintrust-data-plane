@@ -1,4 +1,4 @@
-# Generation profile for modules/brainstore-ecs (internal-only burst readers). See
+# Generation profile for modules/brainstore-ecs (internal-only Brainstore on ECS). See
 # iam.tftest.hcl.
 #
 # The run sets every optional secret and key, and turns on the Datadog agent, so
@@ -45,7 +45,7 @@ mock_provider "http" {
   source = "./tests/mocks/http"
 }
 
-run "brainstore_ecs_burst_reader" {
+run "brainstore_ecs_reader" {
   command = apply
   module { source = "./modules/brainstore-ecs" }
 

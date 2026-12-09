@@ -1163,7 +1163,7 @@ resource "terraform_data" "external_iam_requirements" {
     }
     precondition {
       condition     = !var.enable_brainstore_burst_readers
-      error_message = "create_iam = false doesn't support enable_brainstore_burst_readers. The burst readers create their own IAM and need ECS trust on the Brainstore role."
+      error_message = "create_iam = false doesn't support enable_brainstore_burst_readers. Brainstore on ECS creates its own IAM and needs ECS trust on the Brainstore role."
     }
   }
 }
