@@ -67,13 +67,15 @@ run "private_cluster_and_safe_worker_release" {
 
   assert {
     condition = (
-      jsondecode(aws_lambda_invocation.release.input).chart_url == jsondecode(file("modules/sandbox-service/VERSIONS.json"))["chart-url"] &&
-      can(regex("^https://braintrust-cf-us-east-1\\.s3\\.amazonaws\\.com/sandbox-service/[0-9a-f]{64}/[^/]+\\.tgz$", jsondecode(file("modules/sandbox-service/VERSIONS.json"))["chart-url"])) &&
+      jsondecode(aws_lambda_invocation.release.input).chart == {
+        repository = "public.ecr.aws/braintrust/helm/sandbox-service"
+        digest     = jsondecode(file("modules/sandbox-service/VERSIONS.json"))["chart-digest"]
+      } &&
+      can(regex("^sha256:[0-9a-f]{64}$", jsondecode(file("modules/sandbox-service/VERSIONS.json"))["chart-digest"])) &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.image == jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"] &&
-      output.sandbox_image == jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-image"] &&
-      output.chart_object_arn == "arn:aws:s3:::braintrust-cf-us-east-1/${trimprefix(jsondecode(file("modules/sandbox-service/VERSIONS.json"))["chart-url"], "https://braintrust-cf-us-east-1.s3.amazonaws.com/")}"
+      output.sandbox_image == jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-image"]
     )
-    error_message = "The chart, worker image, guest and endpoint-policy object must come from the pins in VERSIONS.json, and the chart URL must embed its digest."
+    error_message = "The chart, worker image and guest must come from the pins in VERSIONS.json, and the chart must be pinned by digest in ECR Public."
   }
   assert {
     condition = (

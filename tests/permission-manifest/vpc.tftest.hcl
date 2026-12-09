@@ -118,6 +118,5 @@ run "vpc_s3_endpoint_restricted" {
     flow_log                             = { enabled = false }
     s3_vpc_endpoint_resource_org_ids     = ["o-manifest00"]
     s3_vpc_endpoint_resource_account_ids = ["210987654321"]
-    sandbox_service_chart_object_arn     = "arn:aws-manifest:s3:::sandbox-service-chart-bucket/sandbox-service/chart.tgz"
   }
 }

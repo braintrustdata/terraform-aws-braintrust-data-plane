@@ -392,10 +392,6 @@ SENTINELS = [
 FILE_SENTINELS = {
     "vpc.tftest.hcl": [
         ("210987654321", "${input:s3_vpc_endpoint_resource_account_id}"),
-        (
-            f"arn:{MANIFEST_PARTITION}:s3:::sandbox-service-chart-bucket/sandbox-service/chart.tgz",
-            "${input:sandbox_service_chart_object_arn}",
-        ),
     ],
     # The root passes the TLS installer's result, which is sandbox-service's client_tls
     # secret, so it gets that secret's binding from sandbox_service.tftest.hcl.

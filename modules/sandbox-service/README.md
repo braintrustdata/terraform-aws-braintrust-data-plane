@@ -26,10 +26,11 @@ pinned binary. Installer source changes re-run both functions.
 
 The worker image, guest image and chart are pinned together in
 `VERSIONS.json`, because Braintrust publishes them from one commit. Terraform
-reads no release metadata. The chart URL embeds its SHA-256 digest, which the
-installer verifies. To move the pins to another Braintrust release tag or commit,
-run `scripts/lock-sandbox-service-versions <version> --braintrust <checkout>`
-with a Braintrust repository checkout. The installer
+reads no release metadata. The chart is an OCI artifact in
+`public.ecr.aws/braintrust/helm/sandbox-service`, pinned by the digest of its
+chart layer. The installer downloads that layer from ECR Public and verifies its
+SHA-256 before running Helm. To move the pins to another Braintrust release tag
+or commit, run `scripts/lock-sandbox-service-versions <version>`. The installer
 reads the existing deployment license by ARN and version and writes a
 Kubernetes Secret for worker telemetry. Terraform passes only the
 secret ARN and version to the installer; Helm values reference the Kubernetes Secret.
@@ -57,11 +58,10 @@ Amazon-provided DNS or instance metadata. Use dedicated subnet ranges with
 enough free addresses for worker nodes and CNI allocations.
 
 Existing VPCs must provide DNS support and outbound connectivity to image
-registries, AWS APIs, the chart's `braintrust-cf-us-east-1` bucket and
-`get.helm.sh` for the release function. The TLS function runs outside the VPC
-and downloads its pinned wheels from `files.pythonhosted.org`. A restricted
-module-managed S3 endpoint permits reads of the pinned chart automatically.
-Caller-managed S3 endpoint policies must permit that same request. If caller-managed private AWS API
+registries, AWS APIs and `get.helm.sh` for the release function. The chart comes
+from `public.ecr.aws`, the same registry as the worker images, so S3 endpoint
+policies need no exception for it. The TLS function runs outside the VPC
+and downloads its pinned wheels from `files.pythonhosted.org`. If caller-managed private AWS API
 endpoints override public DNS, authorize their required traffic in both the
 endpoint and node security groups and the subnet ACLs. The root exposes worker
 and system security group IDs for those caller-owned rules. Worker types must be

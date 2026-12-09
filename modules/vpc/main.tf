@@ -119,21 +119,6 @@ data "aws_iam_policy_document" "s3_vpc_endpoint" {
       }
     }
   }
-
-  dynamic "statement" {
-    for_each = local.s3_vpc_endpoint_restricted && var.sandbox_service_chart_object_arn != null ? [var.sandbox_service_chart_object_arn] : []
-    content {
-      sid       = "AllowSandboxServiceChart"
-      effect    = "Allow"
-      actions   = ["s3:GetObject"]
-      resources = [statement.value]
-
-      principals {
-        type        = "*"
-        identifiers = ["*"]
-      }
-    }
-  }
 }
 
 resource "aws_vpc" "vpc" {

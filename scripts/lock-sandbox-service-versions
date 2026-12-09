@@ -5,39 +5,35 @@
 # ///
 """Pin the Sandbox Service chart and images in modules/sandbox-service/VERSIONS.json.
 
-Usage: lock-sandbox-service-versions <version> --braintrust <checkout> [--check]
+Usage: lock-sandbox-service-versions <version> [--check]
 
-<version> is a Braintrust release tag or full commit SHA. It must name a commit
-in the Braintrust checkout and an image tag in public.ecr.aws/braintrust.
+<version> is a Braintrust release tag or full commit SHA, the tag the release
+workflow published the images under in public.ecr.aws/braintrust.
 
-The chart is published under the SHA-256 of its archive, so the script packages
-brainstore/sandbox_service/helm from that commit the way
-scripts/package_sandbox_artifacts.py does, and checks that the resulting chart
-URL exists. It reads no release template. The worker image is pinned by tag and
-the guest image by the digest its tag resolves to.
+The release workflow pushes the chart to public.ecr.aws/braintrust/helm/sandbox-service
+as 0.0.0-<commit SHA>, and also as X.Y.Z for a vX.Y.Z tag. The script reads that
+chart's OCI manifest and pins the digest of its chart layer, which is the SHA-256
+of the chart archive the installer downloads. The worker image is pinned by tag
+and the guest image by the digest its tag resolves to.
 
 With --check, it compares VERSIONS.json with what it would write and changes
 nothing.
 """
 
 import argparse
-import gzip
-import hashlib
 import http.client
-import io
 import json
-import subprocess
+import re
 import sys
-import tarfile
 import time
 import urllib.error
 import urllib.request
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 VERSIONS = Path(__file__).resolve().parent.parent / "modules" / "sandbox-service" / "VERSIONS.json"
-CHART_DIRECTORY = "brainstore/sandbox_service/helm"
-CHART_BUCKET = "braintrust-cf-us-east-1"
 REGISTRY = "https://public.ecr.aws"
+CHART_REPOSITORY = "braintrust/helm/sandbox-service"
+CHART_LAYER = "application/vnd.cncf.helm.chart.content.v1.tar+gzip"
 MANIFEST_TYPES = ", ".join([
     "application/vnd.oci.image.index.v1+json",
     "application/vnd.docker.distribution.manifest.list.v2+json",
@@ -46,54 +42,19 @@ MANIFEST_TYPES = ", ".join([
 ])
 
 
-def chart_files(checkout: Path, version: str) -> dict[PurePosixPath, bytes]:
-    result = subprocess.run(
-        ["git", "-C", str(checkout), "archive", f"{version}^{{commit}}", CHART_DIRECTORY],
-        capture_output=True,
-    )
-    if result.returncode:
-        sys.exit(f"Can't read {CHART_DIRECTORY} at {version} in {checkout}: {result.stderr.decode().strip()}")
-    archive = result.stdout
-    files = {}
-    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        for member in tar.getmembers():
-            if member.isfile():
-                files[PurePosixPath(member.name).relative_to(CHART_DIRECTORY)] = tar.extractfile(member).read()
-    if not files:
-        sys.exit(f"{version} has no {CHART_DIRECTORY}.")
-    return files
+def chart_version(version: str) -> str:
+    if re.fullmatch(r"[0-9a-f]{40}", version):
+        return f"0.0.0-{version}"
+    match = re.fullmatch(r"v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)", version)
+    if match:
+        return match.group(1)
+    sys.exit(f"{version} is neither a full commit SHA nor a SemVer release tag, so it has no published chart.")
 
 
-def chart_field(chart_yaml: bytes, field: str) -> str:
-    for line in chart_yaml.decode().splitlines():
-        if line.startswith(f"{field}:"):
-            return line.split(":", 1)[1].strip().strip("'\"")
-    sys.exit(f"Chart.yaml has no top-level {field}.")
-
-
-def chart_url(files: dict[PurePosixPath, bytes]) -> str:
-    if PurePosixPath(".helmignore") in files:
-        sys.exit("The chart has a .helmignore, which package_sandbox_artifacts.py rejects.")
-    name = chart_field(files[PurePosixPath("Chart.yaml")], "name")
-    version = chart_field(files[PurePosixPath("Chart.yaml")], "version")
-    archive = io.BytesIO()
-    with tarfile.open(fileobj=archive, mode="w") as tar:
-        for path in sorted(files):
-            info = tarfile.TarInfo(f"{name}/{path}")
-            info.size = len(files[path])
-            info.mode = 0o644
-            tar.addfile(info, io.BytesIO(files[path]))
-    packaged = bytearray(gzip.compress(archive.getvalue(), mtime=0))
-    # The release build writes the Unix OS byte. Some Python versions write 255 instead.
-    packaged[9] = 3
-    digest = hashlib.sha256(packaged).hexdigest()
-    return f"https://{CHART_BUCKET}.s3.amazonaws.com/sandbox-service/{digest}/{name}-{version}.tgz"
-
-
-def head(url: str, headers: dict[str, str] | None = None) -> http.client.HTTPResponse | None:
+def request(url: str, method: str, headers: dict[str, str]) -> http.client.HTTPResponse | None:
     for attempt in range(5):
         try:
-            return urllib.request.urlopen(urllib.request.Request(url, method="HEAD", headers=headers or {}), timeout=30)
+            return urllib.request.urlopen(urllib.request.Request(url, method=method, headers=headers), timeout=30)
         except urllib.error.HTTPError as error:
             if error.code in (403, 404):
                 return None
@@ -102,33 +63,42 @@ def head(url: str, headers: dict[str, str] | None = None) -> http.client.HTTPRes
             time.sleep(2 ** attempt)
 
 
-def image_digest(repository: str, tag: str, token: str) -> str:
-    response = head(
-        f"{REGISTRY}/v2/braintrust/{repository}/manifests/{tag}",
+def manifest(repository: str, reference: str, token: str, method: str = "HEAD") -> http.client.HTTPResponse:
+    response = request(
+        f"{REGISTRY}/v2/{repository}/manifests/{reference}",
+        method,
         {"Authorization": f"Bearer {token}", "Accept": MANIFEST_TYPES},
     )
     if response is None:
-        sys.exit(f"public.ecr.aws/braintrust/{repository}:{tag} does not exist.")
-    return response.headers["Docker-Content-Digest"]
+        sys.exit(f"public.ecr.aws/{repository}:{reference} does not exist.")
+    return response
+
+
+def chart_digest(version: str, token: str) -> str:
+    with manifest(CHART_REPOSITORY, version, token, "GET") as response:
+        layers = [layer for layer in json.load(response).get("layers", []) if layer.get("mediaType") == CHART_LAYER]
+    if len(layers) != 1 or not re.fullmatch(r"sha256:[0-9a-f]{64}", layers[0].get("digest", "")):
+        sys.exit(f"public.ecr.aws/{CHART_REPOSITORY}:{version} has no single sha256 chart layer.")
+    return layers[0]["digest"]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("version", help="Braintrust release tag or full commit SHA")
-    parser.add_argument("--braintrust", required=True, type=Path, help="Path to a Braintrust repository checkout")
     parser.add_argument("--check", action="store_true", help="Compare VERSIONS.json instead of writing it")
     arguments = parser.parse_args()
 
-    url = chart_url(chart_files(arguments.braintrust, arguments.version))
-    if head(url) is None:
-        sys.exit(f"The chart for {arguments.version} is not published at {url}.")
+    chart = chart_version(arguments.version)
     with urllib.request.urlopen(f"{REGISTRY}/token/?scope=aws", timeout=30) as response:
         token = json.load(response)["token"]
-    image_digest("sandbox-service", arguments.version, token)
+    manifest("braintrust/sandbox-service", arguments.version, token)
+    guest = manifest("braintrust/codex-runtime", arguments.version, token).headers["Docker-Content-Digest"]
     versions = {
         "sandbox-service": f"public.ecr.aws/braintrust/sandbox-service:{arguments.version}",
-        "sandbox-image": f"public.ecr.aws/braintrust/codex-runtime@{image_digest('codex-runtime', arguments.version, token)}",
-        "chart-url": url,
+        "sandbox-image": f"public.ecr.aws/braintrust/codex-runtime@{guest}",
+        "chart-repository": f"public.ecr.aws/{CHART_REPOSITORY}",
+        "chart-version": chart,
+        "chart-digest": chart_digest(chart, token),
     }
     content = json.dumps(versions, indent=2) + "\n"
     if arguments.check:

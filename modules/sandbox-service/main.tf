@@ -5,8 +5,9 @@ locals {
   })
   # The chart and images are published together from one Braintrust commit, so
   # they're pinned together, matching the GKE module's VERSIONS.json convention.
-  versions      = jsondecode(file("${path.module}/VERSIONS.json"))
-  release_chart = regex("^https://([^.]+)\\.s3[^/]*/(.+)$", local.versions["chart-url"])
+  # The chart is an OCI artifact in ECR Public. chart-digest is the digest of its
+  # chart layer, which is the sha256 of the chart archive the installer verifies.
+  versions = jsondecode(file("${path.module}/VERSIONS.json"))
   # Installer tooling pins, matching the GKE module's VERSIONS.json convention.
   installer_versions = jsondecode(file("${path.module}/installer/VERSIONS.json"))
   # The release installer runs only during applies, so it and its Secrets

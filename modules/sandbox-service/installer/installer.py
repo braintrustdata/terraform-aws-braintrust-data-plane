@@ -35,10 +35,14 @@ def action(event):
     return event.get("tf", {}).get("action", "create")
 
 
-def download(url, sha256, timeout=60):
+def download(url, sha256, timeout=60, headers=None):
     if not re.fullmatch(r"[0-9a-f]{64}", sha256 or ""):
         raise RuntimeError(f"Missing SHA-256 pin for {url}")
-    with urllib.request.urlopen(url, timeout=timeout) as response:
+    request = urllib.request.Request(url)
+    for name, value in (headers or {}).items():
+        # Registry blob requests redirect to a CDN; keep credentials off the redirect.
+        request.add_unredirected_header(name, value)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         data = response.read()
     if hashlib.sha256(data).hexdigest() != sha256:
         raise RuntimeError(f"Checksum mismatch for {url}")
@@ -299,12 +303,26 @@ def wait_for_workers(kube, namespace, replicas, deadline):
         time.sleep(5)
 
 
-def chart_sha256(chart_url):
-    # Published chart URLs embed the archive digest: .../sandbox-service/<sha256>/<name>.tgz
-    match = re.fullmatch(r"https://[a-z0-9.-]+\.amazonaws\.com/sandbox-service/([0-9a-f]{64})/[A-Za-z0-9._-]+\.tgz", chart_url)
+ECR_PUBLIC = "public.ecr.aws"
+
+
+def ecr_public_token(path, timeout=30):
+    url = f"https://{ECR_PUBLIC}/token/?scope=repository:{path}:pull"
+    with urllib.request.urlopen(url, timeout=timeout) as response:
+        return json.loads(response.read())["token"]
+
+
+def chart_archive(chart):
+    """Fetch the pinned chart layer from ECR Public and verify it against its digest."""
+    match = re.fullmatch(rf"{re.escape(ECR_PUBLIC)}/([a-z0-9][a-z0-9._/-]*)", chart.get("repository") or "")
     if not match:
-        raise RuntimeError("Chart URL must embed its SHA-256 digest")
-    return match.group(1)
+        raise RuntimeError(f"Chart repository must be on {ECR_PUBLIC}")
+    digest = re.fullmatch(r"sha256:([0-9a-f]{64})", chart.get("digest") or "")
+    if not digest:
+        raise RuntimeError("Chart digest must be a sha256 layer digest")
+    path = match.group(1)
+    url = f"https://{ECR_PUBLIC}/v2/{path}/blobs/{chart['digest']}"
+    return download(url, digest.group(1), headers={"Authorization": f"Bearer {ecr_public_token(path)}"})
 
 
 def helm_binary(config, directory):
@@ -444,7 +462,7 @@ def release_handler(event, context, secrets=None, eks=None, token_source=None, a
         kube_upsert(kube, namespace, "sandbox-telemetry", {"license-key": license_key})
 
         chart = directory / "sandbox-service.tgz"
-        chart.write_bytes(download(event["chart_url"], chart_sha256(event["chart_url"])))
+        chart.write_bytes(chart_archive(event["chart"]))
         values = private_file(directory / "values.json", json.dumps(release_values(event)))
         print("Installing chart and waiting for readiness", flush=True)
         deadline = time.monotonic() + event["helm_timeout_seconds"]
