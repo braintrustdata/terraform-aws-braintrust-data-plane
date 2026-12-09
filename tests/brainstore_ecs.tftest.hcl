@@ -46,6 +46,7 @@ variables {
   code_bundle_s3_bucket_arn             = "arn:aws:s3:::bt-test-code-bundles"
   locks_s3_path                         = "/brainstore/locks"
   database_url_secret_arn               = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-url"
+  database_url_secret_version_id        = "dddddddd-bbbb-cccc-dddd-eeeeeeeeeeee"
   redis_url_secret_arn                  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:redis"
   redis_url_secret_version_id           = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
   function_secret_arn                   = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-keys"
@@ -144,6 +145,14 @@ run "reader_fleet" {
       strcontains(aws_iam_role_policy.task_execution_secrets.policy, var.function_secret_arn)
     )
     error_message = "Readers must get FUNCTION_SECRET_KEY, like the Brainstore EC2 readers."
+  }
+
+  assert {
+    condition = alltrue([
+      for name in ["BRAINSTORE_METADATA_URI", "BRAINSTORE_WAL_URI"] :
+      { for s in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].secrets : s.name => s.valueFrom }[name] == "${var.database_url_secret_arn}:::${var.database_url_secret_version_id}"
+    ])
+    error_message = "The Postgres URL secrets must pin the secret version, so tasks wait for the value."
   }
 
   assert {
