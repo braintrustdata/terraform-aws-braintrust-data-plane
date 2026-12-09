@@ -1,6 +1,8 @@
 # Migrating to v8
 
-Use this guide to upgrade an existing v7 AWS data plane through **v8.0**. Standard deployments run the API on ECS and use the private AI gateway in your VPC. Braintrust native inference still works through that gateway. If you use quarantine, external EKS or Loop, check the [deployment-specific instructions](#quarantine-external-eks-and-loop-deployments) before planning.
+Use this guide to upgrade a self-hosted v7 AWS data plane to **v8.0**. If Braintrust operates the deployment in your account, Braintrust checks the bootstrap before scheduling the upgrade and contacts you if it needs an update. Standard deployments run the API on ECS and use the private AI gateway in your VPC. Braintrust native inference still works through that gateway. If you use quarantine, external EKS or Loop, check the [deployment-specific instructions](#quarantine-external-eks-and-loop-deployments) before planning.
+
+**If quarantine is enabled**, the upgrade takes two releases. First apply the v7 minor release that switches quarantine calls to the API role, then verify a quarantined function succeeds before you upgrade to v8. That preparatory release is pending. v7.6.1 still configures the old invoke role. [Quarantine upgrade steps](#switch-quarantine-calls-to-the-api-role)
 
 **Before your first v8 plan**, back up your Terraform state securely and confirm that your state backend has versioning enabled. Once a v8 apply changes AWS resources, downgrading to v7 is unsupported. Restoring old state cannot undo those changes. If the apply stops partway, follow the [v8 recovery procedure](#rollback).
 
@@ -10,9 +12,10 @@ For an existing deployment, start with the [upgrade prerequisites and removed in
 
 ## 1. Finish the prerequisites on v7
 
-1. Apply v7.3.0 or a later v7 release. If you are on an earlier major version, [upgrade one major version at a time](README.md#major-versions).
+1. Choose the [v7 starting release for your deployment](#choose-your-v7-starting-release). If you are on an earlier major version, [upgrade one major version at a time](README.md#major-versions).
 2. Update your Terraform runner (including CI) and your root `required_version` constraint to allow Terraform 1.17 or newer. If you use OpenTofu, use 1.13 or newer and review an upgrade plan against a copy of your state first. [Tooling details](#terraform-117-or-newer)
 3. On a standard deployment, finish the ECS API and private gateway cutovers **while still on v7**. If you use the Lambda API, first move any settings you need from the `APIHandler` and `AIProxy` entries of `service_extra_env_vars` into the corresponding ECS API and gateway inputs. Leaving those keys behind silently drops the settings. Verify your API and model traffic on v7, then get a clean v7 plan. [Cutover settings](#before-you-upgrade)
+4. If quarantine is enabled, [switch the API to its own credentials](#switch-quarantine-calls-to-the-api-role) on v7. Wait for old API tasks or pods to drain and run a known quarantined function before upgrading the module.
 
 ## 2. Prepare the first v8 plan
 
@@ -20,9 +23,9 @@ Pin the module to v8.0 and remove the [inputs v8 no longer accepts](#remove-thes
 
 | If your stack uses… | What to do |
 | --- | --- |
-| Scheduled jobs (standard deployments) | If Braintrust operates the deployment in your AWS account, ask Braintrust Support to verify your bootstrap before planning. Check the Terraform deployer's Scheduler, EventBridge, IAM role-management and scoped `iam:PassRole` permissions. Check that the invocation roles' boundary and account policies allow each role to invoke its Lambda. Capture a baseline of each function's errors. [Update the bootstrap](#update-the-deployment-bootstrap) · [Permission list and simulations](#before-you-apply) |
-| Loop on v7 Lambda MicroVMs | In the **first v8 configuration**, set `create_sandbox_service = false`, `enable_sandbox_service = false`, and `create_loop_runtime_microvm = true`. Otherwise the defaults switch backends and remove the old infrastructure in one apply. Migrate the fleet separately after the upgrade. [Subnet, provider, quota and bootstrap checks](#before-you-upgrade-a-stack-with-loop) · [Staged cutover](#migrate-from-lambda-microvms) |
-| External EKS | If quarantine is enabled, upgrade the Helm-deployed API to v2.26.0 or newer and remove `QUARANTINE_INVOKE_ROLE` from its environment before upgrading the data-plane module. Keep Helm in charge of the API and gateway. Choose an API role trust that matches how pods get credentials. Defer optional trust restrictions until after the upgrade. External EKS skips the Scheduler cutover. [Trust options](#external-eks-needs-an-api-role-trust) |
+| Scheduled jobs (standard deployments) | Check the Terraform deployer's Scheduler, EventBridge, IAM role-management and scoped `iam:PassRole` permissions. Check that the invocation roles' boundary and account policies allow each role to invoke its Lambda. Capture a baseline of each function's errors. [Permission list and simulations](#before-you-apply) |
+| Loop on v7 Lambda MicroVMs | In the **first v8 configuration**, set `create_sandbox_service = false`, `enable_sandbox_service = false`, and `create_loop_runtime_microvm = true`. Otherwise the defaults switch backends and remove the old infrastructure in one apply. Migrate the fleet separately after the upgrade. [Subnet, provider, quota and permission checks](#before-you-upgrade-a-stack-with-loop) · [Staged cutover](#migrate-from-lambda-microvms) |
+| External EKS | With quarantine enabled, complete the [Helm chart upgrade and invocation check](#switch-quarantine-calls-to-the-api-role) on v7. Keep Helm in charge of the API and gateway. Choose an API role trust that matches how pods get credentials. Defer optional trust restrictions until after the upgrade. External EKS skips the Scheduler cutover. [Trust options](#external-eks-needs-an-api-role-trust) |
 | Customer-supplied keys, policies, or tags | Check for module role ARN outputs fed back into module inputs, conflicting KMS statement IDs, and a custom `BraintrustDeploymentName` tag. Check the deployer can tag the API ALB listener where applicable. [Role ARN cycles](#dont-feed-a-role-arn-back-into-the-module) · [Policy and tag changes](#policy-sids-the-api-role-trust-and-tags) |
 | Older Braintrust service versions | Decide whether to roll services in this apply. Pin components you intend to upgrade separately. On v8, keep the API at v2.26.0 or newer for quarantine calls. [Service versions](#braintrust-service-versions) |
 | Direct child-module calls | Check changed and removed child inputs before upgrading the caller. [Child-module changes](#if-you-call-a-child-module-directly) |
@@ -37,7 +40,7 @@ Initialize the updated configuration and generate a plan using your [usual upgra
 | --- | --- |
 | Existing IAM roles and policies move into `module.iam` | The physical roles keep their names and identities. Policy documents, trust and tags can update in place. Stop if a moved role would be destroyed and recreated. |
 | Terraform deletes the obsolete `<deployment>-APIHandler-Lambdas` policy and removes legacy attachments | Expected after the v7 ECS cutover. The shared `APIHandlerRole` itself must survive because API ECS tasks still use it. |
-| Terraform deletes `<deployment_name>-QuarantineInvokeRole` | Expected with quarantine enabled. The API now invokes functions with its own role. During an ECS rollout, old tasks can fail quarantine calls until they drain. [Quarantine role removal](#the-quarantine-invoke-role-is-removed) |
+| Terraform deletes `<deployment_name>-QuarantineInvokeRole` | Expected after the v7 quarantine invocation check passes. The API now uses its own role. [Quarantine role removal](#the-quarantine-invoke-role-is-removed) |
 | Scheduler group, schedules and invocation roles are created | Expect three jobs, or four with the quarantine pruner. Each legacy rule is disabled after its replacement schedule exists. The legacy rules and targets remain in v8.0. |
 | API or gateway task revisions, Lambda versions, or Brainstore launch templates change | Check whether you also upgraded service versions. Budget time and capacity for that rollout. IAM address moves alone do not require it. |
 
@@ -53,9 +56,9 @@ Stop on any unexplained destroy or replacement, particularly for your database, 
 
 ## Upgrade prerequisites and removed inputs
 
-### Start from v7.3.0 or later
+### Choose your v7 starting release
 
-Upgrade to v7.3.0 or a later v7 release, and apply it, before you move to v8. v7.3.0 is the oldest release we support upgrading from. Coming from an older v7 release puts the v7.3.0 changes into the same apply as v8, and we don't support that combination.
+With quarantine enabled, wait for the preparatory v7 minor release described in the [credential-switch procedure](#switch-quarantine-calls-to-the-api-role). With quarantine disabled, we recommend applying the latest v7 release first. The minimum supported starting version for that path is v7.3.0.
 
 ### Terraform 1.17 or newer
 
@@ -67,7 +70,7 @@ Check both the Terraform executable your automation runs and the `required_versi
 
 #### OpenTofu
 
-Use OpenTofu 1.13 or newer. Generate a v8 plan against a copy of your current state. Once the changes match this guide, plan against your deployment state and apply the reviewed plan.
+Use OpenTofu 1.13 or newer. CI runs `tofu validate`. The automated upgrade tests run with Terraform. Generate a v8 plan against a copy of your current state. Once the changes match this guide, plan against your deployment state and apply the reviewed plan.
 
 ### Before you upgrade
 
@@ -132,7 +135,7 @@ v8 no longer accepts these inputs. Delete them from your module block or the pla
 
 ### What changes on apply
 
-The upgrade plan from v7.3.0 or later shows the kinds of change below. Treat anything outside these lists as a reason to stop, and stop on any destroy or replacement that isn't listed.
+After the v7 prerequisites are complete, the upgrade plan shows the kinds of change below. Treat anything outside these lists as a reason to stop, and stop on any destroy or replacement that isn't listed.
 
 #### The Lambda API path and the hosted gateway are removed
 
@@ -142,7 +145,7 @@ On a stack set up as above, the plan shows:
 - The `CloudflareProxy` and `GatewayOrigin` origins are removed from the CloudFront distribution. Nothing routed to either on an ECS-mode stack with the private gateway.
 - The `<deployment>-APIHandler-Lambdas` IAM policy and the `AWSLambdaVPCAccessExecutionRole` attachment are removed from the `APIHandlerRole`. The role itself stays: API ECS tasks use it.
 
-No API ECS, gateway, Brainstore, database, or Redis resources are replaced.
+Removing the old ingress paths leaves the existing ECS services, load balancers, database and Redis cluster in place.
 
 If your stack runs older Braintrust services than v8 pins (v2.26.0), the plan also moves them to that version. That updates the API ECS and gateway task definitions and the Brainstore launch templates, so the API and gateway services roll and the Brainstore instances are replaced, as in any version upgrade. Budget the time and temporary capacity for that rollout.
 
@@ -160,16 +163,7 @@ These are in-place updates. None of them replaces a resource, republishes a Lamb
 
 #### The quarantine invoke role is removed
 
-With quarantine on, the API role already has `lambda:InvokeFunction` on functions tagged `BraintrustQuarantine = true`, through `<deployment_name>-APIHandlerQuarantinePolicy`. From Braintrust services v2.26.0, the API invokes quarantined functions with its own credentials and no longer assumes `<deployment_name>-QuarantineInvokeRole`. v8 pins v2.26.0, so the plan destroys these:
-
-- `<deployment_name>-QuarantineInvokeRole`, its inline policy `<deployment_name>-QuarantineInvokeRolePolicy`, and its `aws_iam_role_policies_exclusive`, at their v7 addresses under `module.services_common`.
-- The `QUARANTINE_INVOKE_ROLE` environment variable on the API ECS task definition and the QuarantineWarmup Lambda.
-
-The API service rolls onto the new task definition in the same apply. If the role is deleted before the old tasks drain, those tasks fail quarantined function calls until they are replaced.
-
-Don't set `braintrust_api_version_override` below v2.26.0 on v8. Older API versions call quarantined functions through the role, and the role no longer exists.
-
-**External EKS with quarantine: upgrade the API first.** The plan destroys the role on external EKS too, but Helm owns the API there, so this apply doesn't upgrade it. Before you apply v8, upgrade the Helm-deployed API to v2.26.0 or newer and remove `QUARANTINE_INVOKE_ROLE` from its environment. An older API keeps failing quarantined function calls after the apply, until you upgrade it.
+With quarantine enabled, expect v8 to delete `<deployment_name>-QuarantineInvokeRole`, its inline policy and its `aws_iam_role_policies_exclusive` resource under `module.services_common`. The module also removes its default `QUARANTINE_INVOKE_ROLE` setting from API ECS tasks and the QuarantineWarmup Lambda. An old task can get `AccessDenied` if the inline policy is removed while the task still uses the role, even if the role itself still exists. Complete the [API credential switch on v7](#switch-quarantine-calls-to-the-api-role) before this apply.
 
 #### External EKS needs an API role trust
 
@@ -262,12 +256,6 @@ The four invocation roles are the only roles that v8 adds. Their default names a
 - The principal that applies Terraform needs Scheduler and `iam:PassRole` permissions it didn't need before. The runbook lists them.
 - A permissions boundary on the invocation roles can block the call. `permissions_boundary_arn` applies to the new roles like every other role the module creates.
 
-#### Update the deployment bootstrap
-
-If Braintrust operates the data plane in your AWS account, ask Braintrust Support to verify that your deployment role has the EventBridge Scheduler permissions listed below. If you plan to enable Sandbox Service, ask Support to verify those permissions too. If an update is needed, request the current CloudFormation bootstrap template, parameters and instructions for your account and Region. Review the changes, update your existing bootstrap stack and return the requested outputs to Support for verification **before your first v8 plan**. Upgrading the Terraform module does not update the bootstrap.
-
-If you operate the deployment yourself, verify the permissions on your Terraform deployment role using the [Scheduler preflight](#before-you-apply).
-
 #### The ownership marker and the bucket policy moves
 
 Every stack gets a new `terraform_data.iam_ownership_mode` resource. It has no AWS object, so creating it changes nothing in AWS. See [External IAM mode](#external-iam-mode-create_iam--false) for what it does.
@@ -299,7 +287,7 @@ If v8 pins newer service versions than your current v7 release, upgrading the mo
    brainstore_version_override     = "<current Brainstore tag>"
    ```
 
-3. For v8, remove any API pin below v2.26.0 so the module uses its supported API version, or set a compatible newer pin. An older API cannot invoke quarantined functions once v8 removes the invoke role. Keep the other pins when you upgrade the data-plane module to v8. Review the plan for unexpected version changes, apply, and verify service health.
+3. With quarantine enabled, keep the compatible API version you verified during the [v7 credential switch](#switch-quarantine-calls-to-the-api-role). Keep the other pins when you upgrade the data-plane module to v8. Review the plan for unexpected version changes, apply, and verify service health.
 4. When ready to roll out the v8 service versions, remove the temporary pins in a separate change. Keep any overrides you intend to manage independently. Review the resulting rollout and migration actions before applying.
 
 ## Scheduler cutover and upgrade recovery
@@ -310,7 +298,6 @@ This is the checklist for the [Scheduler change](#scheduled-jobs-move-to-eventbr
 
 #### Before you apply
 
-1. If Braintrust operates the deployment, complete the [bootstrap update](#update-the-deployment-bootstrap) before planning.
 1. On every stack, confirm the principal that applies Terraform has these permissions. Without them, the apply fails at the Scheduler calls. Each job whose schedule wasn't created keeps running on its EventBridge rule, which stays enabled until a fixed v8 apply creates the schedule.
    - `scheduler:CreateScheduleGroup`, `scheduler:GetScheduleGroup`, `scheduler:DeleteScheduleGroup`, `scheduler:TagResource`, `scheduler:UntagResource` and `scheduler:ListTagsForResource`. The schedule group carries your custom tags, so removing one later needs `UntagResource`.
    - `scheduler:CreateSchedule`, `scheduler:GetSchedule`, `scheduler:UpdateSchedule` and `scheduler:DeleteSchedule`
@@ -320,9 +307,9 @@ This is the checklist for the [Scheduler change](#scheduled-jobs-move-to-eventbr
    - `kms:DescribeKey` on the managed key, if you turn on `enable_kms_key_freeze`. Use the key's ARN (or `key/*`) as the IAM resource, not the alias ARN. A deployer that can already read the key needs nothing new.
 1. Confirm that nothing above the invocation roles blocks `lambda:InvokeFunction` on the cron functions. That means your `permissions_boundary_arn`, if you set one, and any service control policy or resource control policy on the account. Once its schedule exists, each rule is disabled, so a schedule that can't invoke stops that job. The schedules are created and every delivery fails. Scheduler retries each event for up to 24 hours under the retry policy, if the error is retryable, and then drops it. Correct any `AccessDenied` error before the next scheduled run. The [boundary simulation](#check-the-permissions-boundary) below covers the boundary.
 1. Note each cron function's Lambda `Errors` over the last day, as a baseline for the checks after the apply. Some jobs already error on new or idle stacks. AutomationCron times out on fresh sandboxes, so a nonzero error count alone isn't a cutover failure.
-1. Confirm the stack is on v7.3.0 or later and a v7 `terraform plan` is clean.
+1. Confirm the stack meets the [starting-release requirement](#choose-your-v7-starting-release) and a v7 `terraform plan` is clean.
 
-You can check the Scheduler and `iam:PassRole` permissions in step 2 with a simulation, which is read-only. Replace the placeholders with your account ID and deployment name, and `<principal_arn>` with the ARN of the role Terraform runs as. That's the role ARN (`arn:aws:iam::<account_id>:role/<name>`), not the assumed-role session ARN that `aws sts get-caller-identity` prints, which the simulator rejects.
+You can check the Scheduler and `iam:PassRole` permissions listed above with a simulation, which is read-only. Replace the placeholders with your account ID and deployment name, and `<principal_arn>` with the ARN of the role Terraform runs as. That's the role ARN (`arn:aws:iam::<account_id>:role/<name>`), not the assumed-role session ARN that `aws sts get-caller-identity` prints, which the simulator rejects.
 
 ```bash
 aws iam simulate-principal-policy \
@@ -491,6 +478,23 @@ You can still move Loop back to its Lambda sandboxes on v8, using the steps in [
 
 ## Quarantine, external EKS and Loop deployments
 
+### Switch quarantine calls to the API role
+
+Complete this step while the data-plane module is still on v7 with the old invoke role and its policy still in place. On API v2.26.0, a nonempty `QUARANTINE_INVOKE_ROLE` tells the API to assume that role. An empty or unset value makes the API use its own credentials. Check that the role used by your API tasks or pods can invoke functions tagged `BraintrustQuarantine = true`. The v7 module grants this through `<deployment_name>-APIHandlerQuarantinePolicy`. Account policies and permissions boundaries must also allow the call.
+
+**API on ECS**
+
+Wait for the preparatory v7 minor release. Before applying it, check the API image the plan selects, including any `braintrust_api_version_override`. It must support direct invocation (v2.26.0 or newer). Remove any custom environment setting that still supplies the old role ARN. Review the API, ingest and background task revisions: the new `api` containers must have `QUARANTINE_INVOKE_ROLE` empty or unset. Stop if the plan removes the legacy role or takes away its permission to invoke quarantined functions. Apply the v7 release, then wait for all three services to finish rolling and all old tasks to drain. Confirm the running tasks use the reviewed task revisions.
+
+
+**API on external EKS**
+
+The preparatory Terraform release cannot roll Helm-managed API pods. Before applying v8, upgrade to [Helm chart 7.5.0](https://github.com/braintrustdata/helm/releases/tag/7.5.0) or newer. Chart 7.5.0 ships API v2.26.0. Check that your values do not pin an older API image. Remove any explicit `QUARANTINE_INVOKE_ROLE` setting from the API pod configuration and roll all API workloads. Confirm that the replacement pods have the variable unset or empty and that the old pods have terminated.
+
+**Verify before upgrading the data-plane module to v8.** Run a known quarantined function through the deployed API and confirm it returns its expected result. If it fails, stay on v7 and check the API role’s effective permissions. Keep the old invoke role and its policy in place while you investigate.
+
+After the invocation succeeds and the old tasks or pods are gone, proceed with v8. If you manage a legacy invoke role separately, keep its role and policy until every API workload using them has passed this check.
+
 ### Quarantine proxy URL
 
 The AI Proxy Function URL fallback is gone. API ECS sets `QUARANTINE_PROXY_URL` from, in order:
@@ -523,7 +527,7 @@ The flags have no effect while `enable_loop_runtime` is false. Deployments witho
 - The module requires AWS provider 6.37.0 or later. Run `terraform init -upgrade`.
 - Check the EC2 On-Demand vCPU quota (`L-1216C47A`) in the Region. The fleet starts with one `t3.medium` system node (2 vCPUs) and one worker (8 vCPUs for `c8id.2xlarge`). The node autoscaler adds workers up to 401 nodes, and replacing the worker or system node group briefly runs both copies.
 - With an existing VPC (`create_vpc = false`), supply three dedicated private subnets in distinct Availability Zones: `sandbox_service_existing_private_subnet_1_id`, `_2_id` and `_3_id`. Their routes must reach the public internet: the installer downloads Helm from `get.helm.sh`, and Python wheels from `files.pythonhosted.org`.
-- If Braintrust operates this deployment, complete the [bootstrap check](#update-the-deployment-bootstrap) for Sandbox Service before enabling it. Older grants can block the installer Lambdas and EKS access entries.
+- Confirm the deployment role has the permissions to manage the Sandbox Service installer Lambdas and EKS access entries before enabling it.
 
 #### Fresh start
 
@@ -794,7 +798,7 @@ Before the first data-plane apply, verify the IAM resources and account permissi
 
 ### Who owns what
 
-You own the roles, their policies and the instance profile, and also the TLS-only policies on the three module-created buckets. This module no longer writes them when `create_iam = false`, and it doesn't check that they exist. Applying, enforcing and repairing them is your responsibility. The module keeps its buckets, log groups, functions, compute and KMS key. It creates the KMS key and doesn't change it afterward.
+You own the roles, their policies and the instance profile, and also the TLS-only policies on the three module-created buckets. This module no longer writes them when `create_iam = false`, and it doesn't check that they exist. Applying, enforcing and repairing them is your responsibility. The data-plane module still manages its buckets, log groups, functions and compute. If the module created the KMS key, it continues to manage the key and its policy. Changes to `additional_kms_key_policies`, tags or the module version can update the key or its policy. Keep the deployment role’s KMS permissions. The [optional KMS freeze guard](#optional-kms-freeze-guard) defaults to `false` and has limits.
 
 Customer-managed policies scope the module's buckets, secrets, KMS key and Brainstore fleets by name prefix, the KMS alias `alias/braintrust/<deployment_name>` and tags, so it can create them before this module creates the resources. A bucket pattern such as `<deployment_name>-brainstore-*` also matches the buckets of a deployment whose name starts with `<deployment_name>-brainstore`. The module can't see other deployments, so pick deployment names that aren't prefixes of each other in one account, or use separate accounts. The Brainstore deployment waiter's policy is broader in the standalone call too: it covers every `<deployment_name>-brainstore*` Auto Scaling group, including the writer groups, where the managed call names only the reader and fast-reader groups.
 
