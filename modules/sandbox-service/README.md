@@ -80,6 +80,10 @@ resumes the wait. Launch-template and Kubernetes-version changes also replace th
 single system node; the controller, external-dns and node autoscaler move to the
 new node when the old one is deleted. Image-only changes update the chart without
 touching nodes.
+The node autoscaler finds its node groups through the
+`k8s.io/cluster-autoscaler/enabled` and `k8s.io/cluster-autoscaler/<cluster>`
+tags that EKS puts on every managed node group's Auto Scaling group. It adds a
+worker when a worker pod can't be scheduled. The system group stays at one node.
 Autoscaler scale-in does not honor the worker PodDisruptionBudget and stops a
 worker after 15 minutes.
 
