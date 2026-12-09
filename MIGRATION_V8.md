@@ -289,7 +289,7 @@ The quarantine pruner's permission already had an index, `allow_quarantine_prune
 If v8 pins newer service versions than your current v7 release, upgrading the module can also roll the API and gateway tasks, publish Lambda versions, refresh Brainstore instances and run database migrations. To schedule those changes separately:
 
 1. While still on v7, record the current release tag for each deployed component. Use its existing override if set, otherwise use the component version pinned by the exact v7 module release you applied.
-2. In your data-plane module call, set the inputs below for the components you run. Replace each placeholder with that component’s current tag. Run a v7 plan and confirm these pins produce no changes.
+2. In your data-plane module call, set the inputs below for the components you run. Replace each placeholder with that component’s current tag. Run a v7 plan and verify that each selected service version stays the same. If you set `brainstore_version_override` for the first time, expect a new Brainstore launch template version even when the image tag stays the same. The startup script now contains the explicit override. Review any planned instance refresh, apply the pin change on v7, and verify fleet health and a clean v7 plan before upgrading.
 
    ```hcl
    lambda_version_tag_override     = "<current Lambda artifact tag>"
