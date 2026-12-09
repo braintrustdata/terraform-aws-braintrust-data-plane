@@ -166,6 +166,7 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
     "iam": {
         "create_iam": "False creates no policies. External mode has its own plan check.",
         "custom_tags": TAGS,
+        "enable_brainstore_ecs": "Braintrust staff only. Burst readers are internal-only and rejected in external mode.",
         "existing_iam": "Supplies customer-created role ARNs in external mode, where the module writes no policy.",
         "internal_observability_enabled": OBSERVABILITY,
         "override_api_iam_role_trust_policy": "Replaces the trust policy with a caller-written document, which the manifest can't predict.",

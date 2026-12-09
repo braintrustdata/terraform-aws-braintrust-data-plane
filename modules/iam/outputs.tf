@@ -87,11 +87,13 @@ output "quarantine_function_role_arn" {
 }
 
 output "brainstore_role_arn" {
-  description = "ARN of the Brainstore role. It supports EC2, EKS Pod Identity and IRSA."
+  description = "ARN of the Brainstore role. It supports EC2, ECS (burst readers), EKS Pod Identity and IRSA."
   value       = var.create_iam ? one(aws_iam_role.brainstore[*].arn) : lookup(local.external_role_arns, "brainstore", null)
 
-  # Nothing in the root module reads this. The upgrade self-test wires it to the wrong workload, and later PRs will use it.
-  # Instance profiles need these permissions before Brainstore starts.
+  # The burst readers read this for their task role and host instance profile. The
+  # upgrade self-test also wires it to the wrong workload.
+  # Instance profiles need these permissions before Brainstore starts, and ECS hosts
+  # need the container instance policy before they register.
   depends_on = [
     aws_iam_role_policy.brainstore_secrets_access,
     aws_iam_role_policy.brainstore_kms_policy,
@@ -99,6 +101,7 @@ output "brainstore_role_arn" {
     aws_iam_role_policy.brainstore_ssm_parameter_access,
     aws_iam_role_policy.brainstore_cloudwatch_logs_access,
     aws_iam_role_policy.brainstore_cloudwatch_metrics,
+    aws_iam_role_policy_attachment.brainstore_ecs_container_instance,
   ]
 }
 
