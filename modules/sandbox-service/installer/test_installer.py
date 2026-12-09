@@ -1,7 +1,6 @@
 import base64
 import hashlib
 import importlib.util
-import io
 import json
 import unittest
 from pathlib import Path
@@ -19,7 +18,6 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
 SECRETS = {"seed": "arn:seed", "server": "arn:server", "client": "arn:client"}
-CHART = {"repository": "public.ecr.aws/braintrust/helm/sandbox-service", "digest": "sha256:" + "a" * 64}
 
 
 class FakeSecrets:
@@ -185,41 +183,6 @@ class DownloadTests(unittest.TestCase):
                 sys.modules.pop("pinned_wheel_probe", None)
         download.assert_called_once_with("https://example.com/probe.whl", "c" * 64)
 
-    def test_chart_comes_from_ecr_public_by_digest(self):
-        with patch.object(installer, "ecr_public_token", return_value="pull-token") as token, \
-                patch.object(installer, "download", return_value=b"chart") as download:
-            self.assertEqual(installer.chart_archive(CHART), b"chart")
-        token.assert_called_once_with("braintrust/helm/sandbox-service")
-        download.assert_called_once_with(
-            "https://public.ecr.aws/v2/braintrust/helm/sandbox-service/blobs/sha256:" + "a" * 64,
-            "a" * 64, headers={"Authorization": "Bearer pull-token"})
-
-    def test_chart_pin_must_be_an_ecr_public_digest(self):
-        with self.assertRaisesRegex(RuntimeError, "public.ecr.aws"):
-            installer.chart_archive({**CHART, "repository": "123456789012.dkr.ecr.us-east-1.amazonaws.com/chart"})
-        with self.assertRaisesRegex(RuntimeError, "digest"):
-            installer.chart_archive({**CHART, "digest": "0.1.0"})
-
-    def test_registry_credentials_do_not_follow_redirects(self):
-        seen = []
-
-        class Response(io.BytesIO):
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
-        def urlopen(request, timeout):
-            seen.append(request)
-            return Response(b"chart")
-
-        with patch.object(installer.urllib.request, "urlopen", side_effect=urlopen):
-            installer.download("https://example.com/blob", hashlib.sha256(b"chart").hexdigest(),
-                               headers={"Authorization": "Bearer t"})
-        self.assertEqual(seen[0].unredirected_hdrs, {"Authorization": "Bearer t"})
-        self.assertNotIn("Authorization", seen[0].headers)
-
 
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
@@ -231,7 +194,6 @@ class ReleaseTests(unittest.TestCase):
         self.helm_calls = []
         self.helm_results = {}
         self.suspended = []
-        self.chart_archive = lambda chart: b"chart"
 
     def event(self, action=None):
         event = {
@@ -239,7 +201,8 @@ class ReleaseTests(unittest.TestCase):
             "namespace": "braintrust-sandbox",
             "node_group_name": "sandbox-123",
             "worker_autoscaling_group": "eks-sandbox-123-abcd",
-            "chart": CHART,
+            "chart": "oci://public.ecr.aws/braintrust/helm/sandbox-service",
+            "chart_version": "0.0.0-test",
             "helm": {"url": "https://get.helm.sh/helm.tgz", "sha256": "b" * 64},
             "helm_timeout_seconds": 780,
             "helm_values": {"hostname": "nodes.test.sandbox.internal", "replicas": 1},
@@ -280,8 +243,7 @@ class ReleaseTests(unittest.TestCase):
 
         with patch.object(installer, "Kube", return_value=self.kube), \
                 patch.object(installer, "helm_binary", return_value=Path("/bin/true")), \
-                patch.object(installer, "helm", side_effect=fake_helm), \
-                patch.object(installer, "chart_archive", side_effect=self.chart_archive):
+                patch.object(installer, "helm", side_effect=fake_helm):
             return installer.release_handler(event, None, secrets=self.secrets, eks=Eks(), token_source=lambda: "test-token", autoscaling=Autoscaling())
 
     def secret_data(self, name):
@@ -299,7 +261,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(self.secret_data("sandbox-tls"), {"cert.pem": server["cert"], "key.pem": server["key"], "ca_cert.pem": server["ca_cert"]})
         self.assertEqual(self.secret_data("sandbox-telemetry"), {"license-key": "license-value"})
         upgrade = self.helm_calls[0]
-        self.assertEqual(upgrade[:3], ("upgrade", "--install", "sandbox-service"))
+        self.assertEqual(upgrade[:6], ("upgrade", "--install", "sandbox-service",
+                                       "oci://public.ecr.aws/braintrust/helm/sandbox-service", "--version", "0.0.0-test"))
         self.assertIn("--atomic", upgrade)
         self.assertEqual(upgrade[upgrade.index("--timeout") + 1], "780s")
         self.assertEqual(self.values["tlsRevision"], self.tls["tls_revision"])
@@ -329,10 +292,6 @@ class ReleaseTests(unittest.TestCase):
 
     def test_delete_drains_through_the_controller_then_uninstalls(self):
         self.seed_controller()
-        def no_chart(chart):
-            raise AssertionError("teardown must not download the chart")
-
-        self.chart_archive = no_chart
         self.assertEqual(self.run_release(self.event("delete")), {})
         self.assertEqual([call[0] for call in self.helm_calls], ["status", "uninstall"])
         controller = self.kube.objects[self.CONTROLLER]

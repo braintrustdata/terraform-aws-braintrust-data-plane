@@ -11,10 +11,9 @@ Usage: lock-sandbox-service-versions <version> [--check]
 workflow published the images under in public.ecr.aws/braintrust.
 
 The release workflow pushes the chart to public.ecr.aws/braintrust/helm/sandbox-service
-as 0.0.0-<commit SHA>, and also as X.Y.Z for a vX.Y.Z tag. The script reads that
-chart's OCI manifest and pins the digest of its chart layer, which is the SHA-256
-of the chart archive the installer downloads. The worker image is pinned by tag
-and the guest image by the digest its tag resolves to.
+as 0.0.0-<commit SHA>, and also as X.Y.Z for a vX.Y.Z tag. The script checks
+that the chart and worker image exist and pins the guest image by the digest its
+tag resolves to.
 
 With --check, it compares VERSIONS.json with what it would write and changes
 nothing.
@@ -33,7 +32,6 @@ from pathlib import Path
 VERSIONS = Path(__file__).resolve().parent.parent / "modules" / "sandbox-service" / "VERSIONS.json"
 REGISTRY = "https://public.ecr.aws"
 CHART_REPOSITORY = "braintrust/helm/sandbox-service"
-CHART_LAYER = "application/vnd.cncf.helm.chart.content.v1.tar+gzip"
 MANIFEST_TYPES = ", ".join([
     "application/vnd.oci.image.index.v1+json",
     "application/vnd.docker.distribution.manifest.list.v2+json",
@@ -43,46 +41,25 @@ MANIFEST_TYPES = ", ".join([
 
 
 def chart_version(version: str) -> str:
-    if re.fullmatch(r"[0-9a-f]{40}", version):
-        return f"0.0.0-{version}"
-    # The same strict SemVer check the release workflow uses before it publishes an X.Y.Z alias.
-    number = r"(0|[1-9][0-9]*)"
-    identifier = r"(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
-    match = re.fullmatch(rf"v?({number}\.{number}\.{number}(-{identifier}(\.{identifier})*)?)", version)
-    if match:
-        return match.group(1)
-    sys.exit(f"{version} is neither a full commit SHA nor a SemVer release tag, so it has no published chart.")
+    # The release workflow publishes 0.0.0-<SHA> for a commit and X.Y.Z for a vX.Y.Z tag.
+    return f"0.0.0-{version}" if re.fullmatch(r"[0-9a-f]{40}", version) else version.removeprefix("v")
 
 
-def request(url: str, method: str, headers: dict[str, str]) -> http.client.HTTPResponse | None:
+def manifest(repository: str, reference: str, token: str) -> http.client.HTTPResponse:
+    request = urllib.request.Request(
+        f"{REGISTRY}/v2/{repository}/manifests/{reference}",
+        method="HEAD",
+        headers={"Authorization": f"Bearer {token}", "Accept": MANIFEST_TYPES},
+    )
     for attempt in range(5):
         try:
-            return urllib.request.urlopen(urllib.request.Request(url, method=method, headers=headers), timeout=30)
+            return urllib.request.urlopen(request, timeout=30)
         except urllib.error.HTTPError as error:
             if error.code in (403, 404):
-                return None
+                sys.exit(f"public.ecr.aws/{repository}:{reference} does not exist.")
             if error.code != 429 or attempt == 4:
                 raise
             time.sleep(2 ** attempt)
-
-
-def manifest(repository: str, reference: str, token: str, method: str = "HEAD") -> http.client.HTTPResponse:
-    response = request(
-        f"{REGISTRY}/v2/{repository}/manifests/{reference}",
-        method,
-        {"Authorization": f"Bearer {token}", "Accept": MANIFEST_TYPES},
-    )
-    if response is None:
-        sys.exit(f"public.ecr.aws/{repository}:{reference} does not exist.")
-    return response
-
-
-def chart_digest(version: str, token: str) -> str:
-    with manifest(CHART_REPOSITORY, version, token, "GET") as response:
-        layers = [layer for layer in json.load(response).get("layers", []) if layer.get("mediaType") == CHART_LAYER]
-    if len(layers) != 1 or not re.fullmatch(r"sha256:[0-9a-f]{64}", layers[0].get("digest", "")):
-        sys.exit(f"public.ecr.aws/{CHART_REPOSITORY}:{version} has no single sha256 chart layer.")
-    return layers[0]["digest"]
 
 
 def main() -> None:
@@ -94,14 +71,14 @@ def main() -> None:
     chart = chart_version(arguments.version)
     with urllib.request.urlopen(f"{REGISTRY}/token/?scope=aws", timeout=30) as response:
         token = json.load(response)["token"]
+    manifest(CHART_REPOSITORY, chart, token)
     manifest("braintrust/sandbox-service", arguments.version, token)
     guest = manifest("braintrust/codex-runtime", arguments.version, token).headers["Docker-Content-Digest"]
     versions = {
         "sandbox-service": f"public.ecr.aws/braintrust/sandbox-service:{arguments.version}",
         "sandbox-image": f"public.ecr.aws/braintrust/codex-runtime@{guest}",
-        "chart-repository": f"public.ecr.aws/{CHART_REPOSITORY}",
+        "chart": f"oci://public.ecr.aws/{CHART_REPOSITORY}",
         "chart-version": chart,
-        "chart-digest": chart_digest(chart, token),
     }
     content = json.dumps(versions, indent=2) + "\n"
     if arguments.check:

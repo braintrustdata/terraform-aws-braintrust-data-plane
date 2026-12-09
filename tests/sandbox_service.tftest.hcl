@@ -67,15 +67,12 @@ run "private_cluster_and_safe_worker_release" {
 
   assert {
     condition = (
-      jsondecode(aws_lambda_invocation.release.input).chart == {
-        repository = "public.ecr.aws/braintrust/helm/sandbox-service"
-        digest     = jsondecode(file("modules/sandbox-service/VERSIONS.json"))["chart-digest"]
-      } &&
-      can(regex("^sha256:[0-9a-f]{64}$", jsondecode(file("modules/sandbox-service/VERSIONS.json"))["chart-digest"])) &&
+      jsondecode(aws_lambda_invocation.release.input).chart == "oci://public.ecr.aws/braintrust/helm/sandbox-service" &&
+      jsondecode(aws_lambda_invocation.release.input).chart_version == jsondecode(file("modules/sandbox-service/VERSIONS.json"))["chart-version"] &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.image == jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"] &&
       output.sandbox_image == jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-image"]
     )
-    error_message = "The chart, worker image and guest must come from the pins in VERSIONS.json, and the chart must be pinned by digest in ECR Public."
+    error_message = "The chart, worker image and guest must come from the pins in VERSIONS.json, and the chart from ECR Public."
   }
   assert {
     condition = (

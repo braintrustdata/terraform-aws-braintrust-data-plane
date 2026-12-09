@@ -279,7 +279,8 @@ resource "aws_lambda_invocation" "release" {
     node_group_name            = aws_eks_node_group.workers.node_group_name
     worker_autoscaling_group   = one(one(aws_eks_node_group.workers.resources).autoscaling_groups).name
     installer_sha256           = filesha256(local.installer_package)
-    chart                      = { repository = local.versions["chart-repository"], digest = local.versions["chart-digest"] }
+    chart                      = local.versions["chart"]
+    chart_version              = local.versions["chart-version"]
     helm                       = { url = local.installer_versions.helm_url, sha256 = local.installer_versions.helm_sha256 }
     helm_timeout_seconds       = 780
     helm_values                = local.helm_values
@@ -308,14 +309,4 @@ resource "aws_lambda_invocation" "release" {
     aws_vpc_security_group_ingress_rule.egress_gateway_from_workers,
     aws_vpc_security_group_egress_rule.workers_to_egress_gateway,
   ]
-
-  lifecycle {
-    precondition {
-      condition = (
-        startswith(local.versions["chart-repository"], "public.ecr.aws/") &&
-        can(regex("^sha256:[0-9a-f]{64}$", local.versions["chart-digest"]))
-      )
-      error_message = "The Sandbox Service chart isn't pinned in modules/sandbox-service/VERSIONS.json. After the chart is published to ECR Public, run scripts/lock-sandbox-service-versions <version>."
-    }
-  }
 }
