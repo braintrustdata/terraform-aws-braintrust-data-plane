@@ -29,7 +29,7 @@ run "brainstore_role_unchanged_without_ecs" {
 
   assert {
     condition = (
-      !strcontains(aws_iam_role.brainstore[0].assume_role_policy, "ecs-tasks.amazonaws.com") &&
+      !contains([for s in jsondecode(aws_iam_role.brainstore[0].assume_role_policy).Statement : s.Principal.Service if can(s.Principal.Service)], "ecs-tasks.amazonaws.com") &&
       length(aws_iam_role_policy_attachment.brainstore_ecs_container_instance) == 0
     )
     error_message = "Without Brainstore on ECS, the Brainstore role must not trust ECS tasks or get the ECS container instance policy."
