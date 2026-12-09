@@ -258,8 +258,11 @@ resource "aws_iam_role_policy" "execute_command" {
 }
 
 # Sandbox-supplied IAM (MicroVM lifecycle, network connectors, optional PassRole).
+# Its lifetime follows the MicroVM infrastructure, not the selected backend: while
+# Loop switches to Sandbox Service, old tasks and a circuit-breaker rollback still
+# use this role to reach MicroVMs.
 resource "aws_iam_role_policy" "sandbox" {
-  count  = var.sandbox_service == null ? 1 : 0
+  count  = coalesce(var.create_sandbox_task_role_policy, var.sandbox_service == null) ? 1 : 0
   name   = "LoopRuntimeSandbox"
   role   = aws_iam_role.task.id
   policy = var.additional_task_role_policy_json

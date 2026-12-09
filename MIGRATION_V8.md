@@ -22,9 +22,9 @@ Pin the module to v8.0 and remove the [inputs v8 no longer accepts](#remove-thes
 | --- | --- |
 | Scheduled jobs (standard deployments) | If Braintrust operates the deployment in your AWS account, ask Braintrust Support to verify your bootstrap before planning. Check the Terraform deployer's Scheduler, EventBridge, IAM role-management and scoped `iam:PassRole` permissions. Check that the invocation roles' boundary and account policies allow each role to invoke its Lambda. Capture a baseline of each function's errors. [Update the bootstrap](#update-the-deployment-bootstrap) · [Permission list and simulations](#before-you-apply) |
 | Loop on v7 Lambda MicroVMs | In the **first v8 configuration**, set `create_sandbox_service = false`, `enable_sandbox_service = false`, and `create_loop_runtime_microvm = true`. Otherwise the defaults switch backends and remove the old infrastructure in one apply. Migrate the fleet separately after the upgrade. [Subnet, provider, quota and bootstrap checks](#before-you-upgrade-a-stack-with-loop) · [Staged cutover](#migrate-from-lambda-microvms) |
-| External EKS | Keep Helm in charge of the API and gateway. Choose an API role trust that matches how pods get credentials. Defer optional trust restrictions until after the upgrade. External EKS skips the Scheduler cutover. [Trust options](#external-eks-needs-an-api-role-trust) |
+| External EKS | If quarantine is enabled, upgrade the Helm-deployed API to v2.26.0 or newer and remove `QUARANTINE_INVOKE_ROLE` from its environment before upgrading the data-plane module. Keep Helm in charge of the API and gateway. Choose an API role trust that matches how pods get credentials. Defer optional trust restrictions until after the upgrade. External EKS skips the Scheduler cutover. [Trust options](#external-eks-needs-an-api-role-trust) |
 | Customer-supplied keys, policies, or tags | Check for module role ARN outputs fed back into module inputs, conflicting KMS statement IDs, and a custom `BraintrustDeploymentName` tag. Check the deployer can tag the API ALB listener where applicable. [Role ARN cycles](#dont-feed-a-role-arn-back-into-the-module) · [Policy and tag changes](#policy-sids-the-api-role-trust-and-tags) |
-| Older Braintrust service versions | Decide whether to roll services in this apply. To keep the current versions through the module upgrade, set the corresponding version overrides before planning. [Service versions](#braintrust-service-versions) |
+| Older Braintrust service versions | Decide whether to roll services in this apply. Pin components you intend to upgrade separately. On v8, keep the API at v2.26.0 or newer for quarantine calls. [Service versions](#braintrust-service-versions) |
 | Direct child-module calls | Check changed and removed child inputs before upgrading the caller. [Child-module changes](#if-you-call-a-child-module-directly) |
 
 Keep the optional [KMS freeze guard](#optional-kms-freeze-guard) disabled during this upgrade. Enable it in a separate apply after verifying that the key and alias have no planned changes.
@@ -37,6 +37,7 @@ Initialize the updated configuration and generate a plan using your [usual upgra
 | --- | --- |
 | Existing IAM roles and policies move into `module.iam` | The physical roles keep their names and identities. Policy documents, trust and tags can update in place. Stop if a moved role would be destroyed and recreated. |
 | Terraform deletes the obsolete `<deployment>-APIHandler-Lambdas` policy and removes legacy attachments | Expected after the v7 ECS cutover. The shared `APIHandlerRole` itself must survive because API ECS tasks still use it. |
+| Terraform deletes `<deployment_name>-QuarantineInvokeRole` | Expected with quarantine enabled. The API now invokes functions with its own role. During an ECS rollout, old tasks can fail quarantine calls until they drain. [Quarantine role removal](#the-quarantine-invoke-role-is-removed) |
 | Scheduler group, schedules and invocation roles are created | Expect three jobs, or four with the quarantine pruner. Each legacy rule is disabled after its replacement schedule exists. The legacy rules and targets remain in v8.0. |
 | API or gateway task revisions, Lambda versions, or Brainstore launch templates change | Check whether you also upgraded service versions. Budget time and capacity for that rollout. IAM address moves alone do not require it. |
 
@@ -157,6 +158,19 @@ These are in-place updates. None of them replaces a resource, republishes a Lamb
 - **The API ALB's HTTP listener gets the module's tags.** The deploying principal needs `elasticloadbalancing:AddTags` on listener ARNs.
 - **`BraintrustDeploymentName` is reserved.** It's now merged after `custom_tags`, so a caller tag can't change it. If your `custom_tags` sets `BraintrustDeploymentName` to anything other than `deployment_name`, expect a tag update on nearly every resource. IAM conditions and the KMS tag scope rely on that tag.
 
+#### The quarantine invoke role is removed
+
+With quarantine on, the API role already has `lambda:InvokeFunction` on functions tagged `BraintrustQuarantine = true`, through `<deployment_name>-APIHandlerQuarantinePolicy`. From Braintrust services v2.26.0, the API invokes quarantined functions with its own credentials and no longer assumes `<deployment_name>-QuarantineInvokeRole`. v8 pins v2.26.0, so the plan destroys these:
+
+- `<deployment_name>-QuarantineInvokeRole`, its inline policy `<deployment_name>-QuarantineInvokeRolePolicy`, and its `aws_iam_role_policies_exclusive`, at their v7 addresses under `module.services_common`.
+- The `QUARANTINE_INVOKE_ROLE` environment variable on the API ECS task definition and the QuarantineWarmup Lambda.
+
+The API service rolls onto the new task definition in the same apply. If the role is deleted before the old tasks drain, those tasks fail quarantined function calls until they are replaced.
+
+Don't set `braintrust_api_version_override` below v2.26.0 on v8. Older API versions call quarantined functions through the role, and the role no longer exists.
+
+**External EKS with quarantine: upgrade the API first.** The plan destroys the role on external EKS too, but Helm owns the API there, so this apply doesn't upgrade it. Before you apply v8, upgrade the Helm-deployed API to v2.26.0 or newer and remove `QUARANTINE_INVOKE_ROLE` from its environment. An older API keeps failing quarantined function calls after the apply, until you upgrade it.
+
 #### External EKS needs an API role trust
 
 The API role no longer trusts Lambda on external EKS, so an external-EKS stack now fails at plan time unless it sets one of these: `enable_eks_pod_identity = true`, `enable_eks_irsa = true` with `existing_eks_cluster_arn`, or `override_api_iam_role_trust_policy`. Set the one that matches how your pods get credentials.
@@ -181,7 +195,6 @@ This release moves these roles and the policies and attachments that belong to t
 | Shared API role | `<deployment_name>-APIHandlerRole` | `module.services_common.aws_iam_role.api_handler_role` | `module.iam.aws_iam_role.api_handler[0]` |
 | Brainstore role | `<deployment_name>-brainstore-ec2-role` | `module.services_common.aws_iam_role.brainstore_role` | `module.iam.aws_iam_role.brainstore[0]` |
 | Brainstore instance profile | `<deployment_name>-brainstore-instance-profile` | `module.brainstore[0].aws_iam_instance_profile.brainstore` | `module.iam.aws_iam_instance_profile.brainstore[0]` |
-| Quarantine invoke role | `<deployment_name>-QuarantineInvokeRole` | `module.services_common.aws_iam_role.quarantine_invoke_role[0]` | `module.iam.aws_iam_role.quarantine_invoke[0]` |
 | Quarantine function role | `<deployment_name>-QuarantineFunctionRole` | `module.services_common.aws_iam_role.quarantine_function_role[0]` | `module.iam.aws_iam_role.quarantine_function[0]` |
 | AutomationCron role | `<deployment_name>-AutomationCronRole` | `module.services[0].aws_iam_role.automation_cron_role` | `module.iam.aws_iam_role.automation_cron[0]` |
 | BillingCron role | `<deployment_name>-BillingCronRole` | `module.services[0].aws_iam_role.billing_cron` | `module.iam.aws_iam_role.billing_cron[0]` |
@@ -191,7 +204,7 @@ This release moves these roles and the policies and attachments that belong to t
 | Quarantine pruner role | `<deployment_name>-QuarantinePrunerRole` | `module.services[0].aws_iam_role.quarantine_pruner_role[0]` | `module.iam.aws_iam_role.quarantine_pruner[0]` |
 | Quarantine warmup role | `<deployment_name>-QuarantineWarmupRole` | `module.services[0].aws_iam_role.quarantine_warmup[0]` | `module.iam.aws_iam_role.quarantine_warmup[0]` |
 
-The shared API and Brainstore roles keep `ignore_changes = [name]`, so a stack with an older physical role name keeps it.
+The shared API, Brainstore and database monitoring roles keep `ignore_changes = [name]`, so a stack with an older physical role name keeps it.
 
 #### Scheduled jobs move to EventBridge Scheduler
 
@@ -286,7 +299,7 @@ If v8 pins newer service versions than your current v7 release, upgrading the mo
    brainstore_version_override     = "<current Brainstore tag>"
    ```
 
-3. Keep the pins when you upgrade the data-plane module to v8. Review the plan for unexpected version changes, apply, and verify service health.
+3. For v8, remove any API pin below v2.26.0 so the module uses its supported API version, or set a compatible newer pin. An older API cannot invoke quarantined functions once v8 removes the invoke role. Keep the other pins when you upgrade the data-plane module to v8. Review the plan for unexpected version changes, apply, and verify service health.
 4. When ready to roll out the v8 service versions, remove the temporary pins in a separate change. Keep any overrides you intend to manage independently. Review the resulting rollout and migration actions before applying.
 
 ## Scheduler cutover and upgrade recovery
@@ -538,7 +551,7 @@ enable_loop_runtime = true
    create_loop_runtime_microvm = true
    ```
 
-3. **Switch Loop.** New chats use Firecracker. Existing chats start fresh sandboxes; Lambda files and running processes are not migrated. Running MicroVMs keep their outbound path through Loop until step 4 removes them. The MicroVM infrastructure is still there, so setting `enable_sandbox_service = false` returns Loop to Lambda without recreating anything.
+3. **Switch Loop.** New chats use Firecracker. Existing chats start fresh sandboxes; Lambda files and running processes are not migrated. Running MicroVMs keep their outbound path through Loop until step 4 removes them. The MicroVM infrastructure and the Loop task role's MicroVM policy (`LoopRuntimeSandbox`) are still there, so old Loop tasks, an ECS rollback and setting `enable_sandbox_service = false` all reach Lambda without recreating anything.
 
    ```hcl
    create_sandbox_service      = true
@@ -614,6 +627,10 @@ existing_iam = {
 
 `override_iam_names` changes only the fields you list. Pass the same map to `modules/iam` in the standalone IAM configuration, so the names it creates are the names this module looks up. `existing_iam` takes an exact reference when a lookup by name isn't right. Each reference is read back and checked like a name. The keys are `role.<key>`, using the keys in [Role keys](#role-keys), and `instance_profile.brainstore`. `role.default` isn't a key, because a standalone run doesn't create that role.
 
+The standalone IAM module preserves existing names for `api_handler`, `brainstore` and `db_monitoring`. If changing `deployment_name` or adding, changing or removing a name override would rename one of these roles, the plan fails and reports its current name. Use names known at plan time so you see this check before applying.
+
+For an intentional rename, schedule a maintenance window. Explicitly replace the affected `aws_iam_role` in the standalone IAM configuration with `terraform apply -replace=<resource-address>`, then immediately apply the data-plane configuration with the matching name. Workloads can lose access between applies because they still reference the old ARN. Renaming other roles also replaces them.
+
 ### Role keys
 
 | Key | Role | Needed when |
@@ -621,7 +638,7 @@ existing_iam = {
 | `api_handler` | `<deployment_name>-APIHandlerRole` | Always |
 | `api_ecs_task_execution` | `<deployment_name>-api-ecs-task-exec` | Always, with ECS |
 | `brainstore` | `<deployment_name>-brainstore-ec2-role` | Always. The instance profile `<deployment_name>-brainstore-instance-profile` is `instance_profile.brainstore`. |
-| `quarantine_invoke`, `quarantine_function` | `<deployment_name>-QuarantineInvokeRole`, `<deployment_name>-QuarantineFunctionRole` | Quarantine on |
+| `quarantine_function` | `<deployment_name>-QuarantineFunctionRole` | Quarantine on |
 | `gateway_task_execution`, `gateway_task` | `<deployment_name>-gateway-task-exec`, `<deployment_name>-gateway-task` | Always |
 | `db_monitoring` | `<deployment_name>-db-monitoring` | Always |
 | `brainstore_deployment_waiter` | `<deployment_name>-brainstore-deployment` | Always |
@@ -668,7 +685,7 @@ The hashed inputs and this canonicalization are part of the module's interface f
 
 What these checks don't cover:
 
-- A hashed input that is unknown at plan time, because its resource has a pending change, defers only this check. It runs during the apply, after that change, and can fail with other changes already made. A lookup is still deferred when its own arguments are unknown, for example when `override_iam_names` or `existing_iam` values come from resources created in the same apply. Then every check on that lookup, the ownership checks included, runs at apply.
+- A hashed input that is unknown at plan time, because its resource has a pending change, defers only this check. It runs during the apply, after that change, and can fail with other changes already made. A lookup is still deferred when its own arguments are unknown, for example when `override_iam_names` or `existing_iam` values come from resources created in the same apply. Then every check on that lookup, the ownership checks included, runs at apply. Other inputs that external mode accepts can come from resources in the same apply, such as a WAF ACL or a certificate, without deferring the lookups. The inputs that external mode requires to be null or empty must be literals: an expression that references a resource defers the lookups even when it evaluates to null.
 - `depends_on` on your call to this module. Whenever that dependency has pending changes, Terraform defers the role lookups to the apply, and with them the region, hash and ownership checks, so a mismatch is reported only after other changes have started. Don't put `depends_on` on the module call.
 - The hash covers inputs, not policy content. A policy that someone edited by hand after the standalone apply passes. So do two module versions that render different policies from the same inputs, which is why both calls must use the same version.
 - Copying the tags onto roles that were built from other inputs.
@@ -903,7 +920,7 @@ Removed outputs. `services-common` no longer creates these roles, so its outputs
 | `services-common` | `api_handler_role_name` | `role_names["api_handler"]`. This is the default name. A live role can keep an older physical name, so take the name from the ARN output if you need the live one. |
 | `services-common` | `brainstore_iam_role_arn` | `brainstore_role_arn` |
 | `services-common` | `brainstore_iam_role_name` | `brainstore_instance_profile_arn`, which now carries the wait for the Brainstore policies. `role_names["brainstore"]` gives the default role name. A live role can keep an older physical name, so take the name from `brainstore_role_arn` if you need the live one. |
-| `services-common` | `quarantine_invoke_role_arn` | `quarantine_invoke_role_arn` |
+| `services-common` | `quarantine_invoke_role_arn` | None. The role is removed (see [The quarantine invoke role is removed](#the-quarantine-invoke-role-is-removed)). |
 | `services-common` | `quarantine_function_role_arn` | `quarantine_function_role_arn` |
 
 **Note** - The `moved` blocks live in the root module's `moved_state.tf`, and Terraform applies them only to the root module's own addresses. If you call a child module directly, your state has the old addresses and the root blocks don't reach them. Add your own `moved` blocks that map each old address to wherever you create the resource now, or the next apply destroys and recreates it. The root module's `moved_state.tf` is the complete list of addresses to move. The table above has one row per role, but each role also has policies and attachments that need their own blocks.

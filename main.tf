@@ -469,7 +469,6 @@ module "services" {
   api_security_group_id               = module.services_common.api_security_group_id
   function_tools_secret_key           = local.function_secret_key
   service_token_secret_key            = local.service_token_secret_key
-  quarantine_invoke_role_arn          = module.iam.quarantine_invoke_role_arn
   quarantine_function_role_arn        = module.iam.quarantine_function_role_arn
   quarantine_lambda_security_group_id = module.services_common.quarantine_lambda_security_group_id
   custom_tags                         = local.all_custom_tags
@@ -724,7 +723,8 @@ module "loop_runtime_ecs" {
     kubernetes_ca         = module.sandbox_service[0].kubernetes_ca
   } : null
   sandbox_env_vars                 = var.enable_sandbox_service ? {} : module.loop_runtime_sandbox_aws_microvm[0].sandbox_env_vars
-  additional_task_role_policy_json = var.enable_sandbox_service ? jsonencode({ Version = "2012-10-17", Statement = [] }) : module.loop_runtime_sandbox_aws_microvm[0].task_role_policy_json
+  create_sandbox_task_role_policy  = local.create_loop_runtime_microvm
+  additional_task_role_policy_json = local.create_loop_runtime_microvm ? module.loop_runtime_sandbox_aws_microvm[0].task_role_policy_json : jsonencode({ Version = "2012-10-17", Statement = [] })
 
   database_url_secret_arn     = local.database_url_secret_arn
   redis_url_secret_arn        = module.redis.redis_url_secret_arn
@@ -889,7 +889,6 @@ module "api_ecs" {
     local.quarantine_vpc_private_subnet_2_id,
     local.quarantine_vpc_private_subnet_3_id
   ] : []
-  quarantine_invoke_role_arn          = module.iam.quarantine_invoke_role_arn
   quarantine_function_role_arn        = module.iam.quarantine_function_role_arn
   quarantine_lambda_security_group_id = module.services_common.quarantine_lambda_security_group_id
   quarantine_proxy_url                = var.enable_private_dataplane ? null : local.api_ecs_quarantine_proxy_url
@@ -1105,7 +1104,6 @@ resource "terraform_data" "iam_ownership_mode" {
     module.iam.gateway_task_role_arn,
     module.iam.migrate_database_role_arn,
     module.iam.quarantine_function_role_arn,
-    module.iam.quarantine_invoke_role_arn,
     module.iam.quarantine_pruner_role_arn,
     module.iam.quarantine_pruner_schedule_role_arn,
     module.iam.quarantine_warmup_role_arn,
@@ -1117,6 +1115,60 @@ resource "terraform_data" "iam_ownership_mode" {
     postcondition {
       condition     = self.output == var.create_iam
       error_message = "create_iam can't change on a stack that has already applied this module. See MIGRATION_V8.md."
+    }
+  }
+}
+
+# Cross-input checks for external IAM mode that can't be variable validations. A
+# validation on create_iam that reads another input makes create_iam depend on
+# whatever produces that input, and modules/iam reads create_iam. When the caller
+# creates that input in the same apply, every external role lookup then waits for
+# it and runs at apply, with its checks. Nothing depends on this resource, so its
+# preconditions defer nothing. The run
+# reads_external_roles_at_plan_with_caller_created_inputs and
+# scripts/check-external-mode-plan fail if a lookup moves to apply.
+#
+# Don't add a validation that reads an input a caller can create in the same apply
+# to any input that modules/iam's lookups read, or that one of their validations
+# reads, such as create_iam or enable_private_dataplane. Put the check here. The
+# tradeoff is that a condition unknown at plan fails at apply, after the changes
+# that don't wait for this resource, and a -target run that skips it skips the check.
+resource "terraform_data" "external_iam_requirements" {
+  count = var.create_iam ? 0 : 1
+
+  lifecycle {
+    precondition {
+      condition     = !var.enable_quarantine_vpc || var.existing_quarantine_vpc_id != null
+      error_message = "create_iam = false doesn't support a managed quarantine VPC. Set existing_quarantine_vpc_id and the three existing quarantine private subnet IDs."
+    }
+    precondition {
+      condition     = !(var.main_vpc_flow_log.enabled || var.quarantine_vpc_flow_log.enabled)
+      error_message = "create_iam = false doesn't support module-managed Flow Logs. S3 delivery needs the bucket policy before the flow log exists."
+    }
+  }
+}
+
+# Cross-input checks for private mode that can't be variable validations, for the
+# same reason as above: modules/iam reads enable_private_dataplane, and the ALB
+# certificate, CloudFront certificate or WAF ACL are often created in the same apply.
+resource "terraform_data" "private_dataplane_requirements" {
+  count = var.enable_private_dataplane ? 1 : 0
+
+  lifecycle {
+    precondition {
+      condition = (
+        try(trimspace(var.braintrust_api_alb_custom_domain) != "", false) &&
+        try(trimspace(var.braintrust_api_alb_certificate_arn) != "", false)
+      )
+      error_message = "Private mode requires braintrust_api_alb_custom_domain and braintrust_api_alb_certificate_arn."
+    }
+    precondition {
+      condition     = var.quarantine_proxy_url == null
+      error_message = "quarantine_proxy_url must be null in private mode. Private mode uses create_quarantine_api_access for the API endpoint."
+    }
+    precondition {
+      condition     = var.custom_domain == null && var.custom_certificate_arn == null && var.waf_acl_id == null
+      error_message = "Private mode does not support CloudFront domain, certificate, or WAF inputs. Private mode requires the API ALB domain and certificate inputs."
     }
   }
 }

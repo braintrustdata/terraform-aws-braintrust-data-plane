@@ -229,10 +229,6 @@ override_resource {
   values = { arn = "arn:aws:iam::123456789012:role/mock-services-common-quarantine-function" }
 }
 override_resource {
-  target = module.iam.aws_iam_role.quarantine_invoke[0]
-  values = { arn = "arn:aws:iam::123456789012:role/mock-services-common-quarantine-invoke" }
-}
-override_resource {
   target = module.iam.aws_iam_policy.api_handler[0]
   values = { arn = "arn:aws:iam::123456789012:policy/mock-services-common-api-handler" }
 }

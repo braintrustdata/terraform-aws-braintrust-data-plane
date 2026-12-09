@@ -24,6 +24,13 @@ resource "aws_iam_role" "db_monitoring" {
     # Some live stacks have an older physical name. Wire consumers to this
     # resource's attributes, never to role_names, so they keep that name.
     ignore_changes = [name]
+
+    # ignore_changes keeps a renamed role's old name, while the stack that looks it
+    # up uses the new one. Only the managed call needs to keep older names.
+    postcondition {
+      condition     = local.is_managed_call || self.name == local.role_names.db_monitoring
+      error_message = "The database monitoring role is named ${self.name} in AWS, but this call names it ${local.role_names.db_monitoring}. A name change alone doesn't rename the role. Set override_iam_names[\"role.db_monitoring\"].name to ${self.name}, or replace aws_iam_role.db_monitoring[0] to rename it."
+    }
   }
 
   tags = local.iam_tags

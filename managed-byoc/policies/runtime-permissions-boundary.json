@@ -193,6 +193,76 @@
           "sts:ExternalId": "bt:*"
         }
       }
+    },
+    {
+      "Action": "route53:ChangeResourceRecordSets",
+      "Condition": {
+        "ArnLike": {
+          "aws:PrincipalArn": "arn:<AWS_PARTITION>:iam::<AWS_ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*-sandbox-*"
+        },
+        "ForAllValues:StringLike": {
+          "route53:ChangeResourceRecordSetsNormalizedRecordNames": "*.<MANAGED_RESOURCE_PREFIX>*.sandbox.internal"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:<AWS_PARTITION>:route53:::hostedzone/*",
+      "Sid": "SandboxDnsRecords"
+    },
+    {
+      "Action": [
+        "autoscaling:SetDesiredCapacity",
+        "autoscaling:SuspendProcesses",
+        "autoscaling:TerminateInstanceInAutoScalingGroup"
+      ],
+      "Condition": {
+        "ArnLike": {
+          "aws:PrincipalArn": "arn:<AWS_PARTITION>:iam::<AWS_ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*-sandbox-*"
+        },
+        "StringLike": {
+          "autoscaling:ResourceTag/eks:cluster-name": "<MANAGED_RESOURCE_PREFIX>*-sandbox"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:<AWS_PARTITION>:autoscaling:<AWS_REGION>:<AWS_ACCOUNT_ID>:autoScalingGroup:*:autoScalingGroupName/*",
+      "Sid": "SandboxNodeScaling"
+    },
+    {
+      "Action": "secretsmanager:PutSecretValue",
+      "Condition": {
+        "ArnLike": {
+          "aws:PrincipalArn": "arn:<AWS_PARTITION>:iam::<AWS_ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*-sandbox-*"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:<AWS_PARTITION>:secretsmanager:<AWS_REGION>:<AWS_ACCOUNT_ID>:secret:<MANAGED_RESOURCE_PREFIX>*-sandbox-*",
+      "Sid": "SandboxTlsWrites"
+    },
+    {
+      "Action": [
+        "autoscaling:Describe*",
+        "ec2:GetInstanceTypesFromInstanceRequirements",
+        "ecr-public:GetAuthorizationToken",
+        "eks:DescribeNodegroup",
+        "route53:List*",
+        "sts:GetServiceBearerToken"
+      ],
+      "Condition": {
+        "ArnLike": {
+          "aws:PrincipalArn": "arn:<AWS_PARTITION>:iam::<AWS_ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*-sandbox-*"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "*",
+      "Sid": "SandboxReads"
+    },
+    {
+      "Action": "s3express:CreateSession",
+      "Effect": "Allow",
+      "Resource": [
+        "arn:<AWS_PARTITION>:s3express:<AWS_REGION>:<AWS_ACCOUNT_ID>:bucket/<MANAGED_RESOURCE_PREFIX>*-brainstore-<AWS_ACCOUNT_ID>--*--x-s3",
+        "arn:<AWS_PARTITION>:s3express:<AWS_REGION>:<AWS_ACCOUNT_ID>:accesspoint/<MANAGED_RESOURCE_PREFIX>*-usage--*--xa-s3"
+      ],
+      "Sid": "AllowBrainstoreExpressSessions"
     }
   ]
 }

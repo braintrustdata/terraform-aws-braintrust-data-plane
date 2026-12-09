@@ -66,9 +66,11 @@ The manifest doesn't cover everything that grants access to your account. It lea
 | `${role:<key>}` | A role the module creates. |
 | `${binding:<name>}` | A value AWS assigns at apply time that isn't a module input, such as a bucket or log group the module creates. |
 
+Two `${input:...}` placeholders aren't exactly what you set. `${input:brainstore_locks_s3_path}` is that path without its leading slash, so the default `/locks` shows up as `locks`. `${input:sandbox_service_chart_object_arn}` is the Sandbox Service chart that the release pins in a Braintrust bucket, which the root module passes to the VPC module, not a value you supply.
+
 **Note** - An `arn:aws:` in the manifest marks a hardcoded partition. The generator uses a mock partition, so every ARN the module builds from the real one shows `arn:${input:partition}:`, and the literal `arn:aws:` ones are the places that would need a change to support GovCloud or China.
 
-The files aren't committed. Run `mise run manifest` to generate them in the repository root. It also runs all the manifest's checks: every statement has a valid Sid, every policy resource is covered by a profile, nothing from the mock inputs is left in a document, and two runs give the same output.
+The files aren't committed. Run `mise run manifest` to generate them in the repository root. It also runs all the manifest's checks: every statement has a valid Sid, every policy resource is covered by a profile, every input of those modules is set by a profile or exempted with a reason, nothing from the mock inputs is left in a document, and two runs give the same output.
 
 ## Brainstore license secret
 

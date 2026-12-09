@@ -97,6 +97,13 @@ resource "aws_iam_role" "api_handler" {
       condition     = var.override_api_iam_role_trust_policy != null || length(local.api_handler_trust_statements) > 0
       error_message = "The shared API role's trust has no statements. External EKS needs a trust for it: set enable_eks_pod_identity = true, set enable_eks_irsa = true with existing_eks_cluster_arn (eks_cluster_arn when you call modules/iam directly), or set override_api_iam_role_trust_policy."
     }
+
+    # ignore_changes keeps a renamed role's old name, while the stack that looks it
+    # up uses the new one. Only the managed call needs to keep older names.
+    postcondition {
+      condition     = local.is_managed_call || self.name == local.role_names.api_handler
+      error_message = "The shared API role is named ${self.name} in AWS, but this call names it ${local.role_names.api_handler}. A name change alone doesn't rename the role. Set override_iam_names[\"role.api_handler\"].name to ${self.name}, or replace aws_iam_role.api_handler[0] to rename it."
+    }
   }
 }
 

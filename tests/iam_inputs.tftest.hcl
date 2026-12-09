@@ -69,7 +69,6 @@ run "plans_standalone_call_without_created_resources" {
       && length(aws_iam_role.brainstore) == 1
       && length(aws_iam_role.brainstore_deployment_waiter) == 1
       && length(aws_iam_role.db_monitoring) == 1
-      && length(aws_iam_role.quarantine_invoke) == 1
       && length(aws_iam_role.quarantine_function) == 1
       && length(aws_iam_role.automation_cron) == 1
       && length(aws_iam_role.billing_cron) == 1
@@ -109,7 +108,6 @@ run "tags_standalone_resources_with_customer_owner" {
         aws_iam_role.gateway_task[0].tags,
         aws_iam_role.api_handler[0].tags,
         aws_iam_role.brainstore[0].tags,
-        aws_iam_role.quarantine_invoke[0].tags,
         aws_iam_role.quarantine_function[0].tags,
         aws_iam_policy.api_handler[0].tags,
         aws_iam_policy.api_handler_quarantine[0].tags,
@@ -249,7 +247,7 @@ run "resolves_default_names_when_both_maps_are_empty" {
 
   assert {
     condition = toset(keys(data.aws_iam_role.external)) == toset([
-      "api_handler", "api_ecs_task_execution", "brainstore", "quarantine_invoke", "quarantine_function",
+      "api_handler", "api_ecs_task_execution", "brainstore", "quarantine_function",
       "gateway_task_execution", "gateway_task", "db_monitoring", "brainstore_deployment_waiter",
       "automation_cron", "billing_cron", "catchup_etl", "migrate_database", "quarantine_pruner", "quarantine_warmup",
       "automation_cron_schedule", "billing_cron_schedule", "catchup_etl_schedule", "quarantine_pruner_schedule",
@@ -282,7 +280,7 @@ run "looks_up_only_the_roles_that_the_enabled_features_need" {
   }
 
   assert {
-    condition     = !contains(keys(data.aws_iam_role.external), "quarantine_invoke") && !contains(keys(data.aws_iam_role.external), "quarantine_pruner_schedule")
+    condition     = !contains(keys(data.aws_iam_role.external), "quarantine_function") && !contains(keys(data.aws_iam_role.external), "quarantine_pruner_schedule")
     error_message = "A role whose feature is off must not be looked up."
   }
 }
@@ -875,7 +873,6 @@ run "tags_standalone_roles_with_region_and_inputs_hash" {
         aws_iam_role.gateway_task[0].tags,
         aws_iam_role.api_handler[0].tags,
         aws_iam_role.brainstore[0].tags,
-        aws_iam_role.quarantine_invoke[0].tags,
         aws_iam_role.quarantine_function[0].tags,
         aws_iam_policy.api_handler[0].tags,
         aws_iam_policy.api_handler_quarantine[0].tags,
