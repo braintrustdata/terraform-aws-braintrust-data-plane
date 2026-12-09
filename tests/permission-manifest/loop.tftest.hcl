@@ -177,6 +177,7 @@ run "loop_runtime_ecs" {
     diagnostics_transcript_log_group_name    = "/braintrust-byoc/bt-manifest/diagnostics"
     create_sandbox_task_role_policy          = true
     additional_task_role_policy_json         = run.loop_microvm.task_role_policy_json
+    brainstore_locks_s3_path                 = "/custom-locks"
     function_secret_keys_secret_arn          = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf"
     service_token_secret_arn                 = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf"
   }
@@ -211,6 +212,7 @@ run "loop_runtime_ecs_sandbox_service" {
   variables {
     deployment_name                          = "bt-manifest"
     kms_key_arn                              = "arn:aws-manifest:kms:us-east-1:123456789012:key/test"
+    brainstore_locks_s3_path                 = "/custom-locks"
     vpc_id                                   = "vpc-0123456789abcdef0"
     private_subnet_ids                       = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
     ecs_cluster_arn                          = "arn:aws-manifest:ecs:us-east-1:123456789012:cluster/bt-manifest"

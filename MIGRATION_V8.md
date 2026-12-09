@@ -157,7 +157,7 @@ This release moves these roles and the policies and attachments that belong to t
 | Quarantine pruner role | `<deployment_name>-QuarantinePrunerRole` | `module.services[0].aws_iam_role.quarantine_pruner_role[0]` | `module.iam.aws_iam_role.quarantine_pruner[0]` |
 | Quarantine warmup role | `<deployment_name>-QuarantineWarmupRole` | `module.services[0].aws_iam_role.quarantine_warmup[0]` | `module.iam.aws_iam_role.quarantine_warmup[0]` |
 
-The shared API and Brainstore roles keep `ignore_changes = [name]`, so a stack with an older physical role name keeps it.
+The shared API, Brainstore and database monitoring roles keep `ignore_changes = [name]`, so a stack with an older physical role name keeps it.
 
 The gateway Terraform files also split into `security-groups.tf` and `cloudwatch.tf` inside `modules/gateway-ecs`. That's a file move only, and no addresses change.
 
@@ -571,6 +571,8 @@ existing_iam = {
 
 `override_iam_names` changes only the fields you list. Pass the same map to `modules/iam` when your security team runs it, so the names it creates are the names this module looks up. `existing_iam` takes an exact reference when a lookup by name isn't right. Each reference is read back and checked like a name. The keys are `role.<key>`, using the keys in [Role keys](#role-keys), and `instance_profile.brainstore`. `role.default` isn't a key, because a standalone run doesn't create that role.
 
+Once your security team's standalone run has created the `api_handler`, `brainstore` and `db_monitoring` roles, a name change alone doesn't rename them. The module keeps their names in place, because some managed stacks run with older names. So when a standalone plan would give one of these roles a different name, through a changed, added or removed override or a new `deployment_name`, it fails with a message that names the role's current name. To rename one on purpose, replace its `aws_iam_role` resource with `terraform apply -replace`. The new role gets a new ARN, and the data-plane stack's workloads keep using the deleted one until that stack applies, so plan for an outage between the two applies. Renaming any other role replaces it the same way. Keep these names known at plan time: a name that comes from a resource in the same apply moves this check to the apply.
+
 ### Role keys
 
 | Key | Role | Needed when |
@@ -625,7 +627,7 @@ The hashed inputs and this canonicalization are part of the module's interface f
 
 What these checks don't cover:
 
-- A hashed input that is unknown at plan time, because its resource has a pending change, defers only this check. It runs during the apply, after that change, and can fail with other changes already made. A lookup is still deferred when its own arguments are unknown, for example when `override_iam_names` or `existing_iam` values come from resources created in the same apply. Then every check on that lookup, the ownership checks included, runs at apply.
+- A hashed input that is unknown at plan time, because its resource has a pending change, defers only this check. It runs during the apply, after that change, and can fail with other changes already made. A lookup is still deferred when its own arguments are unknown, for example when `override_iam_names` or `existing_iam` values come from resources created in the same apply. Then every check on that lookup, the ownership checks included, runs at apply. Other inputs that external mode accepts can come from resources in the same apply, such as a WAF ACL or a certificate, without deferring the lookups. The inputs that external mode requires to be null or empty must be literals: an expression that references a resource defers the lookups even when it evaluates to null.
 - `depends_on` on your call to this module. Whenever that dependency has pending changes, Terraform defers the role lookups to the apply, and with them the region, hash and ownership checks, so a mismatch is reported only after other changes have started. Don't put `depends_on` on the module call.
 - The hash covers inputs, not policy content. A policy that someone edited by hand after the standalone apply passes. So do two module versions that render different policies from the same inputs, which is why both calls must use the same version.
 - Copying the tags onto roles that were built from other inputs.

@@ -231,6 +231,27 @@ run "plans_greenfield_stack_with_customer_tagged_roles" {
   }
 }
 
+# Every caller-supplied input comes from a resource that the caller creates in the
+# same apply. The role lookups must still read at plan time, which leaves these
+# outputs known. scripts/check-external-mode-plan also fails on any module.iam data
+# source that this plan reads during apply.
+run "reads_external_roles_at_plan_with_caller_created_inputs" {
+  command = plan
+
+  module { source = "./tests/fixtures/external-iam-caller-created-inputs" }
+
+  providers = {
+    aws    = aws
+    http   = http
+    random = random
+  }
+
+  assert {
+    condition     = module.dataplane.quarantine_function_role_arn == "arn:aws:iam::123456789012:role/mock"
+    error_message = "The external role lookups must read at plan time when the caller creates the module's inputs in the same apply."
+  }
+}
+
 # Rejections. Each one names the input that the message tells the caller to change.
 
 run "rejects_external_eks_in_external_mode" {
@@ -289,7 +310,7 @@ run "rejects_flow_logs_in_external_mode" {
     }
   }
 
-  expect_failures = [var.create_iam]
+  expect_failures = [terraform_data.external_iam_requirements]
 }
 
 run "rejects_managed_main_vpc_in_external_mode" {
@@ -309,7 +330,22 @@ run "rejects_managed_quarantine_vpc_in_external_mode" {
     existing_quarantine_vpc_id = null
   }
 
-  expect_failures = [var.create_iam]
+  # existing_quarantine_vpc_id is a hashed input, so every lookup carries the hash for
+  # it. The check is a precondition now, so the plan reaches the lookups' hash check.
+  override_data {
+    target = module.iam.data.aws_iam_role.external
+    values = {
+      arn  = "arn:aws:iam::123456789012:role/mock"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "ae1760146bbb5598004751328ca9fc173974297ea4c50fb103ed79de3aabc95e"
+      }
+    }
+  }
+
+  expect_failures = [terraform_data.external_iam_requirements]
 }
 
 run "rejects_public_quarantine_privatelink_in_external_mode" {
