@@ -1055,6 +1055,18 @@ locals {
           ]
         })
       }
+      "/integrations/{integration}/status" = {
+        for method in ["get", "options"] : method => merge(local.snippet_api_json_text_method, {
+          parameters = [
+            {
+              name     = "integration"
+              in       = "path"
+              required = true
+              type     = "string"
+            }
+          ]
+        })
+      }
       "/simulations" = {
         for method in ["options", "post"] : method => local.snippet_api_json_text_method
       }
