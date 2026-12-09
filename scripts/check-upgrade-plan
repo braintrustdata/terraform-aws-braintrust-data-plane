@@ -163,16 +163,18 @@ SELF_TEST_MUTATIONS = [
         plan_runs=STANDARD_PLAN_RUNS,
         rejected_addresses=["module.services[0].aws_lambda_function.catchup_etl"],
     ),
-    # The database exists in every run, external EKS included, and nothing in the
-    # allow-lists permits an aws_db_instance update. The monitoring and Brainstore
-    # roles have their own mock ARNs, so the swap shows as a monitoring_role_arn change.
+    # The database exists in every run, external EKS included. create_database
+    # addresses it at module.database[0]. The release allow-list permits an
+    # apply_immediately update, and a monitoring_role_arn change still fails that
+    # entry. The monitoring and Brainstore roles have their own mock ARNs, so the
+    # swap shows as a monitoring_role_arn change.
     Mutation(
         module="database",
         attribute="monitoring_role_arn",
         correct="module.iam.db_monitoring_role_arn",
         wrong="module.iam.brainstore_role_arn",
         plan_runs=ALL_PLAN_RUNS,
-        rejected_addresses=["module.database.aws_db_instance.main"],
+        rejected_addresses=["module.database[0].aws_db_instance.main"],
     ),
 ]
 

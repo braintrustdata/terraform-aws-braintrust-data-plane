@@ -218,6 +218,7 @@ resource "aws_iam_role_policy" "bastion" {
         Resource = [var.kms_key_arn]
       }
       ], var.database_credentials_kms_key_arn == null ? [] : [{
+        Sid      = "AllowKMSDecryptDatabaseCredentialsKeyForSecretsManager"
         Effect   = "Allow"
         Action   = "kms:Decrypt"
         Resource = var.database_credentials_kms_key_arn
