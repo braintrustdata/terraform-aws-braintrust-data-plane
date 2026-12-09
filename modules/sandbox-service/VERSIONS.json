@@ -2,5 +2,5 @@
   "sandbox-service": "public.ecr.aws/braintrust/sandbox-service:8858c8433ab56e9b85eb9f5570523aadefec143b",
   "sandbox-image": "public.ecr.aws/braintrust/codex-runtime@sha256:6e0b80ccb9c38af35f029864a3c2503b5aba6fd0dee271ad0ca63a83287ae408",
   "chart": "oci://public.ecr.aws/braintrust/helm/sandbox-service",
-  "chart-version": "0.0.0-8858c8433ab56e9b85eb9f5570523aadefec143b"
+  "chart-version": "0.1.0-8858c8433ab56e9b85eb9f5570523aadefec143b"
 }

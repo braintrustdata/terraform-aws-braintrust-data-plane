@@ -11,7 +11,7 @@ Usage: lock-sandbox-service-versions <version> [--check]
 workflow published the images under in public.ecr.aws/braintrust.
 
 The release workflow pushes the chart to public.ecr.aws/braintrust/helm/sandbox-service
-as 0.0.0-<commit SHA>, and also as X.Y.Z for a vX.Y.Z tag. The script checks
+as 0.1.0-<commit SHA>, and also as X.Y.Z for a vX.Y.Z tag. The script checks
 that the chart and worker image exist and pins the guest image by the digest its
 tag resolves to.
 
@@ -41,8 +41,8 @@ MANIFEST_TYPES = ", ".join([
 
 
 def chart_version(version: str) -> str:
-    # The release workflow publishes 0.0.0-<SHA> for a commit and X.Y.Z for a vX.Y.Z tag.
-    return f"0.0.0-{version}" if re.fullmatch(r"[0-9a-f]{40}", version) else version.removeprefix("v")
+    # The release workflow publishes 0.1.0-<SHA> for a commit and X.Y.Z for a vX.Y.Z tag.
+    return f"0.1.0-{version}" if re.fullmatch(r"[0-9a-f]{40}", version) else version.removeprefix("v")
 
 
 def manifest(repository: str, reference: str, token: str) -> http.client.HTTPResponse:
