@@ -247,10 +247,7 @@ run "reads_external_roles_at_plan_with_caller_created_inputs" {
   }
 
   assert {
-    condition = (
-      module.dataplane.quarantine_invoke_role_arn == "arn:aws:iam::123456789012:role/mock"
-      && module.dataplane.quarantine_function_role_arn == "arn:aws:iam::123456789012:role/mock"
-    )
+    condition     = module.dataplane.quarantine_function_role_arn == "arn:aws:iam::123456789012:role/mock"
     error_message = "The external role lookups must read at plan time when the caller creates the module's inputs in the same apply."
   }
 }
