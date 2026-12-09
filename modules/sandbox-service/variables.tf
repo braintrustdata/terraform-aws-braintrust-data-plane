@@ -3,6 +3,11 @@ variable "deployment_name" {
   description = "Deployment name used for resource names and tags."
 }
 
+variable "version_tag" {
+  type        = string
+  description = "Braintrust release tag or commit SHA shared with Loop Runtime, including any caller version override."
+}
+
 variable "vpc_id" {
   type        = string
   description = "Main data-plane VPC, managed by the root module or supplied by the caller."

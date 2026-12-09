@@ -62,6 +62,7 @@ run "sandbox_service_cluster_and_installer" {
   module { source = "./modules/sandbox-service" }
 
   variables {
+    version_tag                           = "v2.24.0"
     deployment_name                       = "bt-manifest"
     vpc_id                                = "vpc-0123456789abcdef0"
     private_subnet_ids                    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1", "subnet-0123456789abcdef2"]

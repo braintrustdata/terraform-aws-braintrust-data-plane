@@ -641,6 +641,8 @@ module "sandbox_service" {
   source = "./modules/sandbox-service"
   count  = local.create_sandbox_service ? 1 : 0
 
+  version_tag = local.loop_runtime_version
+
   deployment_name = var.deployment_name
   vpc_id          = local.main_vpc_id
   private_subnet_ids = var.create_vpc ? module.main_vpc[0].sandbox_private_subnet_ids : [
