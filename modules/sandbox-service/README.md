@@ -55,7 +55,7 @@ Amazon-provided DNS or instance metadata. Use dedicated subnet ranges with
 enough free addresses for worker nodes and CNI allocations.
 
 Existing VPCs must provide DNS support and outbound connectivity to image
-registries, AWS APIs, the regional `braintrust-cf-*` artifact bucket and
+registries, AWS APIs, the regional `braintrust-assets-*` artifact bucket and
 `get.helm.sh` for the release function. The TLS function runs outside the VPC
 and downloads its pinned wheels from `files.pythonhosted.org`. A restricted
 module-managed S3 endpoint permits reads of the pinned chart automatically.

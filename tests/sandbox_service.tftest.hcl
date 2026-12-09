@@ -99,7 +99,7 @@ run "private_cluster_and_safe_worker_release" {
 
   assert {
     condition = (
-      data.http.release.url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/braintrust-${var.version_tag}.yaml" &&
+      data.http.release.url == "https://braintrust-assets-us-east-1.s3.amazonaws.com/braintrust-${var.version_tag}.yaml" &&
       jsondecode(aws_lambda_invocation.release.input).chart_url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/062fbf5e1090e1f624eda6d6f9dfe7af05921e3d90a6405d330feb7866775ad2/sandbox-service-0.1.0.tgz" &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.image == "public.ecr.aws/braintrust/sandbox-service:053f8aef2ad66bb17ef868e35e0c3f9263e05c93" &&
       output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime@sha256:6d7c649f35f335377d48fadd9b251e4ad4987d03427cc9ea730b87024c0811b5"
@@ -385,7 +385,7 @@ run "release_override_updates_the_whole_artifact_bundle" {
   }
   assert {
     condition = (
-      data.http.release.url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/braintrust-v2.24.0-custom.yaml" &&
+      data.http.release.url == "https://braintrust-assets-us-east-1.s3.amazonaws.com/braintrust-v2.24.0-custom.yaml" &&
       jsondecode(aws_lambda_invocation.release.input).chart_url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/chart.tgz" &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.image == "public.ecr.aws/braintrust/sandbox-service:custom" &&
       output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime:custom" &&

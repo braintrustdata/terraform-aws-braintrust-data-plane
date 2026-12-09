@@ -25,7 +25,7 @@ locals {
   cluster_name         = "${var.deployment_name}-sandbox"
   namespace            = "braintrust-sandbox"
   hostname             = "nodes.${var.deployment_name}.sandbox.internal"
-  artifact_bucket      = "braintrust-cf-${data.aws_region.current.region}"
+  artifact_bucket      = "braintrust-assets-${data.aws_region.current.region}"
   helm_values = {
     hostname              = local.hostname
     image                 = local.versions["sandbox-service"]
