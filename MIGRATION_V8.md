@@ -97,6 +97,8 @@ On a stack set up as above, the plan shows:
 
 No API ECS, gateway, Brainstore, database, or Redis resources are replaced.
 
+Leave `create_code_bundle_s3_bucket` unset. An existing stack already has a module-managed code bundle bucket, including every stack that never set this input. Setting it to `false` on this upgrade destroys that bucket. See [Existing code bundle bucket](README.md#existing-code-bundle-bucket).
+
 If your stack runs older Braintrust services than v8 pins (v2.26.0), the plan also moves them to that version. That updates the API ECS and gateway task definitions and the Brainstore launch templates, so the API and gateway services roll and the Brainstore instances are replaced, as in any version upgrade. Budget the time and temporary capacity for that rollout.
 
 CloudFront `/v1/proxy` always routes to the private gateway, never to the API ECS load balancer.

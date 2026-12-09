@@ -218,6 +218,14 @@ Leave the default enabled for existing deployments. Changing it from `true` to
 the same permission the SCP may prohibit; it is not a supported ownership
 handoff for an existing deployment.
 
+### Existing code bundle bucket
+
+The module creates the code bundle bucket. Leave `create_code_bundle_s3_bucket` unset, or set it to `true`.
+
+Set it to `false`, and set `existing_code_bundle_s3_bucket_arn`, only on a new stack's first apply, for a bucket this module has never managed. The module then creates no bucket, lifecycle, policy, encryption, versioning, CORS, ABAC, or public-access resources. The caller owns those, and the bucket must allow the Braintrust origins.
+
+Do not set `create_code_bundle_s3_bucket = false` on a stack that omitted this input, or that previously set it to `true`. Both already have a module-managed bucket. Terraform destroys that bucket and its configuration. It removes the lifecycle, policy, encryption, versioning, CORS, and public access block first. S3 then refuses to delete a non-empty bucket, so the apply fails with those settings already gone and the objects still in the bucket. Passing that same bucket as `existing_code_bundle_s3_bucket_arn` does not keep it.
+
 ## AI gateway
 
 Every standard deployment runs the API on ECS and a private AI gateway in your VPC. There is no option to run without one or to use the hosted Braintrust gateway instead. The module creates an internal ALB and gateway ECS service, sets `GATEWAY_URL` on API ECS, and routes CloudFront `/v1/proxy` and Loop through it. The gateway infrastructure adds AWS charges.

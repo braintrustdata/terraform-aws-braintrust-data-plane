@@ -349,6 +349,7 @@ run "iam_managed_caller_resources" {
     kms_key_arn                                = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000001"
     existing_brainstore_s3_bucket_arn          = "arn:aws-manifest:s3:::existing-brainstore-bucket"
     existing_brainstore_s3_bucket_kms_key_arn  = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000004"
+    existing_code_bundle_s3_bucket_kms_key_arn = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000008"
     existing_brainstore_license_key_secret = {
       arn         = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:existing-license-key-AbCdEf"
       kms_key_arn = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000003"
@@ -508,6 +509,7 @@ run "iam_standalone_caller_resources" {
     kms_key_arn                                = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000001"
     existing_brainstore_s3_bucket_arn          = "arn:aws-manifest:s3:::existing-brainstore-bucket"
     existing_brainstore_s3_bucket_kms_key_arn  = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000004"
+    existing_code_bundle_s3_bucket_kms_key_arn = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000008"
     existing_brainstore_license_key_secret = {
       arn         = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:existing-license-key-AbCdEf"
       kms_key_arn = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000003"

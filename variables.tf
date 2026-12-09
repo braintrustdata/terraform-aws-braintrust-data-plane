@@ -2251,6 +2251,44 @@ variable "existing_brainstore_s3_bucket_arn" {
   }
 }
 
+variable "create_code_bundle_s3_bucket" {
+  type        = bool
+  description = "Whether this module creates and manages the code bundle S3 bucket (the default). Set to false only on a new stack's first apply, with existing_code_bundle_s3_bucket_arn, for a bucket this module has never managed. Setting false on a stack that omitted this input, or previously set it to true, destroys the module-managed bucket. S3 refuses to delete a non-empty bucket, so the apply fails after the bucket's managed configuration is already gone."
+  default     = true
+}
+
+variable "existing_code_bundle_s3_bucket_arn" {
+  type        = string
+  description = "ARN of a code bundle S3 bucket this module has never managed, consumed when create_code_bundle_s3_bucket is false on a new stack's first apply. The bucket's lifecycle and CORS are owned by the caller, and it must allow the Braintrust origins. Pointing this at a bucket the module already created does not keep that bucket."
+  default     = null
+
+  validation {
+    condition     = var.create_code_bundle_s3_bucket ? var.existing_code_bundle_s3_bucket_arn == null : var.existing_code_bundle_s3_bucket_arn != null
+    error_message = "existing_code_bundle_s3_bucket_arn is required when create_code_bundle_s3_bucket is false, and must be null when create_code_bundle_s3_bucket is true."
+  }
+
+  validation {
+    condition     = var.existing_code_bundle_s3_bucket_arn == null ? true : can(regex("^arn:aws[a-zA-Z-]*:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.existing_code_bundle_s3_bucket_arn))
+    error_message = "existing_code_bundle_s3_bucket_arn must be a valid S3 bucket ARN of the form arn:aws:s3:::<bucket-name>."
+  }
+}
+
+variable "existing_code_bundle_s3_bucket_kms_key_arn" {
+  type        = string
+  description = "Optional ARN of the KMS key that encrypts the caller-provided code bundle bucket. When set, the Brainstore, API, Loop runtime, and AutomationCron roles are granted permission to use this key. Only valid together with existing_code_bundle_s3_bucket_arn. Leave null when the bucket uses SSE-S3 (AES256)."
+  default     = null
+
+  validation {
+    condition     = var.existing_code_bundle_s3_bucket_kms_key_arn == null || can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", coalesce(var.existing_code_bundle_s3_bucket_kms_key_arn, "arn:aws:kms:us-east-1:000000000000:key/placeholder")))
+    error_message = "existing_code_bundle_s3_bucket_kms_key_arn must be a complete KMS key ARN of the form arn:aws:kms:<region>:<account-id>:key/<key-id>."
+  }
+
+  validation {
+    condition     = var.existing_code_bundle_s3_bucket_kms_key_arn == null || var.existing_code_bundle_s3_bucket_arn != null
+    error_message = "existing_code_bundle_s3_bucket_kms_key_arn requires existing_code_bundle_s3_bucket_arn to be set."
+  }
+}
+
 variable "existing_brainstore_s3_bucket_kms_key_arn" {
   type        = string
   description = "Optional ARN of the KMS key that encrypts the caller-provided Brainstore bucket. When set, the Brainstore and API roles are granted permission to use this key. Only valid together with existing_brainstore_s3_bucket_arn."

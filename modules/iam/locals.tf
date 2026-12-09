@@ -150,6 +150,7 @@ locals {
   custom_ca_bundle_kms_key_arn                        = var.custom_ca_bundle_kms_key_arn == "" ? null : var.custom_ca_bundle_kms_key_arn
   existing_brainstore_s3_bucket_arn                   = var.existing_brainstore_s3_bucket_arn == "" ? null : var.existing_brainstore_s3_bucket_arn
   existing_brainstore_s3_bucket_kms_key_arn           = var.existing_brainstore_s3_bucket_kms_key_arn == "" ? null : var.existing_brainstore_s3_bucket_kms_key_arn
+  existing_code_bundle_s3_bucket_kms_key_arn          = var.existing_code_bundle_s3_bucket_kms_key_arn == "" ? null : var.existing_code_bundle_s3_bucket_kms_key_arn
   existing_quarantine_vpc_id                          = var.existing_quarantine_vpc_id == "" ? null : var.existing_quarantine_vpc_id
   existing_attachment_s3_bucket_arn                   = var.existing_attachment_s3_bucket_arn == "" ? null : var.existing_attachment_s3_bucket_arn
   existing_attachment_s3_bucket_kms_key_arn           = var.existing_attachment_s3_bucket_kms_key_arn == "" ? null : var.existing_attachment_s3_bucket_kms_key_arn
@@ -227,6 +228,7 @@ locals {
     custom_ca_bundle_kms_key_arn                        = local.custom_ca_bundle_kms_key_arn
     existing_brainstore_s3_bucket_arn                   = local.existing_brainstore_s3_bucket_arn
     existing_brainstore_s3_bucket_kms_key_arn           = local.existing_brainstore_s3_bucket_kms_key_arn
+    existing_code_bundle_s3_bucket_kms_key_arn          = local.existing_code_bundle_s3_bucket_kms_key_arn
     existing_attachment_s3_bucket_arn                   = local.existing_attachment_s3_bucket_arn
     existing_attachment_s3_bucket_kms_key_arn           = local.existing_attachment_s3_bucket_kms_key_arn
     existing_quarantine_vpc_id                          = local.existing_quarantine_vpc_id

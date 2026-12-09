@@ -370,6 +370,12 @@ variable "existing_brainstore_s3_bucket_kms_key_arn" {
   default     = null
 }
 
+variable "existing_code_bundle_s3_bucket_kms_key_arn" {
+  type        = string
+  description = "Optional ARN of the KMS key that encrypts a caller-provided code bundle bucket. The shared API and Brainstore roles may use it. AutomationCron may decrypt with it through S3 in the key's region. Leave null when the bucket uses SSE-S3."
+  default     = null
+}
+
 variable "existing_attachment_s3_bucket_arn" {
   type        = string
   description = "Optional ARN of a caller-provided attachment S3 bucket. The shared API role gets access to the bucket and its objects."

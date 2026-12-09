@@ -130,7 +130,7 @@ locals {
 
   # compact() drops the null and empty entries, so a caller input that is unset leaves no entry.
   caller_kms_key_arns                  = compact([local.caller_kms_key_arn])
-  caller_kms_key_arns_with_bucket_keys = compact([local.caller_kms_key_arn, local.existing_brainstore_s3_bucket_kms_key_arn])
+  caller_kms_key_arns_with_bucket_keys = compact([local.caller_kms_key_arn, local.existing_brainstore_s3_bucket_kms_key_arn, local.existing_code_bundle_s3_bucket_kms_key_arn])
 
   # The caller-supplied lists that one policy joins, named so the policy reads as a sentence.
   api_ecs_caller_secret_arns     = compact(concat([local.function_secret_keys_secret_arn, local.service_token_secret_keys_secret_arn, local.custom_ca_bundle_secret_arn], local.existing_license_secret_arns, local.braintrust_api_extra_secret_arns))
@@ -492,6 +492,18 @@ locals {
         Effect    = "Allow"
         Resource  = local.caller_kms_key_arn
         Condition = local.kms_via_s3_condition
+      }],
+      # A caller-provided bucket may use its own key, and S3 calls KMS from that key's region.
+      local.existing_code_bundle_s3_bucket_kms_key_arn == null ? [] : [{
+        Sid      = "AllowKMSDecryptExternalCodeBundleKey"
+        Action   = ["kms:Decrypt"]
+        Effect   = "Allow"
+        Resource = local.existing_code_bundle_s3_bucket_kms_key_arn
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "s3.${split(":", local.existing_code_bundle_s3_bucket_kms_key_arn)[3]}.amazonaws.com"
+          }
+        }
       }],
     )
   })
