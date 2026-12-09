@@ -152,26 +152,35 @@ run "storage_leaves_external_bucket_alone" {
   }
 }
 
-run "services_common_grants_external_key" {
+run "iam_grants_external_key" {
   command = plan
-  module { source = "./modules/services-common" }
+  module { source = "./modules/iam" }
 
   variables {
-    vpc_id                            = "vpc-12345678"
-    kms_key_arn                       = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
-    brainstore_s3_bucket_arn          = "arn:aws:s3:::bt-test-brainstore"
-    database_secret_arn               = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test-database"
-    code_bundle_s3_bucket_arn         = "arn:aws:s3:::external-code-bundle-bucket"
-    code_bundle_s3_bucket_kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/22222222-2222-2222-2222-222222222222"
-    lambda_responses_s3_bucket_arn    = "arn:aws:s3:::bt-test-lambda-responses"
+    region     = "us-east-1"
+    account_id = "123456789012"
+    created_resources = {
+      kms_key_arn                       = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+      database_secret_arn               = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test-database"
+      database_url_secret_arn           = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test-database-url"
+      function_tools_secret_arn         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-tools"
+      redis_url_secret_arn              = "arn:aws:secretsmanager:us-east-1:123456789012:secret:redis"
+      brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+      brainstore_s3_bucket_arn          = "arn:aws:s3:::bt-test-brainstore"
+      code_bundle_s3_bucket_arn         = "arn:aws:s3:::external-code-bundle-bucket"
+      lambda_responses_s3_bucket_arn    = "arn:aws:s3:::bt-test-lambda-responses"
+    }
+    brainstore_deployment_log_group_arn        = "arn:aws:logs:us-east-1:123456789012:log-group:/braintrust/bt-test/bt-test-BrainstoreDeployment"
+    brainstore_asg_names                       = ["bt-test-brainstore-reader-123"]
+    existing_code_bundle_s3_bucket_kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/22222222-2222-2222-2222-222222222222"
   }
 
   assert {
     condition = alltrue([
-      for policy in [aws_iam_policy.api_handler_policy.policy, aws_iam_role_policy.brainstore_kms_policy.policy] :
+      for policy in [aws_iam_policy.api_handler[0].policy, aws_iam_role_policy.brainstore_kms_policy[0].policy] :
       anytrue([
         for s in jsondecode(policy).Statement :
-        can(s.Resource) && contains(flatten([s.Resource]), var.code_bundle_s3_bucket_kms_key_arn) && contains(flatten([s.Resource]), var.kms_key_arn)
+        can(s.Resource) && contains(flatten([s.Resource]), var.existing_code_bundle_s3_bucket_kms_key_arn) && contains(flatten([s.Resource]), var.created_resources.kms_key_arn)
       ])
     ])
     error_message = "The API and Brainstore roles must be able to use the external code bundle key as well as the managed key."
@@ -214,13 +223,14 @@ run "loop_runtime_grants_external_key_in_its_region" {
   assert {
     condition = jsondecode(aws_iam_role_policy.kms_access.policy).Statement == [
       {
+        Sid       = "AllowKMSUseForS3"
         Effect    = "Allow"
         Action    = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
         Resource  = [var.kms_key_arn]
         Condition = { StringEquals = { "kms:ViaService" = "s3.us-east-1.amazonaws.com" } }
       },
       {
-        Sid       = "CodeBundleExternalKmsAccess"
+        Sid       = "AllowUseExternalCodeBundleKMSKey"
         Effect    = "Allow"
         Action    = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
         Resource  = var.code_bundle_s3_bucket_kms_key_arn
@@ -233,43 +243,44 @@ run "loop_runtime_grants_external_key_in_its_region" {
 
 run "automation_cron_grants_external_key_in_its_region" {
   command = plan
-  module { source = "./modules/services" }
+  module { source = "./modules/iam" }
 
   variables {
-    braintrust_org_name            = "bt-test-org"
-    vpc_id                         = "vpc-12345678"
-    service_subnet_ids             = ["subnet-11111111", "subnet-22222222"]
-    postgres_username              = "bt"
-    postgres_password              = "bt-password"
-    postgres_host                  = "db.example.internal"
-    use_redis_replication_group    = false
-    redis_host                     = "redis.example.internal"
-    redis_port                     = "6379"
-    kms_key_arn                    = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
-    code_bundle_bucket_arn         = "arn:aws:s3:::external-code-bundle-bucket"
-    code_bundle_bucket_kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/22222222-2222-2222-2222-222222222222"
-    api_security_group_id          = "sg-12345678"
-    function_tools_secret_key      = "test-secret-key"
-    use_quarantine_vpc             = false
+    region     = "us-east-1"
+    account_id = "123456789012"
+    created_resources = {
+      kms_key_arn                       = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+      database_secret_arn               = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test-database"
+      database_url_secret_arn           = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test-database-url"
+      function_tools_secret_arn         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-tools"
+      redis_url_secret_arn              = "arn:aws:secretsmanager:us-east-1:123456789012:secret:redis"
+      brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+      brainstore_s3_bucket_arn          = "arn:aws:s3:::bt-test-brainstore"
+      code_bundle_s3_bucket_arn         = "arn:aws:s3:::external-code-bundle-bucket"
+      lambda_responses_s3_bucket_arn    = "arn:aws:s3:::bt-test-lambda-responses"
+    }
+    brainstore_deployment_log_group_arn        = "arn:aws:logs:us-east-1:123456789012:log-group:/braintrust/bt-test/bt-test-BrainstoreDeployment"
+    brainstore_asg_names                       = ["bt-test-brainstore-reader-123"]
+    existing_code_bundle_s3_bucket_kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/22222222-2222-2222-2222-222222222222"
   }
 
   assert {
     condition = [
-      for s in jsondecode(aws_iam_role_policy.automation_cron_topic_map_report_read.policy).Statement : s
-      if startswith(s.Sid, "TopicMapReportDecrypt")
+      for s in jsondecode(aws_iam_role_policy.automation_cron_topic_map_report_read[0].policy).Statement : s
+      if startswith(s.Sid, "AllowKMSDecrypt")
       ] == [
       {
-        Sid       = "TopicMapReportDecrypt"
+        Sid       = "AllowKMSDecryptTopicMapReports"
         Action    = ["kms:Decrypt"]
         Effect    = "Allow"
-        Resource  = var.kms_key_arn
+        Resource  = var.created_resources.kms_key_arn
         Condition = { StringEquals = { "kms:ViaService" = "s3.us-east-1.amazonaws.com" } }
       },
       {
-        Sid       = "TopicMapReportDecryptExternal"
+        Sid       = "AllowKMSDecryptExternalCodeBundleKey"
         Action    = ["kms:Decrypt"]
         Effect    = "Allow"
-        Resource  = var.code_bundle_bucket_kms_key_arn
+        Resource  = var.existing_code_bundle_s3_bucket_kms_key_arn
         Condition = { StringEquals = { "kms:ViaService" = "s3.us-west-2.amazonaws.com" } }
       },
     ]

@@ -160,13 +160,14 @@ run "rejects_private_mode_with_quarantine_proxy_override" {
   variables {
     quarantine_proxy_url = "https://proxy.example.com/v1/proxy"
   }
-  expect_failures = [var.enable_private_dataplane]
+  expect_failures = [terraform_data.private_dataplane_requirements]
 }
 
 run "rejects_private_mode_with_external_eks" {
   command = plan
   variables {
     use_deployment_mode_external_eks = true
+    enable_eks_pod_identity          = true
     braintrust_api_url               = "https://external-api.example.internal"
   }
   expect_failures = [var.enable_private_dataplane]
@@ -177,7 +178,7 @@ run "rejects_private_mode_with_cloudfront_domain" {
   variables {
     custom_domain = "public.example.com"
   }
-  expect_failures = [var.enable_private_dataplane]
+  expect_failures = [terraform_data.private_dataplane_requirements]
 }
 
 run "rejects_private_mode_with_cloudfront_waf" {
@@ -185,7 +186,7 @@ run "rejects_private_mode_with_cloudfront_waf" {
   variables {
     waf_acl_id = "arn:aws:wafv2:us-east-1:123456789012:global/webacl/test/11111111-1111-1111-1111-111111111111"
   }
-  expect_failures = [var.enable_private_dataplane]
+  expect_failures = [terraform_data.private_dataplane_requirements]
 }
 
 run "rejects_private_mode_with_cloudfront_certificate" {
@@ -193,7 +194,7 @@ run "rejects_private_mode_with_cloudfront_certificate" {
   variables {
     custom_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/22222222-2222-2222-2222-222222222222"
   }
-  expect_failures = [var.enable_private_dataplane]
+  expect_failures = [terraform_data.private_dataplane_requirements]
 }
 
 run "rejects_private_mode_without_customer_tls" {
@@ -202,7 +203,7 @@ run "rejects_private_mode_without_customer_tls" {
     braintrust_api_alb_custom_domain   = null
     braintrust_api_alb_certificate_arn = null
   }
-  expect_failures = [var.enable_private_dataplane]
+  expect_failures = [terraform_data.private_dataplane_requirements]
 }
 
 run "private_api_access_requires_quarantine" {

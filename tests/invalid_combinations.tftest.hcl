@@ -29,6 +29,20 @@ run "rejects_whitespace_quarantine_proxy_url" {
   ]
 }
 
+run "rejects_brainstore_burst_readers_with_external_eks" {
+  command = plan
+
+  variables {
+    use_deployment_mode_external_eks = true
+    enable_eks_pod_identity          = true
+    enable_brainstore_burst_readers  = true
+  }
+
+  expect_failures = [
+    var.enable_brainstore_burst_readers,
+  ]
+}
+
 run "rejects_external_brainstore_bucket_without_arn" {
   command = plan
 

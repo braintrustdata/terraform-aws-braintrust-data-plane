@@ -4,11 +4,6 @@ output "quarantine_vpc_id" {
   value       = module.braintrust-data-plane.quarantine_vpc_id
 }
 
-output "quarantine_invoke_role_arn" {
-  description = "ARN of the IAM role used by the API handler to invoke quarantined functions"
-  value       = module.braintrust-data-plane.quarantine_invoke_role_arn
-}
-
 output "quarantine_function_role_arn" {
   description = "ARN of the IAM role used by quarantined Lambda functions"
   value       = module.braintrust-data-plane.quarantine_function_role_arn

@@ -1,7 +1,7 @@
 data "aws_iam_policy_document" "ecs_task_assume_role" {
   statement {
+    sid     = "AllowECSTasksAssumeRole"
     actions = ["sts:AssumeRole"]
-
     principals {
       type        = "Service"
       identifiers = ["ecs-tasks.amazonaws.com"]
@@ -9,12 +9,22 @@ data "aws_iam_policy_document" "ecs_task_assume_role" {
   }
 }
 
+# --- Host instance profile ---
+# The hosts and the Brainstore task share the Brainstore EC2 role, as the
+# CloudFormation ECS readers do, so its guardrails cover the whole fleet.
+resource "aws_iam_instance_profile" "host" {
+  name = "${local.name}-host"
+  role = var.brainstore_iam_role_name
+  tags = local.iam_tags
+}
+
+# --- Task execution role (pulls secrets and writes logs at container start) ---
 resource "aws_iam_role" "task_execution" {
-  name                 = "${var.deployment_name}-api-ecs-task-exec"
+  name                 = "${local.name}-exec"
   assume_role_policy   = data.aws_iam_policy_document.ecs_task_assume_role.json
   permissions_boundary = var.permissions_boundary_arn
   tags = merge({
-    Name = "${var.deployment_name}-api-ecs-task-exec"
+    Name = "${local.name}-exec"
   }, local.iam_tags)
 }
 
@@ -24,39 +34,37 @@ resource "aws_iam_role_policy_attachment" "task_execution_default" {
 }
 
 resource "aws_iam_role_policy" "task_execution_secrets" {
-  name = "${var.deployment_name}-api-ecs-task-exec-secrets"
+  name = "${local.name}-exec-secrets"
   role = aws_iam_role.task_execution.id
 
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
       {
+        Sid    = "AllowReadSecrets"
         Effect = "Allow"
-        Action = [
-          "secretsmanager:GetSecretValue",
-        ]
-        Resource = concat(
+        Action = ["secretsmanager:GetSecretValue"]
+        Resource = distinct(concat(
           [
             var.database_url_secret_arn,
-            var.function_tools_secret_arn,
             var.redis_url_secret_arn,
+            var.function_secret_arn,
+            var.service_token_secret_arn,
+            var.license_key_secret_arn,
           ],
-          compact([var.function_secret_keys_secret_arn, var.service_token_secret_arn]),
           var.custom_ca_bundle_secret_arn == null ? [] : [var.custom_ca_bundle_secret_arn],
-          local.observability_enabled ? [var.internal_observability_api_key_secret_arn] : [],
-          [var.brainstore_license_key_secret_arn],
+          var.internal_observability_enabled ? [var.internal_observability_api_key_secret_arn] : [],
           local.extra_secret_arns,
-        )
+        ))
       },
       {
+        Sid    = "AllowKMSDecryptForSecretsManager"
         Effect = "Allow"
-        Action = [
-          "kms:Decrypt",
-        ]
+        Action = ["kms:Decrypt"]
         Resource = concat(
           [var.kms_key_arn],
+          var.license_key_kms_key_arn == null ? [] : [var.license_key_kms_key_arn],
           var.custom_ca_bundle_kms_key_arn == null ? [] : [var.custom_ca_bundle_kms_key_arn],
-          var.brainstore_license_key_kms_key_arn == null ? [] : [var.brainstore_license_key_kms_key_arn],
         )
         Condition = {
           StringEquals = {

@@ -66,9 +66,12 @@ module "braintrust-data-plane" {
   # Managed sandbox VPC only; accepts /16 through /21 and creates six /24 subnets.
   # loop_runtime_sandbox_vpc_cidr = "10.255.0.0/16"
 
-  # With external EKS, there are additional configurations that must be applied after the EKS cluster has been created outside of this module.
-  # Enable EKS Pod Identity for the Braintrust IAM roles
-  #enable_eks_pod_identity = true
+  # Enable EKS Pod Identity for the Braintrust IAM roles. The API role needs a
+  # trust on external EKS, so keep this on the first apply.
+  # After the EKS cluster exists, set existing_eks_cluster_arn and eks_namespace
+  # below in a separate apply to limit the trust to your cluster and namespace.
+  # IRSA needs the cluster to exist before the first plan.
+  enable_eks_pod_identity = true
   #enable_eks_irsa = true
   #existing_eks_cluster_arn = "<your EKS cluster ARN>"
   #eks_namespace = "<your EKS namespace>"
@@ -223,6 +226,10 @@ module "braintrust-data-plane" {
   # Buckets and keys in another account must also grant the API role in their policies.
   # external_attachment_s3_bucket_arns           = ["arn:aws:s3:::your-attachment-bucket"]
   # external_attachment_s3_bucket_kms_key_arns   = ["arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"]
+
+  # Optional: freeze the KMS key. Turn it on in an apply after the one that creates the key, and
+  # after the v8 upgrade on an existing stack. See MIGRATION_V8.md.
+  # enable_kms_key_freeze = true
 
   # Opt-in: bound AI Gateway Bedrock AssumeRole to approved role ARNs or IAM patterns (default: unrestricted).
   # Ignored in external EKS mode, where Helm owns the gateway.

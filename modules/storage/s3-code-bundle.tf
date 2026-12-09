@@ -101,7 +101,7 @@ resource "aws_s3_bucket_public_access_block" "code_bundle_bucket" {
 }
 
 resource "aws_s3_bucket_policy" "code_bundle_bucket" {
-  count = var.create_code_bundle_s3_bucket ? 1 : 0
+  count = var.create_code_bundle_s3_bucket && var.manage_s3_bucket_policies ? 1 : 0
 
   bucket = aws_s3_bucket.code_bundle_bucket[0].id
 

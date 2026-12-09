@@ -23,7 +23,7 @@ resource "aws_iam_role" "tls" {
   permissions_boundary = var.permissions_boundary_arn
   assume_role_policy = jsonencode({
     Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "lambda.amazonaws.com" } }]
+    Statement = [{ Sid = "AllowLambdaAssumeRole", Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "lambda.amazonaws.com" } }]
   })
   tags = local.iam_tags
 }
@@ -39,6 +39,7 @@ resource "aws_iam_role_policy" "tls" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
+      Sid      = "AllowManageTLSBundles"
       Effect   = "Allow"
       Action   = ["secretsmanager:GetSecretValue", "secretsmanager:PutSecretValue"]
       Resource = [aws_secretsmanager_secret.tls_seed.arn, aws_secretsmanager_secret.server_tls.arn, aws_secretsmanager_secret.client_tls.arn]
@@ -51,7 +52,7 @@ resource "aws_iam_role" "release" {
   permissions_boundary = var.permissions_boundary_arn
   assume_role_policy = jsonencode({
     Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "lambda.amazonaws.com" } }]
+    Statement = [{ Sid = "AllowLambdaAssumeRole", Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "lambda.amazonaws.com" } }]
   })
   tags = local.iam_tags
 }
@@ -68,8 +69,9 @@ resource "aws_iam_role_policy" "release" {
     Version = "2012-10-17"
     Statement = concat([
       # The installer reads only the cluster endpoint and certificate authority.
-      { Effect = "Allow", Action = "eks:DescribeCluster", Resource = aws_eks_cluster.sandbox.arn },
+      { Sid = "AllowDescribeSandboxCluster", Effect = "Allow", Action = "eks:DescribeCluster", Resource = aws_eks_cluster.sandbox.arn },
       {
+        Sid      = "AllowReadInstallerSecrets"
         Effect   = "Allow"
         Action   = "secretsmanager:GetSecretValue"
         Resource = [aws_secretsmanager_secret.server_tls.arn, aws_secretsmanager_secret.client_tls.arn, var.brainstore_license_key_secret_arn]
@@ -77,6 +79,7 @@ resource "aws_iam_role_policy" "release" {
       {
         # AZ rebalancing terminates workers that still host sandboxes, so the
         # installer suspends it on each worker pool's Auto Scaling group.
+        Sid      = "AllowSuspendWorkerRebalancing"
         Effect   = "Allow"
         Action   = "autoscaling:SuspendProcesses"
         Resource = "arn:${data.aws_partition.current.partition}:autoscaling:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:autoScalingGroup:*:autoScalingGroupName/*"
@@ -86,6 +89,7 @@ resource "aws_iam_role_policy" "release" {
         }
       },
       ], var.brainstore_license_key_kms_key_arn == null ? [] : [{
+        Sid      = "AllowKMSDecryptForSecretsManager"
         Effect   = "Allow"
         Action   = "kms:Decrypt"
         Resource = var.brainstore_license_key_kms_key_arn

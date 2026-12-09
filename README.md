@@ -40,6 +40,38 @@ The default configuration is a large production-sized deployment. Please conside
 
 Before the first deployment in a new AWS account, run `./scripts/create-service-linked-roles.sh` with credentials for that account. When creating a KMS key, the module reads `AWSServiceRoleForAutoScaling` during planning and fails if it is missing; the Terraform identity needs `iam:GetRole` for that role. The role remains account-owned and is not created or deleted by this module. Supplying an existing `kms_key_arn` skips this module-managed KMS check; the key owner remains responsible for its Auto Scaling permissions.
 
+## Who creates the IAM roles?
+
+By default the module creates every IAM role, policy and instance profile through `modules/iam`. If your security team creates IAM separately, set `create_iam = false` on a **new** stack. The module then looks the roles up by name, or by an ARN in `existing_iam`, and creates no IAM, no S3 bucket policy and no Lambda permission. Your security team runs `modules/iam` on its own with `iam_owner = "customer"`, in the same account and region, to create them.
+
+```hcl
+create_iam = false
+```
+
+The plan fails unless every role it looks up carries `BraintrustIAMOwner = customer`. Those roles must also carry the region and a hash of the policy-shaping inputs that your security team's `modules/iam` call set, and both have to match this stack, so the two calls can't drift apart without a plan failure. `terraform_data.iam_ownership_mode` then fails any later plan that changes `create_iam`, because a flip would plan to destroy every role. External mode rejects several features and inputs, which [MIGRATION_V8.md](MIGRATION_V8.md#what-external-mode-rejects) lists in full.
+
+The [external IAM example](examples/braintrust-data-plane-external-iam) shows the configuration, and [MIGRATION_V8.md](MIGRATION_V8.md#external-iam-mode-create_iam--false) covers the checks, names, security's standalone call, teardown and what goes wrong if you retag a module-managed role.
+
+### What does the IAM permission manifest list?
+
+Each GitHub Release has two files attached, `permission-manifest.json` and `permission-manifest-versions.json`. The manifest holds the policy documents that `modules/iam` and the other modules that write IAM generate, in a fixed set of coverage profiles rather than every feature combination, so your security team can review them and diff one release against the next. The versions file records which Terraform and provider versions generated it.
+
+The documents use placeholders in place of deployment values. The manifest's `placeholders` list names every one it uses. Any other value in a document is a literal, and most literals are real resources the module hardcodes, so read them. Examples are the remote-support role's trust principals, `arn:aws:s3:::amazoncloudwatch-agent/*`, the `braintrust-assets-<region>` bucket, `AWSServiceRoleForAutoScaling` and the AWS managed policy ARNs. A few literals come from the Loop and remote-support test profiles, such as `key/test` or `secret:database`. Those are test inputs, not real resources. Every other test input becomes a `${input:<name>}` placeholder. The test profiles number their KMS keys `key/00000000-0000-0000-0000-00000000000N`, and generation fails if one is left in a document, so a test key can't pass for a real one.
+
+The manifest doesn't cover everything that grants access to your account. It leaves out permission boundaries, the deployer's own permissions, the `managed-byoc` policies, policies you supply (trust overrides and `additional_kms_key_policies`), and Lambda resource policies such as the EventBridge `aws_lambda_permission` resources, three by default and four with `enable_quarantine_pruner`. Review those separately. It also leaves out the grants of inputs that only Braintrust staff set for internal use, since no customer deployment sets them.
+
+| Placeholder | Meaning |
+| --- | --- |
+| `${input:<name>}` | A value your deployment supplies, such as `${input:account_id}` or `${input:kms_key_arn}`. |
+| `${role:<key>}` | A role the module creates. |
+| `${binding:<name>}` | A value AWS assigns at apply time that isn't a module input, such as a bucket or log group the module creates. |
+
+Two `${input:...}` placeholders aren't exactly what you set. `${input:brainstore_locks_s3_path}` is that path without its leading slash, so the default `/locks` shows up as `locks`. `${input:sandbox_service_chart_object_arn}` is the Sandbox Service chart that the release pins in a Braintrust bucket, which the root module passes to the VPC module, not a value you supply.
+
+**Note** - An `arn:aws:` in the manifest marks a hardcoded partition. The generator uses a mock partition, so every ARN the module builds from the real one shows `arn:${input:partition}:`, and the literal `arn:aws:` ones are the places that would need a change to support GovCloud or China.
+
+The files aren't committed. Run `mise run manifest` to generate them in the repository root. It also runs all the manifest's checks: every statement has a valid Sid, every policy resource is covered by a profile, every input of those modules is set by a profile or exempted with a reason, nothing from the mock inputs is left in a document, and two runs give the same output.
+
 ## Brainstore license secret
 
 The module uses one license secret for Brainstore EC2, API ECS, Gateway ECS, and Loop runtime.
@@ -585,6 +617,8 @@ When enabled, logs go to one of:
 - **CloudWatch Logs** — set `destination_type = "cloud-watch-logs"`. Pass a bare log-group ARN if you bring your own (no trailing `:*`; the module strips that suffix if present). The module creates an IAM role with an inline delivery policy, matching the rest of this module.
 
 Module-managed destinations are encrypted with the data-plane KMS key (`kms_key_arn` input, or the key this module creates). You do not pass this module's `kms_key_arn` output back into `main_vpc_flow_log` — that is a cycle. Override `kms_key_arn` on the flow-log object only when using a different CMK. That custom key must allow the service principal for the destination: `delivery.logs.amazonaws.com` for S3, or `logs.<region>.amazonaws.com` for a CloudWatch log group. Otherwise delivery fails after `CreateFlowLogs` succeeds.
+
+Similarly, don't pass a resource that reads one of this module's role ARN outputs back in as `kms_key_arn` or another input that shapes IAM policies. Every role depends on those inputs, so that is a cycle on v8. Grant by condition instead, as [Before you upgrade](MIGRATION_V8.md#dont-feed-a-role-arn-back-into-the-module) shows.
 
 ```hcl
 main_vpc_flow_log = {

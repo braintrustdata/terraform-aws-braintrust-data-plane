@@ -144,6 +144,106 @@
           "iam:PassedToService": "eks.amazonaws.com"
         }
       }
+    },
+    {
+      "Action": "eks:CreateAccessEntry",
+      "Condition": {
+        "Null": {
+          "eks:kubernetesGroups": "true",
+          "eks:username": "true"
+        },
+        "StringEquals": {
+          "eks:accessEntryType": "STANDARD"
+        },
+        "StringLike": {
+          "eks:principalArn": "arn:<AWS_PARTITION>:iam::<AWS_ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*-sandbox-release"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:<AWS_PARTITION>:eks:<AWS_REGION>:<AWS_ACCOUNT_ID>:cluster/<MANAGED_RESOURCE_PREFIX>*-sandbox",
+      "Sid": "CreateSandboxInstallerEntry"
+    },
+    {
+      "Action": "eks:CreateAccessEntry",
+      "Condition": {
+        "ForAllValues:StringEquals": {
+          "eks:kubernetesGroups": [
+            "braintrust:sandbox-worker-node-readers"
+          ]
+        },
+        "Null": {
+          "eks:kubernetesGroups": "false",
+          "eks:username": "true"
+        },
+        "StringEquals": {
+          "eks:accessEntryType": "STANDARD"
+        },
+        "StringLike": {
+          "eks:principalArn": "arn:<AWS_PARTITION>:iam::<AWS_ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*-loop-runtime-task"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:<AWS_PARTITION>:eks:<AWS_REGION>:<AWS_ACCOUNT_ID>:cluster/<MANAGED_RESOURCE_PREFIX>*-sandbox",
+      "Sid": "CreateSandboxWorkerDiscoveryEntry"
+    },
+    {
+      "Action": [
+        "eks:AssociateAccessPolicy",
+        "eks:DisassociateAccessPolicy"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "eks:policyArn": "arn:<AWS_PARTITION>:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+        },
+        "StringEqualsIfExists": {
+          "eks:accessScope": "cluster"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:<AWS_PARTITION>:eks:<AWS_REGION>:<AWS_ACCOUNT_ID>:access-entry/<MANAGED_RESOURCE_PREFIX>*-sandbox/role/<AWS_ACCOUNT_ID>/<MANAGED_RESOURCE_PREFIX>*-sandbox-release/*",
+      "Sid": "GrantSandboxInstallerClusterAdmin"
+    },
+    {
+      "Action": [
+        "eks:DescribeAccessEntry",
+        "eks:DeleteAccessEntry",
+        "eks:ListAssociatedAccessPolicies",
+        "eks:TagResource",
+        "eks:UntagResource"
+      ],
+      "Effect": "Allow",
+      "Resource": [
+        "arn:<AWS_PARTITION>:eks:<AWS_REGION>:<AWS_ACCOUNT_ID>:access-entry/<MANAGED_RESOURCE_PREFIX>*-sandbox/role/<AWS_ACCOUNT_ID>/<MANAGED_RESOURCE_PREFIX>*-sandbox-release/*",
+        "arn:<AWS_PARTITION>:eks:<AWS_REGION>:<AWS_ACCOUNT_ID>:access-entry/<MANAGED_RESOURCE_PREFIX>*-sandbox/role/<AWS_ACCOUNT_ID>/<MANAGED_RESOURCE_PREFIX>*-loop-runtime-task/*"
+      ],
+      "Sid": "ManageSandboxAccessEntries"
+    },
+    {
+      "Action": [
+        "eks:CreatePodIdentityAssociation",
+        "eks:DescribePodIdentityAssociation",
+        "eks:UpdatePodIdentityAssociation",
+        "eks:DeletePodIdentityAssociation",
+        "eks:TagResource",
+        "eks:UntagResource"
+      ],
+      "Effect": "Allow",
+      "Resource": [
+        "arn:<AWS_PARTITION>:eks:<AWS_REGION>:<AWS_ACCOUNT_ID>:cluster/<MANAGED_RESOURCE_PREFIX>*-sandbox",
+        "arn:<AWS_PARTITION>:eks:<AWS_REGION>:<AWS_ACCOUNT_ID>:podidentityassociation/<MANAGED_RESOURCE_PREFIX>*-sandbox/*"
+      ],
+      "Sid": "ManageSandboxPodIdentities"
+    },
+    {
+      "Action": "iam:PassRole",
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "pods.eks.amazonaws.com"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:<AWS_PARTITION>:iam::<AWS_ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*-sandbox-*",
+      "Sid": "PassSandboxPodRoles"
     }
   ]
 }

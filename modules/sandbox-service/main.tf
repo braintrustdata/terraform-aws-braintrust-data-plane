@@ -74,9 +74,16 @@ locals {
     nodeAutoscaler = {
       enabled = true
       # Cluster Autoscaler should match the cluster's Kubernetes minor version.
-      image     = "registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0"
-      extraArgs = ["--cloud-provider=aws"]
-      env       = [{ name = "AWS_REGION", value = data.aws_region.current.region }]
+      image = "registry.k8s.io/autoscaling/cluster-autoscaler:v1.37.0"
+      # Without a node group source, Cluster Autoscaler on AWS manages no
+      # groups and never scales. EKS tags every managed node group's Auto
+      # Scaling group with these keys. The system group has min = max = 1,
+      # so only the worker group can change size.
+      extraArgs = [
+        "--cloud-provider=aws",
+        "--node-group-auto-discovery=asg:tag=k8s.io/cluster-autoscaler/enabled,k8s.io/cluster-autoscaler/${local.cluster_name}",
+      ]
+      env = [{ name = "AWS_REGION", value = data.aws_region.current.region }]
     }
   }
 }

@@ -23,7 +23,7 @@ The parent ref is resolved in this order:
    `github.event.before` when a push creates a branch. Any other ref that
    isn't a commit here is an error.
 2. The merge base of HEAD and --base-branch, or UPGRADE_BASE_BRANCH
-   (default origin/next/v8).
+   (default origin/main).
 
 Needs a full clone: shallow checkouts don't have the base commit or the tags.
 """
@@ -43,7 +43,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 PARENT_FIXTURE_DIRECTORY = REPOSITORY_ROOT / "tests" / "fixtures" / ".upgrade-parent"
 RELEASE_FIXTURE_DIRECTORY = REPOSITORY_ROOT / "tests" / "fixtures" / ".upgrade-release"
 RELEASE_ALLOW_LIST = REPOSITORY_ROOT / "tests" / "upgrade-allow-list.release.json"
-DEFAULT_BASE_BRANCH = "origin/next/v8"
+DEFAULT_BASE_BRANCH = "origin/main"
 # The test applies the root module only. Everything it doesn't load stays out.
 EXCLUDED_PATHS = ["tests", "examples", "docs", ".github"]
 

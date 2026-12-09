@@ -1,6 +1,7 @@
 locals {
   automation_cron_base_function_name = "AutomationCron"
   automation_cron_function_name      = "${var.deployment_name}-${local.automation_cron_base_function_name}"
+  automation_cron_function_arn       = "${local.lambda_function_arn_base}${local.automation_cron_function_name}"
   automation_cron_original_handler   = "index.handler"
 }
 
@@ -8,15 +9,12 @@ resource "aws_lambda_function" "automation_cron" {
   depends_on = [
     aws_lambda_invocation.invoke_database_migration,
     terraform_data.brainstore_deployment,
-    # VPC ENI permissions must be attached before the function config is updated.
-    aws_iam_role_policy_attachment.automation_cron_vpc_access,
-    aws_iam_role_policy.automation_cron_topic_map_report_read,
   ]
 
   function_name = local.automation_cron_function_name
   s3_bucket     = local.lambda_s3_bucket
   s3_key        = local.lambda_versions[local.automation_cron_base_function_name]
-  role          = aws_iam_role.automation_cron_role.arn
+  role          = var.automation_cron_role_arn
   handler       = local.observability_enabled ? local.nodejs_datadog_handler : local.automation_cron_original_handler
   runtime       = "nodejs22.x"
   timeout       = 300
@@ -78,11 +76,42 @@ resource "aws_lambda_function" "automation_cron" {
   tags = local.common_tags
 }
 
+resource "aws_scheduler_schedule" "automation_cron" {
+  name        = "${var.deployment_name}-automation-cron-schedule"
+  group_name  = aws_scheduler_schedule_group.scheduled_jobs.name
+  description = "Trigger automation cron Lambda function."
+
+  schedule_expression          = "rate(10 minutes)"
+  schedule_expression_timezone = "UTC"
+
+  flexible_time_window {
+    mode = "OFF"
+  }
+
+  target {
+    arn      = local.automation_cron_function_arn
+    role_arn = var.automation_cron_schedule_role_arn
+    input    = local.scheduled_event_input
+
+    retry_policy {
+      maximum_event_age_in_seconds = 86400
+      maximum_retry_attempts       = 185
+    }
+  }
+}
+
+# The v7 rule stays for v8.0 and is disabled once its schedule exists, so a
+# failed Scheduler create leaves this job running on the rule. The depends_on
+# orders the disable after the schedule, which no value reference expresses.
+# The release after v8.0 deletes the rule, its target and its permission.
 resource "aws_cloudwatch_event_rule" "automation_cron_schedule" {
   name                = "${var.deployment_name}-automation-cron-schedule"
   description         = "Trigger automation cron Lambda function."
   schedule_expression = "rate(10 minutes)"
+  state               = "DISABLED"
   tags                = local.common_tags
+
+  depends_on = [aws_scheduler_schedule.automation_cron]
 }
 
 resource "aws_cloudwatch_event_target" "automation_cron_target" {
@@ -91,7 +120,12 @@ resource "aws_cloudwatch_event_target" "automation_cron_target" {
   arn       = aws_lambda_function.automation_cron.arn
 }
 
+# External IAM mode (create_iam = false) writes no Lambda permission or S3 bucket
+# policy, because security owns them there. The rule above is disabled, so a stack
+# without this permission has no job that needs it.
 resource "aws_lambda_permission" "allow_automation_cron_eventbridge" {
+  count = var.manage_lambda_permissions ? 1 : 0
+
   statement_id  = "AllowEventBridgeInvoke"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.automation_cron.function_name
