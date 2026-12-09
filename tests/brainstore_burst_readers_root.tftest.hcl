@@ -45,6 +45,20 @@ run "burst_readers_on_with_ecs_api" {
   }
 }
 
+run "burst_readers_treat_empty_version_override_as_unset" {
+  command = plan
+
+  variables {
+    enable_brainstore_burst_readers = true
+    brainstore_version_override     = ""
+  }
+
+  assert {
+    condition     = local.brainstore_version == jsondecode(file("./modules/brainstore-ec2/VERSIONS.json"))["brainstore"]
+    error_message = "An empty brainstore_version_override must fall back to the release version, as on the Brainstore EC2 readers."
+  }
+}
+
 run "rejects_burst_readers_with_brainstore_trust_override" {
   command = plan
 

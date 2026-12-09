@@ -206,7 +206,7 @@ locals {
   # run next to the ECS API.
   enable_brainstore_burst_readers = local.create_ecs_api && var.enable_brainstore_burst_readers
   brainstore_version = (
-    var.brainstore_version_override != null
+    var.brainstore_version_override != null && var.brainstore_version_override != ""
     ? var.brainstore_version_override
     : jsondecode(file("${path.module}/modules/brainstore-ec2/VERSIONS.json"))["brainstore"]
   )
