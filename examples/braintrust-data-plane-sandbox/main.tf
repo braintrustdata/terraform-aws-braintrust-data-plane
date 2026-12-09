@@ -100,6 +100,8 @@ module "braintrust-data-plane" {
   brainstore_instance_count = 1
   brainstore_instance_type  = "m8gd.xlarge"
 
+  # Optionally pin dedicated writer and automation writer instances to one private-subnet AZ.
+  # brainstore_writer_availability_zone = "us-east-1a"
   brainstore_writer_instance_count = 1
   brainstore_writer_instance_type  = "m8gd.xlarge"
 

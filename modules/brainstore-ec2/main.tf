@@ -14,6 +14,7 @@ locals {
   automation_writer_max_capacity = coalesce(var.automation_writer_max_capacity, local.automation_writer_min_capacity * 2)
   has_automation_writer_nodes    = local.automation_writer_min_capacity > 0
   has_fast_reader_nodes          = var.fast_reader_instance_count > 0
+  writer_subnet_ids              = length(data.aws_subnets.writer_placement) == 0 ? var.private_subnet_ids : data.aws_subnets.writer_placement[0].ids
   # Extract bucket ID from ARN (format: arn:aws:s3:::bucket-name)
   brainstore_s3_bucket_id    = split(":::", var.brainstore_s3_bucket_arn)[1]
   lambda_responses_bucket_id = split(":::", var.lambda_responses_s3_bucket_arn)[1]
@@ -249,6 +250,32 @@ resource "aws_autoscaling_group" "brainstore" {
       key                 = tag.key
       value               = tag.value
       propagate_at_launch = true
+    }
+  }
+}
+
+data "aws_subnets" "writer_placement" {
+  count = var.writer_availability_zone != null && (local.has_writer_nodes || local.has_automation_writer_nodes) ? 1 : 0
+
+  filter {
+    name   = "vpc-id"
+    values = [var.vpc_id]
+  }
+
+  filter {
+    name   = "subnet-id"
+    values = var.private_subnet_ids
+  }
+
+  filter {
+    name   = "availability-zone"
+    values = [var.writer_availability_zone]
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = length(self.ids) > 0
+      error_message = "brainstore_writer_availability_zone must match an Availability Zone with a data-plane private subnet."
     }
   }
 }

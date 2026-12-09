@@ -74,6 +74,15 @@ run "automation_writer_loop_config_is_rendered" {
 
   assert {
     condition = (
+      length(data.aws_subnets.writer_placement) == 0 &&
+      aws_autoscaling_group.brainstore_writer[0].vpc_zone_identifier == toset(var.private_subnet_ids) &&
+      aws_autoscaling_group.brainstore_automation_writer[0].vpc_zone_identifier == toset(var.private_subnet_ids)
+    )
+    error_message = "Both writer fleets must use all private subnets when no Availability Zone is configured."
+  }
+
+  assert {
+    condition = (
       length(data.aws_ec2_instance_type.brainstore_automation_writer) == 1 &&
       local.brainstore_automation_writer_cache_file_size == "712gb" &&
       aws_launch_template.brainstore_automation_writer[0].instance_type == var.automation_writer_instance_type
@@ -154,6 +163,57 @@ run "automation_writer_nlb_routes_to_its_asg" {
     )
     error_message = "CPU must use the ASG average; memory must match the agent's ASG-only CWAgent/MemoryUtilization series."
   }
+}
+
+run "writer_availability_zone_limits_only_writer_fleets" {
+  command = plan
+
+  module {
+    source = "./modules/brainstore-ec2"
+  }
+
+  variables {
+    writer_availability_zone   = "us-east-1b"
+    fast_reader_instance_count = 1
+  }
+
+  override_data {
+    target          = data.aws_subnets.writer_placement[0]
+    override_during = plan
+    values          = { ids = ["subnet-23456789"] }
+  }
+
+  assert {
+    condition = (
+      aws_autoscaling_group.brainstore_writer[0].vpc_zone_identifier == toset(["subnet-23456789"]) &&
+      aws_autoscaling_group.brainstore_automation_writer[0].vpc_zone_identifier == toset(["subnet-23456789"]) &&
+      aws_autoscaling_group.brainstore.vpc_zone_identifier == toset(var.private_subnet_ids) &&
+      aws_autoscaling_group.brainstore_fast_reader[0].vpc_zone_identifier == toset(var.private_subnet_ids) &&
+      aws_lb.brainstore_writer[0].subnets == toset(var.private_subnet_ids) &&
+      aws_lb.brainstore_automation_writer[0].subnets == toset(var.private_subnet_ids)
+    )
+    error_message = "Pinning the writer fleets must preserve the reader and load balancer subnets."
+  }
+}
+
+run "writer_availability_zone_requires_a_private_subnet" {
+  command = plan
+
+  module {
+    source = "./modules/brainstore-ec2"
+  }
+
+  variables {
+    writer_availability_zone = "us-east-1d"
+  }
+
+  override_data {
+    target          = data.aws_subnets.writer_placement[0]
+    override_during = plan
+    values          = { ids = [] }
+  }
+
+  expect_failures = [data.aws_subnets.writer_placement]
 }
 
 run "automation_writer_equal_bounds_are_valid" {

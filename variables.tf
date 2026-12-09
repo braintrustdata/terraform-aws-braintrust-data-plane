@@ -1946,6 +1946,12 @@ variable "brainstore_writer_instance_type" {
   default     = "m8gd.8xlarge"
 }
 
+variable "brainstore_writer_availability_zone" {
+  type        = string
+  description = "Optional AWS Availability Zone name for the dedicated Brainstore writer and automation writer EC2 fleets. The zone must contain a data-plane private subnet. When unset, both fleets use all data-plane private subnets."
+  default     = null
+}
+
 variable "brainstore_automation_writer_instance_count" {
   type        = number
   description = "Legacy automation writer minimum. Used when brainstore_automation_writer_min_capacity is unset."

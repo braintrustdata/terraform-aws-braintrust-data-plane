@@ -136,6 +136,12 @@ variable "writer_instance_type" {
   default     = "m8gd.8xlarge"
 }
 
+variable "writer_availability_zone" {
+  type        = string
+  description = "Optional AWS Availability Zone name for the dedicated writer and automation writer fleets."
+  default     = null
+}
+
 variable "monitoring_telemetry" {
   description = <<-EOT
     The telemetry to send to Braintrust's control plane to monitor your deployment. Should be in the form of comma-separated values.

@@ -140,6 +140,8 @@ module "braintrust-data-plane" {
 
   # The number of dedicated Brainstore writer nodes to create
   # Recommended Graviton instance type with 32GB of memory
+  # Optionally pin dedicated writer and automation writer instances to one private-subnet AZ.
+  # brainstore_writer_availability_zone = "us-east-1a"
   brainstore_writer_instance_count = 1
   brainstore_writer_instance_type  = "c8gd.8xlarge"
 
