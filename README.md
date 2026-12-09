@@ -359,12 +359,10 @@ Sandbox Service is an optional private EKS worker fleet. Loop Runtime stays on
 ECS. This module requires AWS provider 6.37.0 or later; run `terraform init -upgrade`
 when upgrading an older provider lock.
 
-Sandbox Service follows the same release version as Loop Runtime. The module's
-normal release pins select the default; `loop_runtime_version_override` overrides
-both together. The worker image, guest image and chart are resolved from that
-release's published metadata, without a separate Sandbox Service pin. The
-installer is part of this module; its Helm and Python dependency pins live in
-`modules/sandbox-service/installer/VERSIONS.json`.
+The Sandbox Service worker image, guest image and chart are pinned together in
+`modules/sandbox-service/VERSIONS.json`. `loop_runtime_version_override` doesn't
+change them. The installer is part of this module; its Helm and Python dependency
+pins live in `modules/sandbox-service/installer/VERSIONS.json`.
 Use compatible API and Loop versions when overriding release versions.
 
 Three flags control the sandbox backend. Each has one job, and they have no

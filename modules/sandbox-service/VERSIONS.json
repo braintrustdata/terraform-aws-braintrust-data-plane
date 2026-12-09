@@ -1,0 +1,5 @@
+{
+  "sandbox-service": "public.ecr.aws/braintrust/sandbox-service:8858c8433ab56e9b85eb9f5570523aadefec143b",
+  "sandbox-image": "public.ecr.aws/braintrust/codex-runtime@sha256:6e0b80ccb9c38af35f029864a3c2503b5aba6fd0dee271ad0ca63a83287ae408",
+  "chart-url": "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/42e59f27045752bef1b1d480fdb9a279e610d7d6220b03b015efd15471bfc9a8/sandbox-service-0.1.0.tgz"
+}

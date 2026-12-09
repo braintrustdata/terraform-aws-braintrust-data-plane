@@ -24,10 +24,10 @@ bundles in Secrets Manager. The Lambda runtime has no `openssl`, so it loads the
 in-VPC release function writes the Kubernetes Secrets and runs Helm with the
 pinned binary. Installer source changes re-run both functions.
 
-The `version_tag` comes from the same release selection as Loop Runtime,
-including `loop_runtime_version_override`. The worker image, guest image and
-chart are resolved together from that release's published metadata. The chart
-URL embeds its SHA-256 digest, which the installer verifies. The installer
+The worker image, guest image and chart are pinned together in
+`VERSIONS.json`, because Braintrust publishes them from one commit. Terraform
+reads no release metadata. The chart URL embeds its SHA-256 digest, which the
+installer verifies. The installer
 reads the existing deployment license by ARN and version and writes a
 Kubernetes Secret for worker telemetry. Terraform passes only the
 secret ARN and version to the installer; Helm values reference the Kubernetes Secret.
