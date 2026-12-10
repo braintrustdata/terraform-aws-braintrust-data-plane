@@ -2,7 +2,7 @@
 
 Use this guide to upgrade a self-hosted v7 AWS data plane to **v8.0**. If Braintrust operates the deployment in your account, Braintrust checks the bootstrap before scheduling the upgrade and contacts you if it needs an update. Standard deployments run the API on ECS and use the private AI gateway in your VPC. Braintrust native inference still works through that gateway. If you use quarantine, external EKS or Loop, check the [deployment-specific instructions](#quarantine-external-eks-and-loop-deployments) before planning.
 
-**Apply the latest v7 release first.** Choose the newest v7 release from the [module releases page](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane/releases) and apply it before attempting the v8 upgrade. If quarantine is enabled, verify a quarantined function succeeds using the API role while the deployment is still on v7. [Quarantine upgrade steps](#switch-quarantine-calls-to-the-api-role)
+**Apply [v7.7.0](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane/releases/tag/v7.7.0) before upgrading to v8.** If quarantine is enabled, verify a quarantined function succeeds using the API role while the deployment is still on v7. [Quarantine upgrade steps](#switch-quarantine-calls-to-the-api-role)
 
 **Before your first v8 plan**, back up your Terraform state securely and confirm that your state backend has versioning enabled. Once a v8 apply changes AWS resources, downgrading to v7 is unsupported. Restoring old state cannot undo those changes. If the apply stops partway, follow the [v8 recovery procedure](#rollback).
 
@@ -12,7 +12,7 @@ For an existing deployment, start with the [upgrade prerequisites and removed in
 
 ## 1. Finish the prerequisites on v7
 
-1. [Plan and apply the latest v7 release](#choose-your-v7-starting-release). If you are on an earlier major version, [upgrade one major version at a time](README.md#major-versions).
+1. [Plan and apply v7.7.0](#choose-your-v7-starting-release). If you are on an earlier major version, [upgrade one major version at a time](README.md#major-versions).
 2. Update your Terraform runner (including CI) and your root `required_version` constraint to allow Terraform 1.17 or newer. If you use OpenTofu, use 1.13 or newer and review an upgrade plan against a copy of your state first. [Tooling details](#terraform-117-or-newer)
 3. On a standard deployment, finish the ECS API and private gateway cutovers **while still on v7**. If you use the Lambda API, first move any settings you need from the `APIHandler` and `AIProxy` entries of `service_extra_env_vars` into the corresponding ECS API and gateway inputs. Leaving those keys behind silently drops the settings. Verify your API and model traffic on v7, then get a clean v7 plan. [Cutover settings](#before-you-upgrade)
 4. If quarantine is enabled, [switch the API to its own credentials](#switch-quarantine-calls-to-the-api-role) on v7. Wait for old API tasks or pods to drain and run a known quarantined function before upgrading the module.
@@ -58,7 +58,7 @@ Stop on any unexplained destroy or replacement, particularly for your database, 
 
 ### Choose your v7 starting release
 
-Choose the newest v7 release from the [module releases page](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane/releases). Pin your module to that release, review the plan, and apply it before changing the module version to v8. Let any workload rollouts finish before planning v8. If quarantine is enabled, complete the [credential-switch checks](#switch-quarantine-calls-to-the-api-role) while still on v7.
+Pin the module to [v7.7.0](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane/releases/tag/v7.7.0), review the plan, and apply it before changing the module version to v8. Let any workload rollouts finish before planning v8. If quarantine is enabled, complete the [credential-switch checks](#switch-quarantine-calls-to-the-api-role) while still on v7.
 
 ### Terraform 1.17 or newer
 
@@ -484,12 +484,12 @@ Complete this step while the data-plane module is still on v7 with the old invok
 
 **API on ECS**
 
-Before applying the [latest v7 release](#choose-your-v7-starting-release), check the API image the plan selects, including any `braintrust_api_version_override`. It must support direct invocation (v2.26.0 or newer). Remove any custom environment setting that still supplies the old role ARN. Review the API, ingest and background task revisions: the new `api` containers must have `QUARANTINE_INVOKE_ROLE` empty or unset. Stop if the plan removes the legacy role or takes away its permission to invoke quarantined functions. Apply the v7 release, then wait for all three services to finish rolling and all old tasks to drain. Confirm the running tasks use the reviewed task revisions.
+Before applying [v7.7.0](#choose-your-v7-starting-release), check the API image the plan selects, including any `braintrust_api_version_override`. It must support direct invocation (v2.26.0 or newer). Remove any custom environment setting that still supplies the old role ARN. Review the API, ingest and background task revisions: the new `api` containers must have `QUARANTINE_INVOKE_ROLE` empty or unset. Stop if the plan removes the legacy role or takes away its permission to invoke quarantined functions. Apply v7.7.0, then wait for all three services to finish rolling and all old tasks to drain. Confirm the running tasks use the reviewed task revisions.
 
 
 **API on external EKS**
 
-Apply the [latest v7 data-plane release](#choose-your-v7-starting-release) and complete the API rollout through Helm before applying v8. Upgrade to [Helm chart 7.5.0](https://github.com/braintrustdata/helm/releases/tag/7.5.0) or newer. Chart 7.5.0 ships API v2.26.0. Check that your values do not pin an older API image. Remove any explicit `QUARANTINE_INVOKE_ROLE` setting from the API pod configuration and roll all API workloads. Confirm that the replacement pods have the variable unset or empty and that the old pods have terminated.
+Apply [data-plane v7.7.0](#choose-your-v7-starting-release) and complete the API rollout through Helm before applying v8. Upgrade to [Helm chart 7.5.0](https://github.com/braintrustdata/helm/releases/tag/7.5.0) or newer. Chart 7.5.0 ships API v2.26.0. Check that your values do not pin an older API image. Remove any explicit `QUARANTINE_INVOKE_ROLE` setting from the API pod configuration and roll all API workloads. Confirm that the replacement pods have the variable unset or empty and that the old pods have terminated.
 
 **Verify before upgrading the data-plane module to v8.** Run a known quarantined function through the deployed API and confirm it returns its expected result. If it fails, stay on v7 and check the API role’s effective permissions. Keep the old invoke role and its policy in place while you investigate.
 
