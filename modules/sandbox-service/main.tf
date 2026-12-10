@@ -3,9 +3,11 @@ locals {
   common_tags = merge(var.custom_tags, {
     BraintrustDeploymentName = var.deployment_name
   })
-  # The chart and images are published together from one Braintrust commit, so
-  # they're pinned together, matching the GKE module's VERSIONS.json convention.
-  versions = jsondecode(file("${path.module}/VERSIONS.json"))
+  # One Braintrust release pins the worker, guest and chart, like the other
+  # modules' VERSIONS.json. The chart is published as X.Y.Z for release vX.Y.Z.
+  version_tag   = jsondecode(file("${path.module}/VERSIONS.json"))["sandbox-service"]
+  chart_version = trimprefix(local.version_tag, "v")
+  sandbox_image = "public.ecr.aws/braintrust/codex-runtime:${local.version_tag}"
   # Installer tooling pins, matching the GKE module's VERSIONS.json convention.
   installer_versions = jsondecode(file("${path.module}/installer/VERSIONS.json"))
   # The release installer runs only during applies, so it and its Secrets
@@ -16,7 +18,7 @@ locals {
   hostname             = "nodes.${var.deployment_name}.sandbox.internal"
   helm_values = {
     hostname              = local.hostname
-    image                 = local.versions["sandbox-service"]
+    image                 = "public.ecr.aws/braintrust/sandbox-service:${local.version_tag}"
     replicas              = 1
     filesystemRetention   = true
     checkpointStore       = "s3://${var.checkpoint_bucket_id}/sandbox-filesystems"
@@ -42,7 +44,7 @@ locals {
     # Loop Runtime requests its built-in default sandbox size, so the prewarm
     # pool uses the same size to serve those requests.
     prewarmTemplates = [{
-      image                = local.versions["sandbox-image"]
+      image                = local.sandbox_image
       resources            = { vcpu_count = 1, memory_mib = 2048 }
       mounts               = []
       durable_file_systems = []

@@ -279,8 +279,8 @@ resource "aws_lambda_invocation" "release" {
     node_group_name            = aws_eks_node_group.workers.node_group_name
     worker_autoscaling_group   = one(one(aws_eks_node_group.workers.resources).autoscaling_groups).name
     installer_sha256           = filesha256(local.installer_package)
-    chart                      = local.versions["chart"]
-    chart_version              = local.versions["chart-version"]
+    chart                      = "oci://public.ecr.aws/braintrust/helm/sandbox-service"
+    chart_version              = local.chart_version
     helm                       = { url = local.installer_versions.helm_url, sha256 = local.installer_versions.helm_sha256 }
     helm_timeout_seconds       = 780
     helm_values                = local.helm_values

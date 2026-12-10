@@ -68,11 +68,11 @@ run "private_cluster_and_safe_worker_release" {
   assert {
     condition = (
       jsondecode(aws_lambda_invocation.release.input).chart == "oci://public.ecr.aws/braintrust/helm/sandbox-service" &&
-      jsondecode(aws_lambda_invocation.release.input).chart_version == jsondecode(file("modules/sandbox-service/VERSIONS.json"))["chart-version"] &&
-      jsondecode(aws_lambda_invocation.release.input).helm_values.image == jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"] &&
-      output.sandbox_image == jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-image"]
+      jsondecode(aws_lambda_invocation.release.input).chart_version == trimprefix(jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"], "v") &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.image == "public.ecr.aws/braintrust/sandbox-service:${jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"]}" &&
+      output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime:${jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"]}"
     )
-    error_message = "The chart, worker image and guest must come from the pins in VERSIONS.json, and the chart from ECR Public."
+    error_message = "The chart, worker image and guest must all come from the release in VERSIONS.json, and the chart from ECR Public."
   }
   assert {
     condition = (
