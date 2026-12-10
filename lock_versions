@@ -66,5 +66,12 @@ def main():
     with open(loop_runtime_versions_path, "w") as f:
         json.dump({"loop-runtime": version_tag}, f, indent=4)
 
+    # Write Sandbox Service version to sandbox-service/VERSIONS.json
+    print("Writing Sandbox Service version to modules/sandbox-service/VERSIONS.json...")
+    sandbox_service_versions_path = f"{script_dir}/modules/sandbox-service/VERSIONS.json"
+    os.makedirs(os.path.dirname(sandbox_service_versions_path), exist_ok=True)
+    with open(sandbox_service_versions_path, "w") as f:
+        json.dump({"sandbox-service": version_tag}, f, indent=4)
+
 if __name__ == "__main__":
     main()
