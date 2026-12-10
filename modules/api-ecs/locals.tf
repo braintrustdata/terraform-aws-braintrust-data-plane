@@ -13,8 +13,6 @@ locals {
   common_tags = merge({
     BraintrustDeploymentName = var.deployment_name
   }, var.custom_tags)
-  # Marks IAM this module owns. Merged last so callers can't override it.
-  iam_tags = merge(local.common_tags, { BraintrustIAMOwner = "braintrust" })
 
   nofile_ulimits = [{
     name      = "nofile"
@@ -32,7 +30,7 @@ locals {
   alb_listener_port = local.alb_https_enabled ? 443 : 80
   api_ecs_url       = local.alb_https_enabled ? "https://${var.alb_custom_domain}" : "http://${aws_lb.api_ecs.dns_name}"
   internal_api_url  = var.enable_private_dataplane ? "http://${aws_lb.api_ecs.dns_name}:8000" : null
-  # Root module resolves override / PrivateLink / Function URL / CloudFront /v1/proxy.
+  # Root module resolves override / PrivateLink / CloudFront /v1/proxy.
   # Null or blank omits the variable; api-ts uses the caller proxy URL, which is
   # http://localhost:8000/v1/proxy in this ECS configuration. A quarantine Lambda
   # cannot call that address.
@@ -146,11 +144,6 @@ locals {
   )
 
   merged_env_vars = merge(local.base_env_vars, var.extra_env_vars)
-
-  # Strip optional :json-key:version-stage:version-id so IAM Resource is the secret ARN.
-  extra_secret_arns = [
-    for s in var.extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
-  ]
 
   api_service_names = ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"]
 

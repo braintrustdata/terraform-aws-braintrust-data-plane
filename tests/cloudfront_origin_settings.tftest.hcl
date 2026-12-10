@@ -7,9 +7,6 @@ variables {
   api_ecs_alb_arn                         = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/api/1234567890abcdef"
   api_ecs_alb_domain                      = "api.example.internal"
   api_ecs_alb_https_enabled               = false
-  api_handler_function_arn                = "arn:aws:lambda:us-east-1:123456789012:function:api-handler"
-  ai_proxy_function_url                   = "https://proxy.example.lambda-url.us-east-1.on.aws/"
-  use_private_ai_gateway_origin           = true
   gateway_alb_arn                         = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/gateway/1234567890abcdef"
   gateway_alb_dns_name                    = "gateway.example.internal"
   gateway_cloudfront_ingress_rule_id      = "sgr-1234567890abcdef0"
@@ -27,7 +24,7 @@ run "defaults_preserve_existing_origin_settings" {
   }
 
   assert {
-    condition = length(aws_cloudfront_distribution.dataplane.origin) == 7 && alltrue([
+    condition = length(aws_cloudfront_distribution.dataplane.origin) == 3 && alltrue([
       for origin in aws_cloudfront_distribution.dataplane.origin :
       origin.connection_attempts == 3 && try(origin.custom_origin_config[0].origin_read_timeout, origin.vpc_origin_config[0].origin_read_timeout) == 120
     ])
@@ -48,7 +45,7 @@ run "allows_higher_timeout_and_one_attempt" {
   }
 
   assert {
-    condition = length(aws_cloudfront_distribution.dataplane.origin) == 7 && alltrue([
+    condition = length(aws_cloudfront_distribution.dataplane.origin) == 3 && alltrue([
       for origin in aws_cloudfront_distribution.dataplane.origin :
       origin.connection_attempts == 1 && try(origin.custom_origin_config[0].origin_read_timeout, origin.vpc_origin_config[0].origin_read_timeout) == 600
     ])

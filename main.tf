@@ -4,6 +4,7 @@ module "kms" {
 
   deployment_name         = var.deployment_name
   additional_key_policies = var.additional_kms_key_policies
+  enable_kms_key_freeze   = var.enable_kms_key_freeze
   custom_tags             = local.all_custom_tags
 }
 
@@ -18,7 +19,13 @@ locals {
   apn_partner_tags = {
     "aws-apn-id" = "pc:8ebp76p17b7i08cjqrxaoj0y8"
   }
-  all_custom_tags = merge(var.custom_tags, local.apn_partner_tags)
+  # BraintrustDeploymentName is merged last, after the APN tag, so a caller tag
+  # can't change it. IAM conditions and the KMS tag scope rely on it.
+  all_custom_tags = merge(
+    var.custom_tags,
+    local.apn_partner_tags,
+    { BraintrustDeploymentName = var.deployment_name },
+  )
 
   kms_key_arn = var.kms_key_arn != "" ? var.kms_key_arn : module.kms[0].key_arn
   bastion_security_group = var.enable_braintrust_support_shell_access ? {
@@ -77,10 +84,9 @@ locals {
     : module.database.postgres_database_url_secret_arn
   )
 
+  # API ECS and the private gateway are always created outside external EKS mode.
   create_ecs_api                = !var.use_deployment_mode_external_eks
-  enable_ecs_api                = local.create_ecs_api && var.enable_ecs_api
-  create_ai_gateway             = var.create_ai_gateway && !var.use_deployment_mode_external_eks
-  enable_ai_gateway             = local.create_ai_gateway && var.enable_ai_gateway
+  create_ai_gateway             = !var.use_deployment_mode_external_eks
   create_brainstore_ec2         = !var.use_deployment_mode_external_eks
   enable_internal_observability = trimspace(nonsensitive(var.internal_observability_api_key)) != ""
   # Secret is shared by API ECS, gateway ECS, and Brainstore EC2 (Datadog agent).
@@ -90,6 +96,14 @@ locals {
   use_existing_brainstore_license_secret = var.existing_brainstore_license_key_secret != null
   brainstore_license_key_kms_key_arn     = !var.use_deployment_mode_external_eks && local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.kms_key_arn : null
   create_brainstore_license_secret       = !var.use_deployment_mode_external_eks && !local.use_existing_brainstore_license_secret
+  # Sandbox Service reads the license itself, so it needs the key that encrypts
+  # it: the caller's key for an existing secret, the deployment key otherwise.
+  sandbox_service_license_kms_key_arn = local.use_existing_brainstore_license_secret ? local.brainstore_license_key_kms_key_arn : local.kms_key_arn
+  # Each sandbox flag has one job: create_* owns infrastructure lifetime and
+  # enable_sandbox_service selects Loop's backend.
+  create_sandbox_service      = local.create_loop_runtime && var.create_sandbox_service
+  create_loop_runtime_microvm = local.create_loop_runtime && var.create_loop_runtime_microvm
+  use_sandbox_service         = local.create_sandbox_service && var.enable_sandbox_service
   brainstore_license_key_secret_arn = !var.use_deployment_mode_external_eks ? (
     local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.arn : aws_secretsmanager_secret.brainstore_license_key[0].arn
   ) : ""
@@ -102,37 +116,38 @@ locals {
   internal_observability_api_key_secret_arn     = local.create_internal_observability_secret ? aws_secretsmanager_secret.internal_observability_api_key[0].arn : ""
   internal_observability_api_key_secret_version = local.create_internal_observability_secret ? aws_secretsmanager_secret_version.internal_observability_api_key[0].version_id : ""
 
-  create_ingress                             = !var.use_deployment_mode_external_eks && !var.enable_private_dataplane
-  api_url                                    = var.enable_private_dataplane ? (var.braintrust_api_alb_custom_domain == null ? null : "https://${var.braintrust_api_alb_custom_domain}") : (local.create_ingress ? module.ingress[0].api_url : null)
-  voice_session_ws_base_url                  = var.enable_voice_sessions ? replace(var.custom_domain != null ? "https://${var.custom_domain}" : local.api_url, "https://", "wss://") : null
-  internal_api_url                           = local.create_ecs_api ? (var.enable_private_dataplane ? module.api_ecs[0].internal_url : module.api_ecs[0].http_url) : null
-  ai_proxy_url_ssm_parameter_name            = "/braintrust/${var.deployment_name}/ai-proxy-url"
-  api_ecs_url_ssm_parameter_name             = "/braintrust/${var.deployment_name}/ecs-api-url"
-  brainstore_ai_proxy_url_ssm_parameter_name = local.enable_ecs_api ? local.api_ecs_url_ssm_parameter_name : local.ai_proxy_url_ssm_parameter_name
+  create_ingress                 = !var.use_deployment_mode_external_eks && !var.enable_private_dataplane
+  api_url                        = var.enable_private_dataplane ? (var.braintrust_api_alb_custom_domain == null ? null : "https://${var.braintrust_api_alb_custom_domain}") : (local.create_ingress ? module.ingress[0].api_url : null)
+  voice_session_ws_base_url      = var.enable_voice_sessions ? replace(var.custom_domain != null ? "https://${var.custom_domain}" : local.api_url, "https://", "wss://") : null
+  internal_api_url               = local.create_ecs_api ? (var.enable_private_dataplane ? module.api_ecs[0].internal_url : module.api_ecs[0].http_url) : null
+  api_ecs_url_ssm_parameter_name = "/braintrust/${var.deployment_name}/ecs-api-url"
 
-  # SSM parameter selector passed to Brainstore. ECS mode pins to a specific
-  # version ("<name>:<version>") so a URL change (e.g. HTTP -> HTTPS) bumps the
+  # SSM parameter selector passed to Brainstore. Pinned to a specific version
+  # ("<name>:<version>") so a URL change (e.g. HTTP -> HTTPS) bumps the
   # version, changes the launch template, and triggers a rolling instance
-  # refresh. Lambda mode passes just the bare name.
+  # refresh.
   # Index the instance to avoid the module-wide dependency from a splat, which
-  # cycles through API services waiting on Brainstore. ECS-enabled implies count = 1.
+  # cycles through API services waiting on Brainstore.
   brainstore_ai_proxy_url_ssm_parameter = (
-    local.enable_ecs_api
-    ? "${local.brainstore_ai_proxy_url_ssm_parameter_name}:${module.api_ecs[0].url_ssm_parameter_version}"
-    : local.brainstore_ai_proxy_url_ssm_parameter_name
+    local.create_ecs_api
+    ? "${local.api_ecs_url_ssm_parameter_name}:${module.api_ecs[0].url_ssm_parameter_version}"
+    : null
   )
 
-  # AI Proxy Lambda Function URL. Null on external EKS and when enable_ecs_api
-  # removes the function. Quarantine falls back to this only while it exists.
-  # one() keeps this index-safe when services is absent.
-  self_hosted_ai_proxy_url = one(module.services[*].ai_proxy_url)
-
-  # Public mode retains its existing gateway path. Private mode uses one API endpoint.
+  # Quarantine UDF LLM proxy URL (QUARANTINE_PROXY_URL on API ECS).
+  # Public mode: explicit quarantine_proxy_url override → PrivateLink VPC
+  # endpoint /v1/proxy when use_private_gateway_quarantine_proxy with managed or
+  # existing VPCs → else the CloudFront API URL /v1/proxy.
+  # The CloudFront fallback requires quarantine HTTPS egress (NAT in managed VPCs).
+  # Do not use the API ECS ALB or gateway ALB DNS: those are private to the
+  # main VPC, and quarantine is not peered to it. Do not build this URL from
+  # a request Host header.
+  # Private mode uses one API endpoint.
+  # Opt-in private-gateway wiring for quarantine (PrivateLink NLB→ALB + URL).
   wire_quarantine_to_private_gateway = (
     !var.enable_private_dataplane &&
     var.use_private_gateway_quarantine_proxy &&
-    local.create_ai_gateway &&
-    !var.use_global_ai_gateway_origin
+    local.create_ai_gateway
   )
   create_private_quarantine_api_access = var.enable_private_dataplane && var.create_quarantine_api_access
   quarantine_api_url                   = local.create_private_quarantine_api_access ? "http://${aws_vpc_endpoint.quarantine_gateway[0].dns_entry[0].dns_name}" : null
@@ -149,32 +164,27 @@ locals {
   )
   # Distribution hostname (https://*.cloudfront.net), not a custom alias.
   # Same value Loop uses. Append /v1/proxy so getRuntimeEnv does not rewrite
-  # it to /v1. Terraform records this ingress reference in both flag states,
-  # so the API task definition waits on the CloudFront domain in Lambda mode
-  # too. The domain does not depend on that task definition.
+  # it to /v1. The domain does not depend on the API task definition.
   cloudfront_quarantine_proxy_url = (
-    local.enable_ecs_api && local.create_ingress ? "${trimsuffix(module.ingress[0].api_url, "/")}/v1/proxy" : null
+    local.create_ecs_api && local.create_ingress ? "${trimsuffix(module.ingress[0].api_url, "/")}/v1/proxy" : null
   )
   api_ecs_quarantine_proxy_url = (
     var.enable_private_dataplane ? (local.create_private_quarantine_api_access ? "${local.quarantine_api_url}/v1/proxy" : null) : (
       local.quarantine_proxy_url_override != null ? local.quarantine_proxy_url_override : (
         local.quarantine_gateway_privatelink_proxy_url != null
         ? local.quarantine_gateway_privatelink_proxy_url
-        : (
-          local.self_hosted_ai_proxy_url != null
-          ? local.self_hosted_ai_proxy_url
-          : local.cloudfront_quarantine_proxy_url
-        )
+        : local.cloudfront_quarantine_proxy_url
       )
     )
   )
-  gateway_env_vars = local.enable_ai_gateway ? {
+  # GATEWAY_URL is a base URL; api-ts appends its own paths.
+  gateway_env_vars = local.create_ai_gateway ? {
     GATEWAY_URL = module.gateway_ecs[0].gateway_url
   } : {}
 
-  # Internal-only. Validation requires the ECS API, so the burst reader URL
-  # never goes on the APIHandler or AIProxy Lambdas.
-  enable_brainstore_burst_readers = local.enable_ecs_api && var.enable_brainstore_burst_readers
+  # Internal-only. Validation rejects external EKS, so the burst readers always
+  # run next to the ECS API.
+  enable_brainstore_burst_readers = local.create_ecs_api && var.enable_brainstore_burst_readers
   brainstore_version = (
     var.brainstore_version_override != null
     ? var.brainstore_version_override
@@ -205,28 +215,13 @@ locals {
     module.brainstore[0].port,
   ) : ""
 
-  # Loop uses the private gateway after cutover. Otherwise, it uses the hosted
-  # gateway or the CloudFront API proxy. Gateway ingress exists before cutover.
-  hosted_ai_gateway_proxy_url = format(
-    "https://%s/v1/proxy",
-    trimsuffix(replace(var.global_ai_gateway_origin_domain, "/^https?:\\/\\//", ""), "/"),
-  )
-  loop_runtime_ai_proxy_url = (
-    local.enable_ai_gateway
-    ? "${module.gateway_ecs[0].gateway_url}/v1/proxy"
-    : (
-      var.use_global_ai_gateway_origin
-      ? local.hosted_ai_gateway_proxy_url
-      : local.api_url
-    )
-  )
+  loop_runtime_ai_proxy_url = local.create_ai_gateway ? "${module.gateway_ecs[0].gateway_url}/v1/proxy" : null
 
   # Only wire per-deployment backend URLs into Lambdas that call them. Do not
   # merge GATEWAY_URL into MigrateDatabaseFunction or crons — that changes their
   # env hash and re-runs migrations or replaces unrelated functions.
   # AutomationCron gets LOOP_RUNTIME_URL only (not GATEWAY_URL): ECS disables
   # in-process automation cron, so windowed Loop automations run in that Lambda.
-  lambda_env_services              = toset(["APIHandler", "AIProxy"])
   loop_runtime_lambda_env_services = toset(["AutomationCron"])
   loop_runtime_lambda_env_vars = local.create_loop_runtime ? {
     LOOP_RUNTIME_URL = module.loop_runtime_alb[0].loop_runtime_url
@@ -243,13 +238,9 @@ locals {
   attachment_s3_bucket_arn         = var.existing_attachment_s3_bucket_arn
   attachment_s3_bucket_kms_key_arn = var.existing_attachment_s3_bucket_kms_key_arn
   attachment_s3_bucket_name        = var.existing_attachment_s3_bucket_arn != null ? split(":::", var.existing_attachment_s3_bucket_arn)[1] : null
-  enable_private_ai_gateway_origin = local.create_ai_gateway && var.use_private_ai_gateway_origin && !var.enable_private_dataplane
+  enable_private_ai_gateway_origin = local.create_ai_gateway && !var.enable_private_dataplane
   service_extra_env_vars = merge(
     var.service_extra_env_vars,
-    { for svc in local.lambda_env_services : svc => merge(
-      lookup(var.service_extra_env_vars, svc, {}),
-      local.loop_runtime_lambda_env_vars,
-    ) },
     { for svc in local.loop_runtime_lambda_env_services : svc => merge(
       lookup(var.service_extra_env_vars, svc, {}),
       local.loop_runtime_lambda_env_vars,
@@ -271,9 +262,10 @@ module "main_vpc" {
   source = "./modules/vpc"
   count  = var.create_vpc ? 1 : 0
 
-  deployment_name = var.deployment_name
-  vpc_name        = "main"
-  vpc_cidr        = var.vpc_cidr
+  deployment_name        = var.deployment_name
+  vpc_name               = "main"
+  create_sandbox_subnets = local.create_sandbox_service
+  vpc_cidr               = var.vpc_cidr
 
   public_subnet_1_cidr                 = cidrsubnet(var.vpc_cidr, 3, 0)
   public_subnet_1_az                   = local.public_subnet_1_az
@@ -353,9 +345,9 @@ module "database" {
   maintenance_window                 = var.postgres_maintenance_window
   DANGER_disable_deletion_protection = var.DANGER_disable_database_deletion_protection
 
-  kms_key_arn              = local.kms_key_arn
-  permissions_boundary_arn = var.permissions_boundary_arn
-  custom_tags              = local.all_custom_tags
+  kms_key_arn         = local.kms_key_arn
+  monitoring_role_arn = module.iam.db_monitoring_role_arn
+  custom_tags         = local.all_custom_tags
 }
 
 module "redis" {
@@ -398,12 +390,15 @@ module "storage" {
   create_brainstore_s3_bucket                    = var.create_brainstore_s3_bucket
   existing_brainstore_s3_bucket_arn              = var.existing_brainstore_s3_bucket_arn
   brainstore_s3_bucket_retention_days            = var.brainstore_s3_bucket_retention_days
+  create_sandbox_filesystems_bucket              = local.create_sandbox_service
+  sandbox_checkpoint_retention_days              = var.sandbox_checkpoint_retention_days
   brainstore_locks_s3_path                       = var.brainstore_locks_s3_path
   s3_additional_allowed_origins                  = var.s3_additional_allowed_origins
   s3_code_bundle_additional_allowed_origins      = var.s3_code_bundle_additional_allowed_origins
   s3_lambda_responses_additional_allowed_origins = var.s3_lambda_responses_additional_allowed_origins
   enable_s3_bucket_abac                          = var.enable_s3_bucket_abac
   manage_s3_public_access_block                  = var.manage_s3_public_access_block
+  manage_s3_bucket_policies                      = var.create_iam
   s3_server_access_logging                       = var.s3_server_access_logging
   custom_tags                                    = local.all_custom_tags
 }
@@ -413,11 +408,9 @@ module "services" {
   count  = !var.use_deployment_mode_external_eks ? 1 : 0
 
   brainstore_deployment_id = local.brainstore_deployment_id
-  gateway_url              = local.enable_ai_gateway ? module.gateway_ecs[0].gateway_url : null
 
   deployment_name             = var.deployment_name
   lambda_version_tag_override = local.lambda_version_tag
-  enable_ecs_api              = local.enable_ecs_api
 
   # Telemetry
   monitoring_telemetry = var.monitoring_telemetry
@@ -433,42 +426,20 @@ module "services" {
   redis_host                  = module.redis.redis_endpoint
   redis_port                  = module.redis.redis_port
 
-  brainstore_enabled              = true
-  brainstore_default              = var.brainstore_default
-  brainstore_hostname             = module.brainstore[0].dns_name
-  brainstore_writer_hostname      = var.brainstore_writer_instance_count > 0 ? module.brainstore[0].writer_dns_name : null
-  brainstore_fast_reader_hostname = var.brainstore_fast_reader_instance_count > 0 ? module.brainstore[0].fast_reader_dns_name : null
-  brainstore_s3_bucket_name       = module.storage.brainstore_bucket_id
-  brainstore_port                 = module.brainstore[0].port
-  brainstore_etl_batch_size       = var.brainstore_etl_batch_size
-  brainstore_wal_footer_version   = var.brainstore_wal_footer_version
-  skip_pg_for_brainstore_objects  = var.skip_pg_for_brainstore_objects
-
-  brainstore_automation_writer_hostname = module.brainstore[0].automation_writer_dns_name
+  brainstore_enabled         = true
+  brainstore_default         = var.brainstore_default
+  brainstore_hostname        = module.brainstore[0].dns_name
+  brainstore_writer_hostname = var.brainstore_writer_instance_count > 0 ? module.brainstore[0].writer_dns_name : null
+  brainstore_s3_bucket_name  = module.storage.brainstore_bucket_id
+  brainstore_port            = module.brainstore[0].port
+  brainstore_etl_batch_size  = var.brainstore_etl_batch_size
 
   # Storage
-  code_bundle_bucket_arn      = module.storage.code_bundle_bucket_arn
-  lambda_responses_bucket_arn = module.storage.lambda_responses_bucket_arn
-  attachment_bucket_name      = local.attachment_s3_bucket_name
+  code_bundle_bucket_arn = module.storage.code_bundle_bucket_arn
 
   # Service configuration
-  braintrust_org_name                        = var.braintrust_org_name
-  primary_org_name                           = var.primary_org_name
-  allowed_org_ids                            = var.allowed_org_ids
-  btql_audit_logs_strict_org_ids             = var.btql_audit_logs_strict_org_ids
-  btql_audit_logs_best_effort_org_ids        = var.btql_audit_logs_best_effort_org_ids
-  api_handler_provisioned_concurrency        = var.api_handler_provisioned_concurrency
-  api_handler_reserved_concurrent_executions = var.api_handler_reserved_concurrent_executions
-  api_handler_memory_limit                   = var.api_handler_memory_limit
-  ai_proxy_reserved_concurrent_executions    = var.ai_proxy_reserved_concurrent_executions
-  ai_proxy_memory_limit                      = var.ai_proxy_memory_limit
-  whitelisted_origins                        = var.whitelisted_origins
-  outbound_rate_limit_window_minutes         = var.outbound_rate_limit_window_minutes
-  outbound_rate_limit_max_requests           = var.outbound_rate_limit_max_requests
-  unsafe_url_request_mode                    = var.unsafe_url_request_mode
-  url_security_dns_servers                   = var.url_security_dns_servers
-  url_security_allow_cidrs                   = var.url_security_allow_cidrs
-  extra_env_vars                             = local.service_extra_env_vars
+  braintrust_org_name = var.braintrust_org_name
+  extra_env_vars      = local.service_extra_env_vars
 
   # Billing usage telemetry
   disable_billing_telemetry_aggregation = var.disable_billing_telemetry_aggregation
@@ -493,13 +464,26 @@ module "services" {
   enable_quarantine_pruner = var.enable_quarantine_pruner
   quarantine_pruner_mode   = var.quarantine_pruner_mode
 
+  # External IAM mode writes no Lambda permission or S3 bucket policy, so the Lambda
+  # permissions for the kept EventBridge rules belong to security there. This follows
+  # storage's manage_s3_bucket_policies.
+  manage_lambda_permissions = var.create_iam
+
   kms_key_arn                         = local.kms_key_arn
-  permissions_boundary_arn            = var.permissions_boundary_arn
-  api_handler_role_arn                = module.services_common.api_handler_role_arn
+  automation_cron_role_arn            = module.iam.automation_cron_role_arn
+  billing_cron_role_arn               = module.iam.billing_cron_role_arn
+  catchup_etl_role_arn                = module.iam.catchup_etl_role_arn
+  automation_cron_schedule_role_arn   = module.iam.automation_cron_schedule_role_arn
+  billing_cron_schedule_role_arn      = module.iam.billing_cron_schedule_role_arn
+  catchup_etl_schedule_role_arn       = module.iam.catchup_etl_schedule_role_arn
+  migrate_database_role_arn           = module.iam.migrate_database_role_arn
+  quarantine_pruner_role_arn          = module.iam.quarantine_pruner_role_arn
+  quarantine_pruner_schedule_role_arn = module.iam.quarantine_pruner_schedule_role_arn
+  quarantine_warmup_role_arn          = module.iam.quarantine_warmup_role_arn
   api_security_group_id               = module.services_common.api_security_group_id
   function_tools_secret_key           = local.function_secret_key
   service_token_secret_key            = local.service_token_secret_key
-  quarantine_function_role_arn        = module.services_common.quarantine_function_role_arn
+  quarantine_function_role_arn        = module.iam.quarantine_function_role_arn
   quarantine_lambda_security_group_id = module.services_common.quarantine_lambda_security_group_id
   custom_tags                         = local.all_custom_tags
 
@@ -512,7 +496,7 @@ module "services" {
 
 module "ecs" {
   source = "./modules/ecs"
-  count  = local.create_ai_gateway || local.create_ecs_api || local.create_loop_runtime ? 1 : 0
+  count  = local.create_ecs_api ? 1 : 0
 
   deployment_name                       = var.deployment_name
   diagnostics_transcript_log_group_name = var.diagnostics_transcript_log_group_name
@@ -549,13 +533,14 @@ module "gateway_ecs" {
   source = "./modules/gateway-ecs"
   count  = local.create_ai_gateway ? 1 : 0
 
-  deployment_name                       = var.deployment_name
-  diagnostics_transcript_log_group_name = var.diagnostics_transcript_log_group_name
-  kms_key_arn                           = local.kms_key_arn
-  vpc_id                                = local.main_vpc_id
-  private_subnet_ids                    = local.main_vpc_private_subnet_ids
-  ecs_cluster_arn                       = module.ecs[0].cluster_arn
-  ecs_cluster_name                      = module.ecs[0].cluster_name
+  deployment_name         = var.deployment_name
+  kms_key_arn             = local.kms_key_arn
+  task_execution_role_arn = module.iam.gateway_task_execution_role_arn
+  task_role_arn           = module.iam.gateway_task_role_arn
+  vpc_id                  = local.main_vpc_id
+  private_subnet_ids      = local.main_vpc_private_subnet_ids
+  ecs_cluster_arn         = module.ecs[0].cluster_arn
+  ecs_cluster_name        = module.ecs[0].cluster_name
   container_image = format(
     "public.ecr.aws/braintrust/gateway:%s",
     var.ai_gateway_version_override != null ? var.ai_gateway_version_override : jsondecode(file("${path.module}/modules/gateway-ecs/VERSIONS.json"))["gateway"]
@@ -568,7 +553,6 @@ module "gateway_ecs" {
   target_cpu_utilization      = var.ai_gateway_target_cpu_utilization
   target_memory_utilization   = var.ai_gateway_target_memory_utilization
   log_retention_days          = var.ai_gateway_log_retention_days
-  permissions_boundary_arn    = var.permissions_boundary_arn
   redis_url_secret_arn        = module.redis.redis_url_secret_arn
   redis_url_secret_version_id = module.redis.redis_url_secret_version_id
   redis_port                  = module.redis.redis_port
@@ -588,13 +572,9 @@ module "gateway_ecs" {
   } : {})
   extra_secrets                         = var.ai_gateway_extra_secrets
   custom_ca_bundle_secret_arn           = var.custom_ca_bundle_secret_arn
-  custom_ca_bundle_kms_key_arn          = var.custom_ca_bundle_kms_key_arn
   custom_tags                           = local.all_custom_tags
-  brainstore_s3_bucket_arn              = module.storage.brainstore_bucket_arn
-  brainstore_s3_bucket_kms_key_arn      = var.existing_brainstore_s3_bucket_kms_key_arn
   brainstore_license_key_secret_arn     = local.brainstore_license_key_secret_arn
   brainstore_license_key_secret_version = local.brainstore_license_key_secret_version
-  brainstore_license_key_kms_key_arn    = local.brainstore_license_key_kms_key_arn
   enable_execute_command                = var.ai_gateway_enable_execute_command
   org_name                              = var.braintrust_org_name
   allowed_org_ids                       = var.allowed_org_ids
@@ -604,7 +584,6 @@ module "gateway_ecs" {
   unsafe_url_request_mode               = var.unsafe_url_request_mode
   url_security_dns_servers              = var.url_security_dns_servers
   url_security_allow_cidrs              = var.url_security_allow_cidrs
-  bedrock_assume_role_arns              = var.ai_gateway_bedrock_assume_role_arns
 
   # Observability
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
@@ -632,7 +611,7 @@ module "loop_runtime_alb" {
 
 module "loop_runtime_sandbox_aws_microvm" {
   source = "./modules/loop-runtime-sandbox-aws-microvm"
-  count  = local.create_loop_runtime ? 1 : 0
+  count  = local.create_loop_runtime_microvm ? 1 : 0
 
   deployment_name          = var.deployment_name
   permissions_boundary_arn = var.permissions_boundary_arn
@@ -657,6 +636,54 @@ module "loop_runtime_sandbox_aws_microvm" {
 
   kms_key_arn = local.kms_key_arn
   custom_tags = local.all_custom_tags
+}
+
+module "sandbox_service" {
+  source = "./modules/sandbox-service"
+  count  = local.create_sandbox_service ? 1 : 0
+
+  deployment_name = var.deployment_name
+  vpc_id          = local.main_vpc_id
+  private_subnet_ids = var.create_vpc ? module.main_vpc[0].sandbox_private_subnet_ids : [
+    var.sandbox_service_existing_private_subnet_1_id,
+    var.sandbox_service_existing_private_subnet_2_id,
+    var.sandbox_service_existing_private_subnet_3_id,
+  ]
+  data_plane_subnet_ids = local.main_vpc_private_subnet_ids
+  authorized_security_groups = merge(var.sandbox_service_authorized_security_groups, {
+    "Loop Runtime" = module.loop_runtime_ecs[0].task_security_group_id
+  })
+  operator_role_arn                     = var.sandbox_service_operator_role_arn
+  checkpoint_bucket_id                  = module.storage.sandbox_filesystems_bucket_id
+  checkpoint_bucket_arn                 = module.storage.sandbox_filesystems_bucket_arn
+  checkpoint_bucket_kms_key_arn         = local.kms_key_arn
+  instance_types                        = var.sandbox_worker_instance_types
+  permissions_boundary_arn              = var.permissions_boundary_arn
+  log_retention_days                    = var.loop_runtime_log_retention_days
+  custom_tags                           = local.all_custom_tags
+  brainstore_license_key_secret_arn     = local.brainstore_license_key_secret_arn
+  brainstore_license_key_secret_version = local.brainstore_license_key_secret_version
+  brainstore_license_key_kms_key_arn    = local.sandbox_service_license_kms_key_arn
+  monitoring_telemetry                  = var.monitoring_telemetry
+  internal_observability_enabled        = local.enable_internal_observability
+  internal_observability_env_name       = var.internal_observability_env_name
+}
+
+locals {
+  # Any target group change redeploys Loop's ECS service. Sandbox Service is
+  # attached when Loop switches to it, so deploying the fleet beside Lambda
+  # does not restart Loop. MicroVMs stay attached while their infrastructure
+  # exists, so running MicroVMs keep outbound access after the switch.
+  # Distinct keys make removing a backend destroy its port 4002 rule before the
+  # security group it references. The MicroVM key matches existing state.
+  sandbox_egress_gateway_target_group_arns = merge(
+    local.use_sandbox_service ? { "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_target_group_arn } : {},
+    local.create_loop_runtime_microvm ? { "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_target_group_arn } : {},
+  )
+  sandbox_egress_gateway_security_groups = merge(
+    local.use_sandbox_service ? { "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_security_group_id } : {},
+    local.create_loop_runtime_microvm ? { "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_security_group_id } : {},
+  )
 }
 
 module "loop_runtime_ecs" {
@@ -696,13 +723,21 @@ module "loop_runtime_ecs" {
     "API" = module.api_ecs[0].alb_security_group_id
   } : {}
 
-  sandbox_egress_gateway_target_group_arn = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_target_group_arn
-  sandbox_egress_gateway_authorized_security_groups = {
-    "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_security_group_id
-  }
+  sandbox_egress_gateway_target_group_arns          = local.sandbox_egress_gateway_target_group_arns
+  sandbox_egress_gateway_authorized_security_groups = local.sandbox_egress_gateway_security_groups
 
-  sandbox_env_vars                 = module.loop_runtime_sandbox_aws_microvm[0].sandbox_env_vars
-  additional_task_role_policy_json = module.loop_runtime_sandbox_aws_microvm[0].task_role_policy_json
+  sandbox_service = var.enable_sandbox_service ? {
+    endpoint              = module.sandbox_service[0].endpoint
+    image                 = module.sandbox_service[0].sandbox_image
+    egress_gateway_url    = "http://${module.sandbox_service[0].egress_gateway_dns_name}:4002"
+    client_tls_secret_arn = module.sandbox_service[0].client_tls_secret_arn
+    cluster_name          = module.sandbox_service[0].cluster_name
+    kubernetes_api_url    = module.sandbox_service[0].kubernetes_api_url
+    kubernetes_ca         = module.sandbox_service[0].kubernetes_ca
+  } : null
+  sandbox_env_vars                 = var.enable_sandbox_service ? {} : module.loop_runtime_sandbox_aws_microvm[0].sandbox_env_vars
+  create_sandbox_task_role_policy  = local.create_loop_runtime_microvm
+  additional_task_role_policy_json = local.create_loop_runtime_microvm ? module.loop_runtime_sandbox_aws_microvm[0].task_role_policy_json : jsonencode({ Version = "2012-10-17", Statement = [] })
 
   database_url_secret_arn     = local.database_url_secret_arn
   redis_url_secret_arn        = module.redis.redis_url_secret_arn
@@ -747,6 +782,17 @@ module "loop_runtime_ecs" {
   custom_tags = local.all_custom_tags
 }
 
+resource "aws_vpc_security_group_egress_rule" "sandbox_egress_gateway_to_loop" {
+  count                        = local.create_sandbox_service ? 1 : 0
+  security_group_id            = module.sandbox_service[0].egress_gateway_security_group_id
+  referenced_security_group_id = module.loop_runtime_ecs[0].task_security_group_id
+  from_port                    = 4002
+  to_port                      = 4002
+  ip_protocol                  = "tcp"
+  description                  = "Sandbox egress gateway access to Loop runtime"
+  tags                         = merge(local.all_custom_tags, { BraintrustDeploymentName = var.deployment_name })
+}
+
 module "api_ecs" {
   source = "./modules/api-ecs"
   count  = local.create_ecs_api ? 1 : 0
@@ -770,12 +816,11 @@ module "api_ecs" {
   internal_observability_trace_disabled_plugins = var.internal_observability_trace_disabled_plugins
 
   # Data stores
-  database_url_secret_arn      = local.database_url_secret_arn
-  redis_url_secret_arn         = module.redis.redis_url_secret_arn
-  redis_url_secret_version_id  = module.redis.redis_url_secret_version_id
-  function_tools_secret_arn    = module.services_common.function_tools_secret_arn
-  custom_ca_bundle_secret_arn  = var.custom_ca_bundle_secret_arn
-  custom_ca_bundle_kms_key_arn = var.custom_ca_bundle_kms_key_arn
+  database_url_secret_arn     = local.database_url_secret_arn
+  redis_url_secret_arn        = module.redis.redis_url_secret_arn
+  redis_url_secret_version_id = module.redis.redis_url_secret_version_id
+  function_tools_secret_arn   = module.services_common.function_tools_secret_arn
+  custom_ca_bundle_secret_arn = var.custom_ca_bundle_secret_arn
 
   function_secret_keys_secret_arn = local.function_keyring_secret_arn
   service_token_secret_arn        = local.service_token_keyring_secret_arn
@@ -791,7 +836,6 @@ module "api_ecs" {
   skip_pg_for_brainstore_objects        = var.skip_pg_for_brainstore_objects
   brainstore_license_key_secret_arn     = local.brainstore_license_key_secret_arn
   brainstore_license_key_secret_version = local.brainstore_license_key_secret_version
-  brainstore_license_key_kms_key_arn    = local.brainstore_license_key_kms_key_arn
 
   brainstore_automation_writer_hostname = module.brainstore[0].automation_writer_dns_name
 
@@ -858,7 +902,7 @@ module "api_ecs" {
     local.quarantine_vpc_private_subnet_2_id,
     local.quarantine_vpc_private_subnet_3_id
   ] : []
-  quarantine_function_role_arn        = module.services_common.quarantine_function_role_arn
+  quarantine_function_role_arn        = module.iam.quarantine_function_role_arn
   quarantine_lambda_security_group_id = module.services_common.quarantine_lambda_security_group_id
   quarantine_proxy_url                = var.enable_private_dataplane ? null : local.api_ecs_quarantine_proxy_url
 
@@ -891,22 +935,13 @@ module "api_ecs" {
   alb_custom_domain              = var.braintrust_api_alb_custom_domain
   alb_drop_invalid_header_fields = var.braintrust_api_alb_drop_invalid_header_fields
 
-  kms_key_arn              = local.kms_key_arn
-  permissions_boundary_arn = var.permissions_boundary_arn
-  ecs_cluster_arn          = module.ecs[0].cluster_arn
-  ecs_cluster_name         = module.ecs[0].cluster_name
-  task_role_arn            = module.services_common.api_handler_role_arn
-  task_security_group_id   = module.services_common.api_security_group_id
-  custom_tags              = local.all_custom_tags
-}
-
-check "legacy_ai_proxy" {
-  assert {
-    condition = var.use_deployment_mode_external_eks || (
-      var.enable_ai_gateway && !(local.create_ingress && var.use_global_ai_proxy ? module.ingress[0].uses_legacy_ai_proxy : false)
-    )
-    error_message = "This deployment uses the deprecated legacy LLM proxy. A future release will remove the legacy proxy and require the Braintrust Gateway. To set up the Gateway, see https://docs.braintrust.dev/admin/self-hosting/configure/gateway#deploy-and-enable-the-gateway"
-  }
+  kms_key_arn             = local.kms_key_arn
+  task_execution_role_arn = module.iam.api_ecs_task_execution_role_arn
+  ecs_cluster_arn         = module.ecs[0].cluster_arn
+  ecs_cluster_name        = module.ecs[0].cluster_name
+  task_role_arn           = module.iam.api_handler_role_arn
+  task_security_group_id  = module.services_common.api_security_group_id
+  custom_tags             = local.all_custom_tags
 }
 
 module "ingress" {
@@ -921,16 +956,9 @@ module "ingress" {
   cloudfront_origin_read_timeout        = var.cloudfront_origin_read_timeout
   cloudfront_origin_connection_attempts = var.cloudfront_origin_connection_attempts
   cloudfront_minimum_protocol_version   = var.cloudfront_minimum_protocol_version
-  use_global_ai_proxy                   = var.use_global_ai_proxy
-  use_global_ai_gateway_origin          = var.use_global_ai_gateway_origin
-  use_private_ai_gateway_origin         = local.enable_private_ai_gateway_origin
-  global_ai_gateway_origin_domain       = var.global_ai_gateway_origin_domain
-  gateway_alb_arn                       = local.enable_private_ai_gateway_origin ? module.gateway_alb[0].gateway_alb_arn : null
-  gateway_alb_dns_name                  = local.enable_private_ai_gateway_origin ? trimprefix(module.gateway_ecs[0].gateway_url, "http://") : null
-  gateway_cloudfront_ingress_rule_id    = local.enable_private_ai_gateway_origin ? module.gateway_alb[0].gateway_cloudfront_vpc_origin_ingress_rule_id : null
-  ai_proxy_function_url                 = module.services[0].ai_proxy_url
-  api_handler_function_arn              = module.services[0].api_handler_arn
-  enable_ecs_api                        = local.enable_ecs_api
+  gateway_alb_arn                       = module.gateway_alb[0].gateway_alb_arn
+  gateway_alb_dns_name                  = trimprefix(module.gateway_ecs[0].gateway_url, "http://")
+  gateway_cloudfront_ingress_rule_id    = module.gateway_alb[0].gateway_cloudfront_vpc_origin_ingress_rule_id
   enable_voice_sessions                 = var.enable_voice_sessions
   api_ecs_alb_arn                       = module.api_ecs[0].alb_arn
   api_ecs_alb_domain                    = module.api_ecs[0].alb_domain
@@ -947,44 +975,220 @@ module "ingress" {
 module "services_common" {
   source = "./modules/services-common"
 
-  deployment_name                            = var.deployment_name
-  diagnostics_transcript_log_group_name      = var.diagnostics_transcript_log_group_name
-  vpc_id                                     = local.main_vpc_id
-  kms_key_arn                                = local.kms_key_arn
-  database_secret_arn                        = local.postgres_credentials_secret_arn
-  function_secret_arn                        = !var.use_deployment_mode_external_eks ? local.function_keyring_secret_arn : null
-  service_token_secret_arn                   = !var.use_deployment_mode_external_eks ? local.service_token_keyring_secret_arn : null
-  brainstore_license_key_secret_arn          = local.brainstore_license_key_secret_arn
-  brainstore_license_key_kms_key_arn         = local.brainstore_license_key_kms_key_arn
-  internal_observability_api_key_secret_arn  = local.internal_observability_api_key_secret_arn
-  brainstore_custom_ca_bundle_secret_arn     = !var.use_deployment_mode_external_eks ? var.custom_ca_bundle_secret_arn : null
-  brainstore_custom_ca_bundle_kms_key_arn    = !var.use_deployment_mode_external_eks ? var.custom_ca_bundle_kms_key_arn : null
-  brainstore_s3_bucket_arn                   = module.storage.brainstore_bucket_arn
-  brainstore_s3_bucket_kms_key_arn           = var.existing_brainstore_s3_bucket_kms_key_arn
-  code_bundle_s3_bucket_arn                  = module.storage.code_bundle_bucket_arn
-  lambda_responses_s3_bucket_arn             = module.storage.lambda_responses_bucket_arn
-  attachment_s3_bucket_arn                   = local.attachment_s3_bucket_arn
-  attachment_s3_bucket_kms_key_arn           = local.attachment_s3_bucket_kms_key_arn
+  deployment_name       = var.deployment_name
+  vpc_id                = local.main_vpc_id
+  kms_key_arn           = local.kms_key_arn
+  custom_tags           = local.all_custom_tags
+  enable_quarantine_vpc = var.enable_quarantine_vpc
+  quarantine_vpc_id     = local.quarantine_vpc_id
+}
+
+# create_iam = false is external IAM mode: this call creates no IAM and looks up
+# the roles and instance profile that the customer's security team created by
+# running modules/iam on its own. The root never passes iam_owner, so the child
+# keeps its default, "braintrust". The managed call has empty name overrides and
+# no existing_iam references, because the variables reject both when create_iam
+# is true.
+module "iam" {
+  source = "./modules/iam"
+
+  create_iam         = var.create_iam
+  override_iam_names = var.override_iam_names
+  existing_iam       = var.existing_iam
+  region             = data.aws_region.current.region
+  account_id         = data.aws_caller_identity.current.account_id
+
+  deployment_name                   = var.deployment_name
+  permissions_boundary_arn          = var.permissions_boundary_arn
+  custom_tags                       = local.all_custom_tags
+  use_deployment_mode_external_eks  = var.use_deployment_mode_external_eks
+  enable_quarantine_vpc             = var.enable_quarantine_vpc
+  enable_quarantine_pruner          = var.enable_quarantine_pruner
+  enable_brainstore_ec2_ssm         = var.enable_brainstore_ec2_ssm
+  enable_brainstore_ecs             = local.enable_brainstore_burst_readers
+  brainstore_enable_export          = var.brainstore_enable_export
+  api_ecs_enable_execute_command    = var.api_ecs_enable_execute_command
+  internal_observability_enabled    = local.create_internal_observability_secret
+  ai_gateway_enable_execute_command = var.ai_gateway_enable_execute_command
+
+  # Trust, additional policies and export scope for the shared API and Brainstore roles.
+  eks_cluster_arn                           = var.existing_eks_cluster_arn
+  eks_namespace                             = var.eks_namespace
+  enable_eks_pod_identity                   = var.enable_eks_pod_identity
+  enable_eks_irsa                           = var.enable_eks_irsa
+  override_api_iam_role_trust_policy        = var.override_api_iam_role_trust_policy
+  override_brainstore_iam_role_trust_policy = var.override_brainstore_iam_role_trust_policy
+  service_additional_policy_arns            = var.service_additional_policy_arns
+  brainstore_additional_policy_arns         = var.brainstore_additional_policy_arns
+  s3_export_assume_role_arns                = var.s3_export_assume_role_arns
+
+  # Resources the caller supplies.
+  kms_key_arn                                = var.kms_key_arn != "" ? var.kms_key_arn : null
+  custom_ca_bundle_secret_arn                = var.custom_ca_bundle_secret_arn
+  custom_ca_bundle_kms_key_arn               = var.custom_ca_bundle_kms_key_arn
+  existing_brainstore_license_key_secret     = var.existing_brainstore_license_key_secret
+  existing_brainstore_s3_bucket_arn          = var.existing_brainstore_s3_bucket_arn
+  existing_brainstore_s3_bucket_kms_key_arn  = var.existing_brainstore_s3_bucket_kms_key_arn
+  existing_attachment_s3_bucket_arn          = local.attachment_s3_bucket_arn
+  existing_attachment_s3_bucket_kms_key_arn  = local.attachment_s3_bucket_kms_key_arn
   external_attachment_s3_bucket_arns         = var.external_attachment_s3_bucket_arns
   external_attachment_s3_bucket_kms_key_arns = var.external_attachment_s3_bucket_kms_key_arns
-  service_additional_policy_arns             = var.service_additional_policy_arns
-  brainstore_additional_policy_arns          = var.brainstore_additional_policy_arns
-  brainstore_enable_export                   = var.brainstore_enable_export
-  s3_export_assume_role_arns                 = var.s3_export_assume_role_arns
-  permissions_boundary_arn                   = var.permissions_boundary_arn
-  eks_cluster_arn                            = var.existing_eks_cluster_arn
-  eks_namespace                              = var.eks_namespace
-  enable_eks_pod_identity                    = var.enable_eks_pod_identity
-  enable_eks_irsa                            = var.enable_eks_irsa
-  enable_ecs                                 = local.create_ecs_api
-  api_ecs_enable_execute_command             = var.api_ecs_enable_execute_command
-  enable_brainstore_ec2_ssm                  = var.enable_brainstore_ec2_ssm
-  enable_brainstore_ecs                      = local.enable_brainstore_burst_readers
-  custom_tags                                = local.all_custom_tags
-  override_api_iam_role_trust_policy         = var.override_api_iam_role_trust_policy
-  override_brainstore_iam_role_trust_policy  = var.override_brainstore_iam_role_trust_policy
-  enable_quarantine_vpc                      = var.enable_quarantine_vpc
-  quarantine_vpc_id                          = local.quarantine_vpc_id
+  existing_quarantine_vpc_id                 = var.existing_quarantine_vpc_id
+  diagnostics_transcript_log_group_name      = var.diagnostics_transcript_log_group_name
+  ai_gateway_bedrock_assume_role_arns        = var.ai_gateway_bedrock_assume_role_arns
+  braintrust_api_extra_secrets               = var.braintrust_api_extra_secrets
+  ai_gateway_extra_secrets                   = var.ai_gateway_extra_secrets
+  function_secret_keys                       = var.function_secret_keys
+  service_token_secret_keys                  = var.service_token_secret_keys
+  ai_gateway_usage_signing_key               = var.ai_gateway_usage_signing_key
+
+  # A standalone run has no created_resources, so the child needs to know whether
+  # the override is set and which credentials secret it names.
+  use_postgres_connection_override                    = local.use_postgres_connection_override
+  postgres_connection_override_credentials_secret_arn = try(var.postgres_connection_override.credentials_secret_arn, null)
+
+  # Exact ARNs of the KMS key, secrets, buckets and quarantine VPC this module
+  # creates. Terraform tracks this object as one value, so every policy that
+  # reads it waits for all of them. Keep fleet values out of it, as explained
+  # below. database_secret_arn is the credentials secret from
+  # postgres_connection_override when that is set.
+  created_resources = {
+    kms_key_arn                               = var.kms_key_arn == "" ? module.kms[0].key_arn : null
+    database_secret_arn                       = local.postgres_credentials_secret_arn
+    database_url_secret_arn                   = local.database_url_secret_arn
+    function_tools_secret_arn                 = module.services_common.function_tools_secret_arn
+    redis_url_secret_arn                      = module.redis.redis_url_secret_arn
+    brainstore_license_key_secret_arn         = local.create_brainstore_license_secret ? aws_secretsmanager_secret.brainstore_license_key[0].arn : null
+    internal_observability_api_key_secret_arn = local.internal_observability_api_key_secret_arn
+    brainstore_s3_bucket_arn                  = var.create_brainstore_s3_bucket ? module.storage.brainstore_bucket_arn : null
+    code_bundle_s3_bucket_arn                 = module.storage.code_bundle_bucket_arn
+    lambda_responses_s3_bucket_arn            = module.storage.lambda_responses_bucket_arn
+    quarantine_vpc_id                         = local.create_quarantine_vpc ? module.quarantine_vpc[0].vpc_id : null
+  }
+
+  # Only the Brainstore waiter policy reads these two. Keeping fleet values out
+  # of created_resources prevents a cycle: one forms when the fleets consume a
+  # role or profile output that waits on a policy reading fleet values. The
+  # database reads the monitoring role output and the fleets read the database
+  # port, so the monitoring policy must not wait for the fleets.
+  brainstore_asg_names                = local.create_brainstore_ec2 ? [for fleet in module.brainstore[0].deployment_fleets : fleet.asg_name] : []
+  brainstore_deployment_log_group_arn = !var.use_deployment_mode_external_eks ? module.brainstore_deployment[0].waiter_log_group_arn : null
+}
+
+# Stores the create_iam value this stack first applied with, and checks it on
+# every later plan. ignore_changes keeps the planned output equal to the stored
+# value, so the postcondition compares the first applied value with the current
+# one, and a change in either direction fails at plan time. A flip to false would
+# plan to destroy every role the stack created, and a flip to true would try to
+# create roles that security already owns. A precondition can't read self, and
+# without ignore_changes the planned output would be the new value, which is why
+# this is a postcondition on an ignored input.
+#
+# Destroy plans don't evaluate it, so a plain terraform destroy works. It lives at
+# the root, not in modules/iam, because it describes this stack and must not exist
+# in security's own state. It can't stop a manual state edit, -replace or taint on
+# the marker, a -target run that skips it, or a stale saved plan. See MIGRATION_V8.md.
+resource "terraform_data" "iam_ownership_mode" {
+  input = var.create_iam
+
+  # Created only after every role and profile this stack creates or looks up
+  # exists, so a failed IAM apply leaves no marker and the corrected create_iam can
+  # still plan. The list names each role and profile ARN output, not the whole
+  # module. On a managed stack those outputs wait for more than the roles: the waiter
+  # policy reads the Brainstore ASG names and the waiter log group, and created_resources
+  # carries the KMS key, buckets and secrets, so the marker also waits for the database,
+  # the Brainstore ASGs, the waiter log group and the KMS key. The default role has no
+  # output, so the marker doesn't wait for it. Nothing depends on the marker, so this
+  # can't form a cycle. Add each new role output here. The graph check in
+  # scripts/check-iam-dependencies fails when one is missing.
+  depends_on = [
+    module.iam.api_ecs_task_execution_role_arn,
+    module.iam.api_handler_role_arn,
+    module.iam.automation_cron_role_arn,
+    module.iam.automation_cron_schedule_role_arn,
+    module.iam.billing_cron_role_arn,
+    module.iam.billing_cron_schedule_role_arn,
+    module.iam.brainstore_deployment_waiter_role_arn,
+    module.iam.brainstore_instance_profile_arn,
+    module.iam.brainstore_role_arn,
+    module.iam.catchup_etl_role_arn,
+    module.iam.catchup_etl_schedule_role_arn,
+    module.iam.db_monitoring_role_arn,
+    module.iam.gateway_task_execution_role_arn,
+    module.iam.gateway_task_role_arn,
+    module.iam.migrate_database_role_arn,
+    module.iam.quarantine_function_role_arn,
+    module.iam.quarantine_pruner_role_arn,
+    module.iam.quarantine_pruner_schedule_role_arn,
+    module.iam.quarantine_warmup_role_arn,
+  ]
+
+  lifecycle {
+    ignore_changes = [input]
+
+    postcondition {
+      condition     = self.output == var.create_iam
+      error_message = "create_iam can't change on a stack that has already applied this module. See MIGRATION_V8.md."
+    }
+  }
+}
+
+# Cross-input checks for external IAM mode that can't be variable validations. A
+# validation on create_iam that reads another input makes create_iam depend on
+# whatever produces that input, and modules/iam reads create_iam. When the caller
+# creates that input in the same apply, every external role lookup then waits for
+# it and runs at apply, with its checks. Nothing depends on this resource, so its
+# preconditions defer nothing. The run
+# reads_external_roles_at_plan_with_caller_created_inputs and
+# scripts/check-external-mode-plan fail if a lookup moves to apply.
+#
+# Don't add a validation that reads an input a caller can create in the same apply
+# to any input that modules/iam's lookups read, or that one of their validations
+# reads, such as create_iam or enable_private_dataplane. Put the check here. The
+# tradeoff is that a condition unknown at plan fails at apply, after the changes
+# that don't wait for this resource, and a -target run that skips it skips the check.
+resource "terraform_data" "external_iam_requirements" {
+  count = var.create_iam ? 0 : 1
+
+  lifecycle {
+    precondition {
+      condition     = !var.enable_quarantine_vpc || var.existing_quarantine_vpc_id != null
+      error_message = "create_iam = false doesn't support a managed quarantine VPC. Set existing_quarantine_vpc_id and the three existing quarantine private subnet IDs."
+    }
+    precondition {
+      condition     = !(var.main_vpc_flow_log.enabled || var.quarantine_vpc_flow_log.enabled)
+      error_message = "create_iam = false doesn't support module-managed Flow Logs. S3 delivery needs the bucket policy before the flow log exists."
+    }
+    precondition {
+      condition     = !var.enable_brainstore_burst_readers
+      error_message = "create_iam = false doesn't support enable_brainstore_burst_readers. Brainstore on ECS creates its own IAM and needs ECS trust on the Brainstore role."
+    }
+  }
+}
+
+# Cross-input checks for private mode that can't be variable validations, for the
+# same reason as above: modules/iam reads enable_private_dataplane, and the ALB
+# certificate, CloudFront certificate or WAF ACL are often created in the same apply.
+resource "terraform_data" "private_dataplane_requirements" {
+  count = var.enable_private_dataplane ? 1 : 0
+
+  lifecycle {
+    precondition {
+      condition = (
+        try(trimspace(var.braintrust_api_alb_custom_domain) != "", false) &&
+        try(trimspace(var.braintrust_api_alb_certificate_arn) != "", false)
+      )
+      error_message = "Private mode requires braintrust_api_alb_custom_domain and braintrust_api_alb_certificate_arn."
+    }
+    precondition {
+      condition     = var.quarantine_proxy_url == null
+      error_message = "quarantine_proxy_url must be null in private mode. Private mode uses create_quarantine_api_access for the API endpoint."
+    }
+    precondition {
+      condition     = var.custom_domain == null && var.custom_certificate_arn == null && var.waf_acl_id == null
+      error_message = "Private mode does not support CloudFront domain, certificate, or WAF inputs. Private mode requires the API ALB domain and certificate inputs."
+    }
+  }
 }
 
 module "brainstore" {
@@ -1061,7 +1265,7 @@ module "brainstore" {
   ]
 
   kms_key_arn                = local.kms_key_arn
-  brainstore_iam_role_name   = module.services_common.brainstore_iam_role_name
+  instance_profile_arn       = module.iam.brainstore_instance_profile_arn
   custom_tags                = local.all_custom_tags
   custom_post_install_script = var.brainstore_custom_post_install_script
   cache_file_size_reader     = var.brainstore_cache_file_size_reader
@@ -1078,8 +1282,11 @@ module "brainstore_burst_readers" {
   role                     = "reader"
   kms_key_arn              = local.kms_key_arn
   permissions_boundary_arn = var.permissions_boundary_arn
-  brainstore_iam_role_name = module.services_common.brainstore_iam_role_name
-  brainstore_iam_role_arn  = module.services_common.brainstore_iam_role_arn
+  # The name comes from the ARN output so that the host instance profile waits for
+  # the role's policies, including the ECS container instance attachment. The
+  # role_names output carries no readiness edge.
+  brainstore_iam_role_name = regex("[^/]+$", module.iam.brainstore_role_arn)
+  brainstore_iam_role_arn  = module.iam.brainstore_role_arn
 
   ecs_cluster_name = module.ecs[0].cluster_name
   ecs_cluster_arn  = module.ecs[0].capacity_provider_cluster_arn

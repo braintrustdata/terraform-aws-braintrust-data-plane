@@ -1,5 +1,6 @@
 data "aws_iam_policy_document" "ecs_task_assume_role" {
   statement {
+    sid     = "AllowECSTasksAssumeRole"
     actions = ["sts:AssumeRole"]
     principals {
       type        = "Service"
@@ -40,6 +41,7 @@ resource "aws_iam_role_policy" "task_execution_secrets" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid    = "AllowReadSecrets"
         Effect = "Allow"
         Action = ["secretsmanager:GetSecretValue"]
         Resource = distinct(concat(
@@ -56,6 +58,7 @@ resource "aws_iam_role_policy" "task_execution_secrets" {
         ))
       },
       {
+        Sid    = "AllowKMSDecryptForSecretsManager"
         Effect = "Allow"
         Action = ["kms:Decrypt"]
         Resource = concat(

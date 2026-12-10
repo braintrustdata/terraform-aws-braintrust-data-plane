@@ -27,6 +27,23 @@ variable "create_brainstore_s3_bucket" {
   default     = true
 }
 
+variable "create_sandbox_filesystems_bucket" {
+  type        = bool
+  description = "Create the Sandbox Service checkpoint bucket. Only Sandbox Service uses it."
+  default     = false
+}
+
+variable "sandbox_checkpoint_retention_days" {
+  type        = number
+  default     = 14
+  description = "Days before sandbox checkpoint objects expire. Shared base-image chunks are retained."
+
+  validation {
+    condition     = var.sandbox_checkpoint_retention_days >= 1 && floor(var.sandbox_checkpoint_retention_days) == var.sandbox_checkpoint_retention_days
+    error_message = "sandbox_checkpoint_retention_days must be a positive integer."
+  }
+}
+
 variable "existing_brainstore_s3_bucket_arn" {
   type        = string
   description = "ARN of a caller-provided Brainstore S3 bucket to consume when create_brainstore_s3_bucket is false. The module reads the bucket but does not manage its lifecycle, policy, encryption, versioning, or access configuration."
@@ -58,6 +75,13 @@ variable "s3_lambda_responses_additional_allowed_origins" {
 
 variable "manage_s3_public_access_block" {
   description = "Manage all four Block Public Access settings on module-created buckets. Set false only for new deployments with protection managed outside this module; disabling it later deletes existing managed configurations."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "manage_s3_bucket_policies" {
+  description = "Write the TLS-only bucket policy on each module-created bucket. Set false when another owner writes the complete bucket policy. The root module sets it from create_iam. The module also doesn't write the policy on a Brainstore bucket it doesn't create."
   type        = bool
   default     = true
   nullable    = false

@@ -178,14 +178,19 @@ variable "loop_runtime_http_listener_arn" {
   nullable    = true
 }
 
-variable "sandbox_egress_gateway_target_group_arn" {
-  type        = string
-  description = "Egress gateway target group for the runtime's port 4002."
+variable "sandbox_egress_gateway_target_group_arns" {
+  type        = map(string)
+  description = "Egress gateway target groups for the runtime's port 4002, keyed by sandbox backend. Each backend stays attached while its sandboxes can run."
+
+  validation {
+    condition     = length(var.sandbox_egress_gateway_target_group_arns) > 0
+    error_message = "At least one sandbox egress gateway target group is required."
+  }
 }
 
 variable "sandbox_egress_gateway_authorized_security_groups" {
   type        = map(string)
-  description = "Security groups allowed to reach the tasks on port 4002."
+  description = "Security groups allowed to reach the tasks on port 4002, keyed by a stable caller name. Use a new key when the group changes so Terraform removes the old rule before deleting that group."
   default     = {}
 }
 
@@ -194,6 +199,12 @@ variable "sandbox_env_vars" {
   type        = map(string)
   description = "Sandbox backend environment variables merged into the container (e.g. EXO_SANDBOX_PROVIDER + AWS_LAMBDA_MICROVM_*)."
   default     = {}
+}
+
+variable "create_sandbox_task_role_policy" {
+  type        = bool
+  description = "Attach additional_task_role_policy_json to the task role. The root sets this while the MicroVM sandbox infrastructure exists, including while Loop uses Sandbox Service. Null keeps the earlier behavior: attach it only when sandbox_service is null."
+  default     = null
 }
 
 variable "additional_task_role_policy_json" {
@@ -286,7 +297,7 @@ variable "brainstore_reader_url" {
 
 variable "ai_proxy_url" {
   type        = string
-  description = "Model proxy URL for the Loop runtime (LOOP_RUNTIME_AI_PROXY_URL). Root module sets this to the private gateway /v1/proxy when enable_ai_gateway; otherwise hosted gateway or CloudFront API /v1/proxy."
+  description = "Model proxy URL for the Loop runtime (LOOP_RUNTIME_AI_PROXY_URL). Root module sets this to the private gateway /v1/proxy."
 }
 
 variable "brainstore_license_key_secret_arn" {
@@ -432,4 +443,18 @@ variable "authorized_security_groups" {
   type        = map(string)
   description = "Additional load balancer security groups that can access the application port."
   default     = {}
+}
+
+variable "sandbox_service" {
+  type = object({
+    endpoint              = string
+    image                 = string
+    egress_gateway_url    = string
+    client_tls_secret_arn = string
+    cluster_name          = string
+    kubernetes_api_url    = string
+    kubernetes_ca         = string
+  })
+  default     = null
+  description = "Optional Sandbox Service connection. Null keeps the Lambda backend; TLS is injected only into the ECS initialization container."
 }

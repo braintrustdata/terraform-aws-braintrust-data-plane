@@ -22,6 +22,7 @@ resource "aws_iam_role_policy" "datadog_agent_task_tags" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid    = "AllowReadTagsForDatadog"
         Effect = "Allow"
         Action = [
           "ec2:DescribeTags",

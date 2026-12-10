@@ -15,9 +15,14 @@ mock_provider "http" {
   source = "./tests/mocks/http"
 }
 variables {
-  deployment_name     = "bt-test"
-  braintrust_org_name = "test-org"
-  primary_org_name    = "test-org"
+  # Lambda MicroVM sandboxes, as v7 stacks pin them before upgrading. Sandbox
+  # Service behavior is covered in sandbox_service_network.tftest.hcl.
+  create_sandbox_service      = false
+  enable_sandbox_service      = false
+  create_loop_runtime_microvm = true
+  deployment_name             = "bt-test"
+  braintrust_org_name         = "test-org"
+  primary_org_name            = "test-org"
 }
 run "managed_license" {
   command = plan
@@ -51,7 +56,10 @@ run "existing_license_takes_precedence" {
 }
 run "external_eks_without_license" {
   command = plan
-  variables { use_deployment_mode_external_eks = true }
+  variables {
+    use_deployment_mode_external_eks = true
+    enable_eks_pod_identity          = true
+  }
   assert {
     condition     = length(aws_secretsmanager_secret.brainstore_license_key) == 0 && length(data.aws_secretsmanager_secret_versions.brainstore_license_key) == 0
     error_message = "External EKS must require no license and create no license secret."

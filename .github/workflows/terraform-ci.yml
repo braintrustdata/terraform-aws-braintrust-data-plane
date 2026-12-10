@@ -7,10 +7,11 @@ on:
       - main
 
 # How this workflow is laid out:
-#   - `check` runs lint, validate, validate-tofu and check-scripts as 4 separate
-#     jobs at the same time.
+#   - `check` runs lint, validate, validate-tofu, check-scripts and
+#     test-installer as 5 separate jobs at the same time.
 #   - `test` splits the Terraform test files into 8 groups ("shards") and runs
 #     each group as its own job at the same time.
+#   - `manifest` generates and uploads the permission manifest.
 #   - `terraform` waits for all of the above and passes only if they all passed.
 #
 # When a new commit is pushed to a PR, cancel the CI run still going for the
@@ -28,18 +29,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [lint, validate, validate-tofu, check-scripts]
+        task: [lint, validate, validate-tofu, check-scripts, test-installer]
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # The upgrade test archives the pull request's base commit and the v7 release.
+          fetch-depth: 0
 
       - name: Setup Mise
         uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
+        with:
+          # Pinned so a new mise release can't change the toolchain unnoticed.
+          # Keep it the same in create-release.yml.
+          version: 2026.11.10
 
       - name: Run setup task
         run: mise run setup
 
       - name: Run ${{ matrix.task }} task
+        env:
+          # check-scripts runs the v7-to-v8 upgrade check. A pull request
+          # compares against its base commit, a push to main against the
+          # commit it replaced.
+          UPGRADE_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: mise run ${{ matrix.task }}
 
   # The test suite is split across 8 jobs that run at the same time. Each job
@@ -56,13 +69,21 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          # The upgrade test archives the pull request's base commit and the v7 release.
+          fetch-depth: 0
 
       - name: Setup Mise
         uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
+        with:
+          # Pinned so a new mise release can't change the toolchain unnoticed.
+          # Keep it the same in create-release.yml.
+          version: 2026.11.10
 
       - name: Run tests with Terraform
         env:
           SHARD: ${{ matrix.shard }}
+          UPGRADE_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         # How a job picks its test files:
         #   1. `ls` lists every test file in alphabetical order.
         #   2. `awk` numbers the files 1, 2, 3, ... and keeps every 8th one,
@@ -72,19 +93,54 @@ jobs:
         #   3. Each kept file becomes a `-filter=tests/<file>` argument, so
         #      `terraform test` runs only those files.
         # Adding a new test file needs no change here.
+        # tests/v7_upgrade.tftest.hcl applies the parent from a local copy, so
+        # write it before init.
         run: |
+          uv run scripts/prepare-upgrade-fixture
           terraform init -backend=false -upgrade
           terraform test $(ls tests/*.tftest.hcl | awk -v shard="$SHARD" 'NR % 8 == shard % 8 { print "-filter=" $0 }')
 
+  # Generates the permission manifest and uploads it. Generating it is also the
+  # AC-2 Sid check, so a failure fails CI.
+  manifest:
+    name: manifest
+    runs-on: ubuntu-latest
+    # Checkout reads the repository. upload-artifact uses the runner's own artifact service token, not github.token.
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Mise
+        uses: jdx/mise-action@c37c93293d6b742fc901e1406b8f764f6fb19dac # v2.4.4
+        with:
+          # Pinned so a new mise release can't change the toolchain unnoticed.
+          # Keep it the same in create-release.yml.
+          version: 2026.11.10
+
+      - name: Generate permission manifest
+        run: mise run manifest
+
+      - name: Upload permission manifest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: permission-manifest
+          path: |
+            permission-manifest.json
+            permission-manifest-versions.json
+          if-no-files-found: error
+          overwrite: true
+
   # Branch protection requires a check named "Terraform Lint & Validate".
-  # This job keeps that name and fails if any `check` or `test` job failed,
+  # This job keeps that name and fails if any `check`, `test` or `manifest` job failed,
   # so the branch protection settings don't need to change.
   terraform:
     name: Terraform Lint & Validate
     if: always()
-    needs: [check, test]
+    needs: [check, test, manifest]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results
         run: |
-          [ "${{ needs.check.result }}" = success ] && [ "${{ needs.test.result }}" = success ]
+          [ "${{ needs.check.result }}" = success ] && [ "${{ needs.test.result }}" = success ] && [ "${{ needs.manifest.result }}" = success ]

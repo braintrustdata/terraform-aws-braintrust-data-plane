@@ -94,6 +94,17 @@ variable "kms_key_arn" {
   default     = ""
 }
 
+variable "enable_kms_key_freeze" {
+  type        = bool
+  description = "Fail any plan whose configuration changes the module-created KMS key or alias after this is turned on. Also fail a plan when the key is scheduled for deletion. Turn it on in an apply after the one that creates the key, and on an existing stack after the v8 upgrade, against a plan with no key or alias changes. If a plan fails reading alias/braintrust/<deployment_name> with this on, either the key doesn't exist yet, so turn this on in a later apply, or the alias was deleted; check the key's state before turning this off (see MIGRATION_V8.md). Not supported with kms_key_arn, because the module doesn't manage a caller's key. See MIGRATION_V8.md."
+  default     = false
+
+  validation {
+    condition     = !var.enable_kms_key_freeze || var.kms_key_arn == ""
+    error_message = "enable_kms_key_freeze protects the module-created KMS key, and kms_key_arn is set, so there is no module-created key to protect. Leave enable_kms_key_freeze off when you supply your own key."
+  }
+}
+
 variable "additional_kms_key_policies" {
   description = "Additional IAM policy statements to append to the generated KMS key."
   type        = list(any)
@@ -393,7 +404,6 @@ variable "quarantine_vpc_flow_log" {
   }
 }
 
-
 ## Database
 variable "postgres_instance_type" {
   description = "Instance type for the RDS instance."
@@ -591,23 +601,6 @@ variable "redis_apply_immediately" {
 }
 ## Services
 
-variable "create_ai_gateway" {
-  description = "Create the private gateway infrastructure (internal ALB and ECS gateway service). External EKS deployments use the Helm gateway and ignore this input."
-  type        = bool
-  default     = true
-}
-
-variable "enable_ai_gateway" {
-  description = "Route API services and Loop through the private gateway. Requires create_ai_gateway. Existing deployments finish the v6 applies first; see MIGRATION_V7.md. A greenfield stack can set create_ai_gateway and enable_ai_gateway both true in one apply. Caller updates wait for the gateway ECS service to reach steady state. External EKS deployments use the Helm gateway and ignore this input."
-  type        = bool
-  default     = true
-
-  validation {
-    condition     = var.use_deployment_mode_external_eks || !var.enable_ai_gateway || var.create_ai_gateway
-    error_message = "enable_ai_gateway requires create_ai_gateway."
-  }
-}
-
 variable "container_insights" {
   description = "CloudWatch Container Insights setting for the ECS cluster. Valid values: enabled, disabled, enhanced."
   type        = string
@@ -648,12 +641,8 @@ variable "ai_gateway_min_capacity" {
   default     = 2
 
   validation {
-    condition = !(local.create_ai_gateway && (
-      local.enable_ai_gateway || local.enable_private_ai_gateway_origin || (
-        local.create_quarantine_gateway_privatelink && local.quarantine_proxy_url_override == null
-      )
-    )) || var.ai_gateway_min_capacity >= 1
-    error_message = "ai_gateway_min_capacity must be at least 1 when a gateway route is enabled."
+    condition     = !local.create_ai_gateway || var.ai_gateway_min_capacity >= 1
+    error_message = "ai_gateway_min_capacity must be at least 1. API services, Loop, and CloudFront /v1/proxy route through the private gateway."
   }
 }
 
@@ -826,7 +815,6 @@ variable "ai_gateway_braintrust_app_url" {
   default     = "https://www.braintrust.dev"
 }
 
-
 variable "url_security_dns_servers" {
   description = "Comma-separated DNS resolver IP addresses Braintrust backends should query when checking user-supplied URLs. Set this to force URL-security validation through trusted resolvers, such as VPC or corporate DNS, before falling back to the host resolver. Leave empty to use the application default resolver behavior."
   type        = string
@@ -850,9 +838,102 @@ variable "enable_loop_runtime" {
   }
 }
 
+variable "enable_sandbox_service" {
+  type        = bool
+  default     = true
+  description = "Run Loop Runtime's sandboxes on Sandbox Service (Firecracker). Requires create_sandbox_service. No effect while Loop Runtime is disabled. Existing deployments on Lambda MicroVMs set it to false until they migrate; see MIGRATION_V8.md. Lambda files and processes are not migrated."
+  validation {
+    condition     = !var.enable_sandbox_service || var.create_sandbox_service || !var.enable_loop_runtime
+    error_message = "enable_sandbox_service requires create_sandbox_service."
+  }
+}
+
+variable "create_sandbox_service" {
+  type        = bool
+  default     = true
+  description = "Deploy the Sandbox Service fleet (EKS cluster, workers and installers) for Loop Runtime. No effect while Loop Runtime is disabled. Loop uses it only when enable_sandbox_service is true."
+}
+
+variable "create_loop_runtime_microvm" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Create the Lambda MicroVM sandbox infrastructure for Loop Runtime. Existing deployments on Lambda MicroVMs set it to true until they migrate; set it back to false after Loop uses Sandbox Service and running MicroVMs have expired. See MIGRATION_V8.md."
+  validation {
+    condition     = var.create_loop_runtime_microvm || var.enable_sandbox_service || !var.enable_loop_runtime
+    error_message = "create_loop_runtime_microvm = false requires enable_sandbox_service, because Loop Runtime needs a sandbox backend."
+  }
+}
+
+variable "sandbox_worker_instance_types" {
+  type        = list(string)
+  default     = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
+  description = "Sandbox worker instance types with local NVMe and nested virtualization (c8id, m8id or r8id), in EKS launch priority order. Availability depends on region and AZ; for example, eu-west-1 offers m8id and r8id but not c8id."
+}
+
+variable "sandbox_checkpoint_retention_days" {
+  type        = number
+  default     = 14
+  description = "Days before Sandbox Service checkpoint objects expire. Shared base-image chunks are retained; expired checkpoints start a fresh sandbox."
+}
+
+variable "sandbox_service_operator_role_arn" {
+  type        = string
+  default     = null
+  description = "Optional trusted IAM role for administering the private sandbox EKS cluster."
+}
+
+variable "sandbox_service_authorized_security_groups" {
+  type        = map(string)
+  default     = {}
+  description = "Additional named security groups allowed to reach sandbox workers on TCP 9400 and the private Kubernetes API on TCP 443."
+}
+
+variable "sandbox_service_existing_private_subnet_1_id" {
+  type        = string
+  default     = null
+  description = "Dedicated sandbox private subnet 1 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes and subnet network ACLs."
+  validation {
+    condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_1_id) != "", false)
+    error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
+  }
+  validation {
+    condition     = var.sandbox_service_existing_private_subnet_1_id == null || (!var.create_vpc && try(trimspace(var.sandbox_service_existing_private_subnet_1_id) != "", false))
+    error_message = "Sandbox Service existing subnet IDs must be nonempty and are only used with create_vpc = false."
+  }
+}
+
+variable "sandbox_service_existing_private_subnet_2_id" {
+  type        = string
+  default     = null
+  description = "Dedicated sandbox private subnet 2 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes and subnet network ACLs."
+  validation {
+    condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_2_id) != "", false)
+    error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
+  }
+  validation {
+    condition     = var.sandbox_service_existing_private_subnet_2_id == null || (!var.create_vpc && try(trimspace(var.sandbox_service_existing_private_subnet_2_id) != "", false))
+    error_message = "Sandbox Service existing subnet IDs must be nonempty and are only used with create_vpc = false."
+  }
+}
+
+variable "sandbox_service_existing_private_subnet_3_id" {
+  type        = string
+  default     = null
+  description = "Dedicated sandbox private subnet 3 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes and subnet network ACLs."
+  validation {
+    condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_3_id) != "", false)
+    error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
+  }
+  validation {
+    condition     = var.sandbox_service_existing_private_subnet_3_id == null || (!var.create_vpc && try(trimspace(var.sandbox_service_existing_private_subnet_3_id) != "", false))
+    error_message = "Sandbox Service existing subnet IDs must be nonempty and are only used with create_vpc = false."
+  }
+}
+
 variable "loop_runtime_version_override" {
   type        = string
-  description = "Override the Loop runtime and MicroVM guest version. Restricted sandbox egress requires Loop runtime 2.16.0 or later. Null uses the module's default version."
+  description = "Override the release tag for Loop Runtime and the Lambda MicroVM guest. Sandbox Service artifacts are pinned in modules/sandbox-service/VERSIONS.json and do not follow this override. Restricted sandbox egress requires Loop runtime 2.16.0 or later. Null uses the module's default version."
   default     = null
 }
 
@@ -1091,54 +1172,20 @@ variable "enable_private_dataplane" {
   default     = false
 
   validation {
-    condition     = !var.enable_private_dataplane || (var.enable_ecs_api && var.create_ai_gateway && var.enable_ai_gateway && !var.use_deployment_mode_external_eks)
-    error_message = "Private mode requires enable_ecs_api, create_ai_gateway, and enable_ai_gateway. External EKS is not supported."
-  }
-
-  validation {
-    condition = !var.enable_private_dataplane || (
-      try(trimspace(var.braintrust_api_alb_custom_domain) != "", false) &&
-      try(trimspace(var.braintrust_api_alb_certificate_arn) != "", false)
-    )
-    error_message = "Private mode requires braintrust_api_alb_custom_domain and braintrust_api_alb_certificate_arn."
-  }
-
-  validation {
-    condition     = !var.enable_private_dataplane || !(var.use_global_ai_proxy || var.use_global_ai_gateway_origin)
-    error_message = "Private mode does not support use_global_ai_proxy or use_global_ai_gateway_origin."
-  }
-
-  validation {
-    condition     = !var.enable_private_dataplane || var.quarantine_proxy_url == null
-    error_message = "quarantine_proxy_url must be null in private mode. Private mode uses create_quarantine_api_access for the API endpoint."
-  }
-
-  validation {
-    condition     = !var.enable_private_dataplane || (var.custom_domain == null && var.custom_certificate_arn == null && var.waf_acl_id == null)
-    error_message = "Private mode does not support CloudFront domain, certificate, or WAF inputs. Private mode requires the API ALB domain and certificate inputs."
+    condition     = !var.enable_private_dataplane || !var.use_deployment_mode_external_eks
+    error_message = "Private mode does not support external EKS."
   }
 }
 
 variable "enable_voice_sessions" {
   type        = bool
-  description = "Enable hosted voice session creation and WebSocket connections on the background API ECS pool. Requires a local AI gateway and data plane release version 2.24.0 or later. Not supported with external EKS."
+  description = "Enable hosted voice session creation and WebSocket connections on the background API ECS pool. Requires data plane release version 2.24.0 or later. Not supported with external EKS."
   default     = false
 
   validation {
     condition     = !var.enable_voice_sessions || !var.use_deployment_mode_external_eks
     error_message = "This module does not configure hosted voice for external EKS."
   }
-
-  validation {
-    condition     = !var.enable_voice_sessions || var.enable_ai_gateway
-    error_message = "enable_voice_sessions requires enable_ai_gateway to provide GATEWAY_URL."
-  }
-}
-
-variable "enable_ecs_api" {
-  type        = bool
-  description = "Send customer traffic to the API ECS load balancer instead of API Gateway and the APIHandler and AIProxy Lambdas. v7 sends customer traffic to the API ECS load balancer by default. Set enable_ecs_api = false to keep customer traffic on Lambda. When true, those Lambdas, their public Function URL, and API Gateway are removed. Quarantine, database migration, CatchupETL, and the cron Lambdas stay. Public ECS mode uses the CloudFront /v1/proxy URL for quarantine unless an override or PrivateLink selects another URL. Private mode uses create_quarantine_api_access. A CloudFront WAF or source-IP allow list must admit that NAT address. Setting the flag back to false creates the Lambda path again, including a new Function URL hostname. API ECS infra is always created for standard (non-external-EKS) deployments. External EKS does not use this input. On v6 the default was false. Existing deployments finish the v6 applies before this upgrade. See MIGRATION_V7.md."
-  default     = true
 }
 
 variable "braintrust_api_log_retention_days" {
@@ -1528,7 +1575,7 @@ variable "service_token_secret_keys" {
 }
 
 variable "custom_ca_bundle_secret_arn" {
-  description = "Optional ARN of an existing AWS Secrets Manager secret containing a PEM-encoded custom CA bundle for API ECS, Brainstore EC2, and Gateway ECS outbound HTTPS."
+  description = "Optional ARN of an existing AWS Secrets Manager secret containing a PEM-encoded custom CA bundle for API ECS, Brainstore EC2, and Gateway ECS outbound HTTPS. Create the secret before the plan that sets this. A direct reference to a secret created in the same apply fails the plan with Invalid count argument, and so does a string template that holds nothing but that reference. A template with literal text around the reference, such as the ARN prefix followed by the secret's name, works."
   type        = string
   default     = null
 }
@@ -1590,46 +1637,6 @@ variable "braintrust_api_url" {
   description = "Legacy API URL input for external EKS deployments. Configure the gateway API URL through Helm."
   type        = string
   default     = null
-}
-
-variable "api_handler_provisioned_concurrency" {
-  description = "The number API Handler instances to provision and keep alive. This reduces cold start times and improves latency, with some increase in cost."
-  type        = number
-  default     = 1
-}
-
-variable "api_handler_reserved_concurrent_executions" {
-  description = "The number of concurrent executions to reserve for the API Handler. Setting this will prevent the API Handler from throttling other lambdas in your account. Note this will take away from your global concurrency limit in your AWS account."
-  type        = number
-  default     = -1 # -1 means no reserved concurrency. Use up to the max concurrency limit in your AWS account.
-}
-
-variable "api_handler_memory_limit" {
-  type        = number
-  description = "The maximum memory in MB for the API Handler."
-  default     = 10240
-
-  validation {
-    condition     = var.api_handler_memory_limit > 0 && var.api_handler_memory_limit <= 10240
-    error_message = "The maximum supported value by AWS Lambda is 10240 MB (10 GB)."
-  }
-}
-
-variable "ai_proxy_reserved_concurrent_executions" {
-  description = "The number of concurrent executions to reserve for the AI Proxy. Setting this will prevent the AI Proxy from throttling other lambdas in your account. Note this will take away from your global concurrency limit in your AWS account."
-  type        = number
-  default     = -1 # -1 means no reserved concurrency. Use up to the max concurrency limit in your AWS account.
-}
-
-variable "ai_proxy_memory_limit" {
-  type        = number
-  description = "The maximum memory in MB for the AI Proxy."
-  default     = 10240
-
-  validation {
-    condition     = var.ai_proxy_memory_limit > 0 && var.ai_proxy_memory_limit <= 10240
-    error_message = "The maximum supported value by AWS Lambda is 10240 MB (10 GB)."
-  }
 }
 
 variable "disable_billing_telemetry_aggregation" {
@@ -1790,7 +1797,7 @@ variable "custom_domain" {
 }
 
 variable "quarantine_proxy_url" {
-  description = "Optional explicit QUARANTINE_PROXY_URL on API ECS for quarantine UDF LLM calls. Always wins over auto-selection. When null, precedence is the module-created PrivateLink endpoint, then the AI Proxy Function URL while that Lambda exists, then the CloudFront /v1/proxy URL in ECS mode. That CloudFront path follows the configured /v1/proxy origin, including a hosted gateway. Existing quarantine VPCs can use module-created PrivateLink; public URLs require outbound connectivity. See use_private_gateway_quarantine_proxy."
+  description = "Optional explicit QUARANTINE_PROXY_URL on API ECS for quarantine UDF LLM calls. Always wins over auto-selection. When null, precedence is the module-created PrivateLink endpoint, then the CloudFront /v1/proxy URL. CloudFront always serves that path from the private gateway. Existing quarantine VPCs can use module-created PrivateLink; public URLs require outbound connectivity. See use_private_gateway_quarantine_proxy."
   type        = string
   default     = null
 
@@ -1813,14 +1820,9 @@ variable "create_quarantine_api_access" {
 }
 
 variable "use_private_gateway_quarantine_proxy" {
-  description = "Create quarantine-to-gateway PrivateLink through an internal NLB, the gateway ALB, and an interface endpoint. Supports managed or existing main and quarantine VPCs. Private mode ignores this flag and uses create_quarantine_api_access. Requires create_ai_gateway. Must be false in external EKS mode, where Helm owns the gateway. PrivateLink requires enable_quarantine_vpc. Otherwise, quarantine_proxy_url is required unless use_global_ai_gateway_origin is true. Both VPCs must use the provider account and region, with private subnets in the same availability zones. API ECS uses http://<vpce-dns>/v1/proxy unless quarantine_proxy_url overrides it. An override does not suppress resource creation. False retains URL selection from quarantine_proxy_url, the AI Proxy Function URL, or the ECS-mode CloudFront fallback, except in private mode. When use_global_ai_gateway_origin is true, the module skips PrivateLink and automatic endpoint URL selection. The NLB and interface endpoint add costs."
+  description = "Create quarantine-to-gateway PrivateLink through an internal NLB, the gateway ALB, and an interface endpoint. Supports managed or existing main and quarantine VPCs. Private mode ignores this flag and uses create_quarantine_api_access. Must be false in external EKS mode, where Helm owns the gateway. PrivateLink requires enable_quarantine_vpc. Otherwise, quarantine_proxy_url is required. Both VPCs must use the provider account and region, with private subnets in the same availability zones. API ECS uses http://<vpce-dns>/v1/proxy unless quarantine_proxy_url overrides it. An override does not suppress resource creation. False retains URL selection from quarantine_proxy_url or the CloudFront /v1/proxy fallback, except in private mode. The NLB and interface endpoint add costs."
   type        = bool
   default     = false
-
-  validation {
-    condition     = var.use_deployment_mode_external_eks || !var.use_private_gateway_quarantine_proxy || var.create_ai_gateway
-    error_message = "use_private_gateway_quarantine_proxy requires create_ai_gateway."
-  }
 
   validation {
     condition     = !var.use_deployment_mode_external_eks || !var.use_private_gateway_quarantine_proxy
@@ -2151,7 +2153,6 @@ variable "ai_gateway_bedrock_assume_role_arns" {
     When empty (default), AssumeRole remains unrestricted (Resource "*") for backward compatibility.
     When set, only matching role ARNs may be assumed. Exact ARNs and IAM Resource patterns are both accepted, for example:
       ["arn:aws:iam::123456789012:role/braintrust-bedrock-role"]
-    Only applies when create_ai_gateway is true.
   EOT
   default     = []
 
@@ -2323,12 +2324,12 @@ variable "brainstore_cache_file_size_fast_reader" {
 
 variable "enable_brainstore_burst_readers" {
   type        = bool
-  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Requires the ECS API data plane."
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Not supported with external EKS or create_iam = false."
   default     = false
 
   validation {
-    condition     = !var.enable_brainstore_burst_readers || (var.enable_ecs_api && !var.use_deployment_mode_external_eks)
-    error_message = "enable_brainstore_burst_readers requires enable_ecs_api = true and is not supported with use_deployment_mode_external_eks = true."
+    condition     = !var.enable_brainstore_burst_readers || !var.use_deployment_mode_external_eks
+    error_message = "enable_brainstore_burst_readers is not supported with use_deployment_mode_external_eks = true."
   }
 
   validation {
@@ -2394,8 +2395,6 @@ variable "brainstore_burst_reader_extra_secrets" {
 
 variable "service_extra_env_vars" {
   type = object({
-    APIHandler               = map(string)
-    AIProxy                  = map(string)
     CatchupETL               = map(string)
     BillingCron              = map(string)
     MigrateDatabaseFunction  = map(string)
@@ -2405,8 +2404,6 @@ variable "service_extra_env_vars" {
   })
   description = "Extra environment variables to set for services"
   default = {
-    APIHandler               = {}
-    AIProxy                  = {}
     CatchupETL               = {}
     BillingCron              = {}
     MigrateDatabaseFunction  = {}
@@ -2447,42 +2444,102 @@ variable "permissions_boundary_arn" {
   default     = null
 }
 
-variable "use_global_ai_proxy" {
-  description = "Whether to use the global Cloudflare prox. Don't enable this unless instructed by Braintrust."
+variable "create_iam" {
   type        = bool
-  default     = false
-}
-
-variable "use_global_ai_gateway_origin" {
-  description = "Whether to route /v1/proxy traffic to gateway.braintrust.dev. Don't enable this unless instructed by Braintrust."
-  type        = bool
-  default     = false
-}
-
-variable "use_private_ai_gateway_origin" {
-  description = "Route CloudFront /v1/proxy to the private gateway ALB via a VPC origin. Requires create_ai_gateway. Mutually exclusive with use_global_ai_gateway_origin. External EKS deployments use the Helm gateway and ignore this input."
-  type        = bool
+  description = <<-EOT
+    Create the module's IAM roles, policies and instance profiles. Set false for a new stack whose security team creates that IAM separately by running modules/iam on its own. The module then creates no IAM, no Lambda permissions and no S3 bucket policies. It looks up each role and instance profile by name, or by an ARN in existing_iam, and fails the plan unless every one carries BraintrustIAMOwner = "customer". The module creates and owns everything else.
+    This is for new stacks only. A stack that has applied this module once can't change create_iam in either direction, because terraform_data.iam_ownership_mode fails any plan that changes it. Changing it would destroy the roles that a stack created, or leave a stack with no IAM, and that stops every workload. A plain terraform destroy still works.
+    External IAM mode needs ECS ingress and supplied networking, and it rejects several features and inputs. See MIGRATION_V8.md for the full list, the names, and the standalone call that your security team runs.
+  EOT
   default     = true
+  nullable    = false
 
   validation {
-    condition     = var.use_deployment_mode_external_eks || !(var.use_global_ai_gateway_origin && var.use_private_ai_gateway_origin)
-    error_message = "use_global_ai_gateway_origin and use_private_ai_gateway_origin cannot both be true. If use_global_ai_gateway_origin is true, set use_private_ai_gateway_origin to false."
+    condition     = var.create_iam || !var.use_deployment_mode_external_eks
+    error_message = "create_iam = false doesn't support external EKS. The Helm deployment owns its pod identity and trust."
   }
 
   validation {
-    condition     = var.use_deployment_mode_external_eks || !var.use_private_ai_gateway_origin || var.create_ai_gateway
-    error_message = "use_private_ai_gateway_origin requires create_ai_gateway."
+    condition     = var.create_iam || !var.enable_loop_runtime
+    error_message = "create_iam = false doesn't support Loop or MicroVM. Their IAM and endpoint policies are generated from resources that a later apply creates."
+  }
+
+  validation {
+    condition     = var.create_iam || !(var.enable_braintrust_support_logs_access || var.enable_braintrust_support_shell_access)
+    error_message = "create_iam = false doesn't support remote support or the bastion. Their roles trust fixed Braintrust principals, which needs a security review first."
+  }
+
+  validation {
+    condition     = var.create_iam || !var.create_vpc
+    error_message = "create_iam = false doesn't support a managed main VPC. Set create_vpc = false and supply existing_vpc_id and the existing subnet IDs."
+  }
+
+  validation {
+    condition = var.create_iam || !var.enable_quarantine_vpc || !(
+      var.enable_private_dataplane
+      ? var.create_quarantine_api_access
+      : var.use_private_gateway_quarantine_proxy
+    )
+    error_message = "create_iam = false doesn't support quarantine PrivateLink. Endpoint service admission follows the load balancer that the same apply creates."
+  }
+
+  validation {
+    condition = var.create_iam || (
+      var.override_api_iam_role_trust_policy == null
+      && var.override_brainstore_iam_role_trust_policy == null
+      && var.permissions_boundary_arn == null
+      && length(var.service_additional_policy_arns) == 0
+      && length(var.brainstore_additional_policy_arns) == 0
+    )
+    error_message = "create_iam = false doesn't support override_api_iam_role_trust_policy, override_brainstore_iam_role_trust_policy, permissions_boundary_arn, service_additional_policy_arns or brainstore_additional_policy_arns. Your security team sets trust, boundaries and extra policies on the roles it creates."
+  }
+
+  # These two only set permission scopes in role policies, which this module doesn't write
+  # in external mode. Your security team passes them to modules/iam instead.
+  validation {
+    condition     = var.create_iam || (length(var.s3_export_assume_role_arns) == 0 && length(var.ai_gateway_bedrock_assume_role_arns) == 0)
+    error_message = "create_iam = false doesn't support s3_export_assume_role_arns or ai_gateway_bedrock_assume_role_arns, because they only set permission scopes that this module doesn't write. Your security team passes them to modules/iam on its standalone call."
+  }
+
+  # These only shape the trust that the module generates, which it doesn't render in external mode.
+  validation {
+    condition     = var.create_iam || (!var.enable_eks_pod_identity && !var.enable_eks_irsa && var.existing_eks_cluster_arn == null && var.eks_namespace == null)
+    error_message = "create_iam = false doesn't support enable_eks_pod_identity, enable_eks_irsa, existing_eks_cluster_arn or eks_namespace, because they only shape role trust that this module doesn't render. Your security team sets trust on the roles it creates."
   }
 }
 
-variable "global_ai_gateway_origin_domain" {
-  description = "Gateway origin domain to use when use_global_ai_gateway_origin is enabled. Don't change this unless instructed by Braintrust."
-  type        = string
-  default     = "gateway.braintrust.dev"
+variable "override_iam_names" {
+  type        = map(map(string))
+  description = <<-EOT
+    External IAM mode only. Sparse name and path overrides for the roles and the Brainstore instance profile that the module looks up. The key is "role.<key>" or "instance_profile.brainstore", and an entry accepts "name" and "path". A field you leave out keeps its default, which comes from deployment_name. Pass the same map to modules/iam when your security team runs it on its own, so the names it creates are the names this module looks up. Must be empty when create_iam is true.
+    Example: { "role.api_handler" = { name = "example-api", path = "/security/" } }
+  EOT
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = !var.create_iam || length(var.override_iam_names) == 0
+    error_message = "override_iam_names is only valid when create_iam is false. The module chooses the names of the IAM it creates."
+  }
+}
+
+variable "existing_iam" {
+  type        = map(map(string))
+  description = <<-EOT
+    External IAM mode only. Exact references for roles, and the Brainstore instance profile, that a lookup by name can't find. The key is "role.<key>" or "instance_profile.brainstore". A role entry accepts "arn", and the instance profile entry accepts "arn" or "name". The module reads each reference back and applies the same ownership checks as a lookup by name. Must be empty when create_iam is true.
+    Example: { "role.gateway_task" = { arn = "arn:aws:iam::123456789012:role/security/example-gateway" } }
+  EOT
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition     = !var.create_iam || length(var.existing_iam) == 0
+    error_message = "existing_iam is only valid when create_iam is false. The module creates the IAM it needs."
+  }
 }
 
 variable "use_deployment_mode_external_eks" {
-  description = "Enable EKS deployment mode. When true, disables lambdas, ec2, and ingress submodules. It assumes an EKS deployment is being done outside of terraform."
+  description = "Enable EKS deployment mode. When true, disables the Lambda, EC2, ECS, and ingress submodules. It assumes an EKS deployment is being done outside of terraform."
   type        = bool
   default     = false
 }

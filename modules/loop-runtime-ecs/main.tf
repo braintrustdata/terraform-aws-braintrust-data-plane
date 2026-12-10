@@ -96,9 +96,27 @@ locals {
     } : {},
   )
 
+  sandbox_service_env = var.sandbox_service == null ? {} : {
+    LOOP_RUNTIME_ENABLE_SANDBOX_ADMIN               = "true"
+    LOOP_RUNTIME_SANDBOX_FORWARD_PROXY_LISTEN       = "0.0.0.0:4002"
+    EXO_SANDBOX_PROVIDER                            = "sandbox_service"
+    EXO_SANDBOX_IMAGE                               = var.sandbox_service.image
+    EXO_SANDBOX_SERVICE_DNS_URL                     = var.sandbox_service.endpoint
+    EXO_SANDBOX_SERVICE_IMAGE                       = var.sandbox_service.image
+    SANDBOX_SERVICE_TLS_CERT                        = "/etc/sandbox-tls/cert.pem"
+    SANDBOX_SERVICE_TLS_KEY                         = "/etc/sandbox-tls/key.pem"
+    SANDBOX_SERVICE_TLS_CA                          = "/etc/sandbox-tls/ca_cert.pem"
+    LOOP_RUNTIME_SANDBOX_SERVICE_EGRESS_GATEWAY_URL = var.sandbox_service.egress_gateway_url
+    LOOP_RUNTIME_SANDBOX_EGRESS_MODE                = "restricted"
+    LOOP_RUNTIME_SANDBOX_EKS_CLUSTER                = var.sandbox_service.cluster_name
+    LOOP_RUNTIME_SANDBOX_KUBERNETES_API_URL         = var.sandbox_service.kubernetes_api_url
+    LOOP_RUNTIME_SANDBOX_KUBERNETES_CA              = var.sandbox_service.kubernetes_ca
+  }
+
   merged_env_vars = merge(
     local.core_env,
     var.sandbox_env_vars,
+    local.sandbox_service_env,
     var.extra_env_vars,
     local.observability_enabled ? module.datadog_agent_telemetry.otlp_env_vars : {},
   )
@@ -120,6 +138,47 @@ locals {
       { name = "BRAINSTORE_LOCKS_URI", valueFrom = local.redis_url_secret_value_from },
     ],
   )
+
+  sandbox_tls_init_containers = var.sandbox_service == null ? [] : [{
+    name      = "sandbox-tls-init"
+    image     = var.container_image
+    user      = "0:0"
+    essential = false
+    entryPoint = ["node", "-e", <<-JS
+      const fs = require('fs');
+      let bundle;
+      try { bundle = JSON.parse(process.env.TLS_BUNDLE); }
+      catch { throw new Error('Invalid sandbox TLS bundle'); }
+      if (!bundle || typeof bundle !== 'object') {
+        throw new Error('Invalid sandbox TLS bundle');
+      }
+      for (const field of ['cert', 'key', 'ca_cert']) {
+        if (typeof bundle[field] !== 'string' || !bundle[field]) {
+          throw new Error('Invalid sandbox TLS bundle');
+        }
+        const path = '/tls/' + field + '.pem';
+        fs.writeFileSync(path, bundle[field], { mode: 0o400 });
+        fs.chownSync(path, 1000, 1000);
+      }
+    JS
+    ]
+    secrets = [{ name = "TLS_BUNDLE", valueFrom = var.sandbox_service.client_tls_secret_arn }]
+    mountPoints = [{
+      sourceVolume = "sandbox-tls", containerPath = "/tls", readOnly = false
+    }]
+    environment    = []
+    portMappings   = []
+    systemControls = []
+    volumesFrom    = []
+    logConfiguration = {
+      logDriver = "awslogs"
+      options = {
+        awslogs-group         = aws_cloudwatch_log_group.service.name
+        awslogs-region        = data.aws_region.current.region
+        awslogs-stream-prefix = "sandbox-tls-init"
+      }
+    }
+  }]
 
   app_log_configuration = jsondecode(local.datadog_firelens_logs ? jsonencode({
     logDriver = "awsfirelens"
@@ -182,12 +241,12 @@ locals {
       }
     ]
     secrets = local.container_secrets
-    dependsOn = [
+    dependsOn = concat([
       for dep in [
         { containerName = "log-router", condition = "START" },
         { containerName = "datadog-agent", condition = "START" },
       ] : dep if local.observability_enabled && (dep.containerName != "log-router" || local.datadog_firelens_logs)
-    ]
+    ], var.sandbox_service == null ? [] : [{ containerName = "sandbox-tls-init", condition = "SUCCESS" }])
     healthCheck = {
       command     = ["CMD-SHELL", "curl -f http://localhost:${local.container_port}/health/liveness || exit 1"]
       interval    = 30
@@ -196,7 +255,7 @@ locals {
       timeout     = 5
     }
     logConfiguration = local.app_log_configuration
-    mountPoints      = []
+    mountPoints      = var.sandbox_service == null ? [] : [{ sourceVolume = "sandbox-tls", containerPath = "/etc/sandbox-tls", readOnly = true }]
     systemControls   = []
     volumesFrom      = []
   }
@@ -289,16 +348,6 @@ module "datadog_agent_telemetry" {
 
 data "aws_region" "current" {}
 
-data "aws_iam_policy_document" "ecs_task_assume_role" {
-  statement {
-    actions = ["sts:AssumeRole"]
-    principals {
-      type        = "Service"
-      identifiers = ["ecs-tasks.amazonaws.com"]
-    }
-  }
-}
-
 resource "aws_cloudwatch_log_group" "service" {
   name              = "/ecs/${var.deployment_name}/loop-runtime"
   retention_in_days = var.log_retention_days
@@ -328,6 +377,12 @@ resource "aws_security_group_rule" "task_ingress_from_alb" {
   security_group_id        = aws_security_group.task.id
 }
 
+# Each map key is one rule. The caller uses a different key per security group
+# so a backend switch destroys the old rule, which still references the
+# retiring group, before that group can be deleted. An in-place change of
+# referenced_security_group_id has no such edge and the delete fails with
+# DependencyViolation. The key must be known during planning; a security group
+# id is not, because the replacement group does not exist yet.
 resource "aws_vpc_security_group_ingress_rule" "task_from_sandbox_egress_gateway" {
   for_each = var.sandbox_egress_gateway_authorized_security_groups
 
@@ -362,246 +417,6 @@ resource "aws_security_group_rule" "task_egress_all" {
   security_group_id = aws_security_group.task.id
 }
 
-# --- Task execution role (pulls secrets at container start) ---
-resource "aws_iam_role" "task_execution" {
-  name                 = "${var.deployment_name}-loop-runtime-task-exec"
-  assume_role_policy   = data.aws_iam_policy_document.ecs_task_assume_role.json
-  permissions_boundary = var.permissions_boundary_arn
-  tags = merge({
-    Name = "${var.deployment_name}-loop-runtime-task-exec"
-  }, local.iam_tags)
-}
-
-resource "aws_iam_role_policy_attachment" "task_execution_default" {
-  role       = aws_iam_role.task_execution.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
-}
-
-resource "aws_iam_role_policy" "task_execution_secrets" {
-  name = "${var.deployment_name}-loop-runtime-task-exec-secrets"
-  role = aws_iam_role.task_execution.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = ["secretsmanager:GetSecretValue"]
-        Resource = concat(
-          [
-            var.database_url_secret_arn,
-            var.function_tools_secret_arn,
-            var.redis_url_secret_arn,
-          ],
-          compact([var.function_secret_keys_secret_arn, var.service_token_secret_arn]),
-          local.observability_enabled ? [var.internal_observability_api_key_secret_arn] : [],
-          [var.brainstore_license_key_secret_arn],
-        )
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["kms:Decrypt"]
-        Resource = concat([var.kms_key_arn], var.brainstore_license_key_kms_key_arn == null ? [] : [var.brainstore_license_key_kms_key_arn])
-        Condition = {
-          StringEquals = {
-            "kms:ViaService" = "secretsmanager.${data.aws_region.current.region}.amazonaws.com"
-          }
-        }
-      }
-    ]
-  })
-}
-
-# --- Dedicated task role (no secretsmanager access: no secrets in sandbox) ---
-resource "aws_iam_role" "task" {
-  name                 = "${var.deployment_name}-loop-runtime-task"
-  assume_role_policy   = data.aws_iam_policy_document.ecs_task_assume_role.json
-  permissions_boundary = var.permissions_boundary_arn
-  tags = merge({
-    Name = "${var.deployment_name}-loop-runtime-task"
-  }, local.iam_tags)
-
-  lifecycle {
-    precondition {
-      # Enforce the no-secrets-in-sandbox posture: the injected sandbox policy
-      # must never grant Secrets Manager reads to the task role.
-      condition     = !strcontains(lower(var.additional_task_role_policy_json), "secretsmanager")
-      error_message = "additional_task_role_policy_json must not grant Secrets Manager access to the Loop runtime task role."
-    }
-  }
-}
-
-resource "aws_iam_role_policy" "brainstore_s3_access" {
-  name = "LoopRuntimeBrainstoreS3Access"
-  role = aws_iam_role.task.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = concat(
-      [
-        {
-          Effect   = "Allow"
-          Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
-          Resource = ["${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*"]
-        },
-        {
-          Effect   = "Allow"
-          Action   = ["s3:PutObject"]
-          Resource = ["${var.brainstore_s3_bucket_arn}/brainstore/wal/object-store-objects/*"]
-        },
-        {
-          Effect   = "Allow"
-          Action   = ["s3:GetObject", "s3:PutObject"]
-          Resource = ["${var.brainstore_s3_bucket_arn}/brainstore/wal/recently-updated/*"]
-        },
-        {
-          Effect   = "Allow"
-          Action   = ["s3:GetObject", "s3:PutObject"]
-          Resource = ["${var.brainstore_s3_bucket_arn}/brainstore/wal/wal_token/*"]
-        },
-        {
-          Effect   = "Allow"
-          Action   = ["s3:GetObject"]
-          Resource = ["${var.brainstore_s3_bucket_arn}/brainstore/wal/flags/wal_token_fully_migrated"]
-        },
-        {
-          Effect   = "Allow"
-          Action   = ["s3:ListBucket"]
-          Resource = [var.brainstore_s3_bucket_arn]
-          Condition = {
-            StringLike = {
-              "s3:prefix" = [
-                "brainstore/wal/recently-updated/*",
-                "brainstore/wal/wal_token/*",
-                "brainstore/wal/flags/wal_token_fully_migrated",
-              ]
-            }
-          }
-        },
-      ],
-      [
-        for stmt in [
-          {
-            Effect   = "Allow"
-            Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
-            Resource = ["${var.brainstore_s3_bucket_arn}/${local.locks_s3_path}/*"]
-          },
-          {
-            Effect   = "Allow"
-            Action   = ["s3:ListBucket"]
-            Resource = [var.brainstore_s3_bucket_arn]
-            Condition = {
-              StringLike = { "s3:prefix" = ["${local.locks_s3_path}/*"] }
-            }
-          },
-        ] : stmt if local.use_object_store_locks
-      ],
-    )
-  })
-}
-
-resource "aws_iam_role_policy" "code_bundle_access" {
-  name = "LoopRuntimeCodeBundleAccess"
-  role = aws_iam_role.task.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
-        Resource = ["${var.code_bundle_bucket_arn}/exo/*"]
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["s3:ListBucket"]
-        Resource = [var.code_bundle_bucket_arn]
-        Condition = {
-          StringLike = { "s3:prefix" = ["exo", "exo/*"] }
-        }
-      }
-    ]
-  })
-}
-
-# The code-bundle bucket is encrypted with kms_key_arn. The Brainstore bucket
-# is encrypted with kms_key_arn when module-owned, or with
-# brainstore_s3_bucket_kms_key_arn when a caller provides an SSE-KMS bucket.
-# SSE-KMS reads/writes need key access in addition to the S3 grants above.
-resource "aws_iam_role_policy" "kms_access" {
-  name = "LoopRuntimeKmsAccess"
-  role = aws_iam_role.task.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
-      Resource = var.brainstore_s3_bucket_kms_key_arn != null ? [
-        var.kms_key_arn,
-        var.brainstore_s3_bucket_kms_key_arn,
-      ] : [var.kms_key_arn]
-      Condition = {
-        StringEquals = {
-          "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
-        }
-      }
-    }]
-  })
-}
-
-resource "aws_iam_role_policy" "cloudwatch_metrics_access" {
-  name = "LoopRuntimeCloudWatchMetricsAccess"
-  role = aws_iam_role.task.id
-  policy = jsonencode({
-    Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Action = "cloudwatch:PutMetricData", Resource = "*" }]
-  })
-}
-
-resource "aws_iam_role_policy" "ec2_tags_read_access" {
-  name = "LoopRuntimeEC2TagsReadAccess"
-  role = aws_iam_role.task.id
-  policy = jsonencode({
-    Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Action = "ec2:DescribeTags", Resource = "*" }]
-  })
-}
-
-resource "aws_iam_role_policy" "ecs_tags_read_access" {
-  name = "LoopRuntimeECSResourceTagsReadAccess"
-  role = aws_iam_role.task.id
-  policy = jsonencode({
-    Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Action = "ecs:ListTagsForResource", Resource = "*" }]
-  })
-}
-
-# ECS Exec needs SSM messages channels on the task role; only granted when Exec is enabled.
-resource "aws_iam_role_policy" "execute_command" {
-  count = var.enable_execute_command ? 1 : 0
-
-  name = "LoopRuntimeExecuteCommand"
-  role = aws_iam_role.task.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = [
-        "ssmmessages:CreateControlChannel",
-        "ssmmessages:CreateDataChannel",
-        "ssmmessages:OpenControlChannel",
-        "ssmmessages:OpenDataChannel",
-      ]
-      Resource = "*"
-    }]
-  })
-}
-
-# Sandbox-supplied IAM (MicroVM lifecycle, network connectors, optional PassRole).
-resource "aws_iam_role_policy" "sandbox" {
-  name   = "LoopRuntimeSandbox"
-  role   = aws_iam_role.task.id
-  policy = var.additional_task_role_policy_json
-}
-
 resource "aws_ecs_task_definition" "loop_runtime" {
   depends_on = [aws_iam_role_policy.task_execution_secrets]
 
@@ -611,7 +426,7 @@ resource "aws_ecs_task_definition" "loop_runtime" {
   cpu                      = tostring(var.cpu)
   memory                   = tostring(var.memory)
   execution_role_arn       = aws_iam_role.task_execution.arn
-  task_role_arn            = aws_iam_role.task.arn
+  task_role_arn            = var.sandbox_service == null ? aws_iam_role.task.arn : aws_eks_access_entry.sandbox_worker_nodes[0].principal_arn
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -625,7 +440,13 @@ resource "aws_ecs_task_definition" "loop_runtime" {
     }
   }
 
-  container_definitions = jsonencode(concat([local.loop_runtime_container_definition], local.observability_sidecars))
+  dynamic "volume" {
+    for_each = var.sandbox_service == null ? [] : ["sandbox-tls"]
+    content {
+      name = volume.value
+    }
+  }
+  container_definitions = jsonencode(concat([local.loop_runtime_container_definition], local.sandbox_tls_init_containers, local.observability_sidecars))
 
   tags = merge({
     Name = "${var.deployment_name}-loop-runtime"
@@ -687,10 +508,14 @@ resource "aws_ecs_service" "loop_runtime" {
     container_port   = local.container_port
   }
 
-  load_balancer {
-    target_group_arn = var.sandbox_egress_gateway_target_group_arn
-    container_name   = local.container_name
-    container_port   = local.egress_gateway_port
+  dynamic "load_balancer" {
+    for_each = var.sandbox_egress_gateway_target_group_arns
+
+    content {
+      target_group_arn = load_balancer.value
+      container_name   = local.container_name
+      container_port   = local.egress_gateway_port
+    }
   }
 
   depends_on = [
@@ -705,4 +530,13 @@ resource "aws_ecs_service" "loop_runtime" {
   tags = merge({
     Name = "${var.deployment_name}-loop-runtime"
   }, local.common_tags)
+}
+
+resource "aws_eks_access_entry" "sandbox_worker_nodes" {
+  count             = var.sandbox_service == null ? 0 : 1
+  cluster_name      = var.sandbox_service.cluster_name
+  principal_arn     = aws_iam_role.task.arn
+  kubernetes_groups = ["braintrust:sandbox-worker-node-readers"]
+  type              = "STANDARD"
+  tags              = local.common_tags
 }

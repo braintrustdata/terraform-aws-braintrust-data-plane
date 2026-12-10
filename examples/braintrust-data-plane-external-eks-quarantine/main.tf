@@ -48,12 +48,30 @@ module "braintrust-data-plane" {
   # Loop runtime is not supported with external EKS deployments.
   enable_voice_sessions = false
   enable_loop_runtime   = false
+  # Sandbox Service also requires the module-managed Loop runtime.
+  enable_sandbox_service = true
+  # Loop sandboxes default to Sandbox Service (Firecracker). Stacks still on
+  # Lambda MicroVMs pin the v7 values before upgrading; see MIGRATION_V8.md.
+  create_sandbox_service                     = true
+  create_loop_runtime_microvm                = false
+  sandbox_worker_instance_types              = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
+  sandbox_checkpoint_retention_days          = 14
+  sandbox_service_operator_role_arn          = null
+  sandbox_service_authorized_security_groups = {}
+  # With create_vpc = false, supply three dedicated worker subnets.
+  sandbox_service_existing_private_subnet_1_id = null
+  sandbox_service_existing_private_subnet_2_id = null
+  sandbox_service_existing_private_subnet_3_id = null
+
   # Managed sandbox VPC only; accepts /16 through /21 and creates six /24 subnets.
   # loop_runtime_sandbox_vpc_cidr = "10.255.0.0/16"
 
-  # With external EKS, there are additional configurations that must be applied after the EKS cluster has been created outside of this module.
-  # Enable EKS Pod Identity for the Braintrust IAM roles
-  #enable_eks_pod_identity = true
+  # Enable EKS Pod Identity for the Braintrust IAM roles. The API role needs a
+  # trust on external EKS, so keep this on the first apply.
+  # After the EKS cluster exists, set existing_eks_cluster_arn and eks_namespace
+  # below in a separate apply to limit the trust to your cluster and namespace.
+  # IRSA needs the cluster to exist before the first plan.
+  enable_eks_pod_identity = true
   #enable_eks_irsa = true
   #existing_eks_cluster_arn = "<your EKS cluster ARN>"
   #eks_namespace = "<your EKS namespace>"
@@ -134,10 +152,6 @@ module "braintrust-data-plane" {
   # Redis engine version
   redis_version = "7.0"
 
-  # Only use this when instructed to by the Braintrust team.
-  # use_global_ai_gateway_origin   = false
-  # global_ai_gateway_origin_domain = "gateway.braintrust.dev"
-
   # External EKS requires this flag to remain false. Helm owns the Gateway
   # and proxy URL wiring; Terraform does not create this PrivateLink path.
   # use_private_gateway_quarantine_proxy = false
@@ -213,8 +227,12 @@ module "braintrust-data-plane" {
   # external_attachment_s3_bucket_arns           = ["arn:aws:s3:::your-attachment-bucket"]
   # external_attachment_s3_bucket_kms_key_arns   = ["arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"]
 
+  # Optional: freeze the KMS key. Turn it on in an apply after the one that creates the key, and
+  # after the v8 upgrade on an existing stack. See MIGRATION_V8.md.
+  # enable_kms_key_freeze = true
+
   # Opt-in: bound AI Gateway Bedrock AssumeRole to approved role ARNs or IAM patterns (default: unrestricted).
-  # Only applies when create_ai_gateway is true.
+  # Ignored in external EKS mode, where Helm owns the gateway.
   # ai_gateway_bedrock_assume_role_arns = ["arn:aws:iam::123456789012:role/braintrust-bedrock-role"]
 
   # Opt-in: restrict S3 VPC gateway endpoint (org and account lists compose; empty = unrestricted).

@@ -83,8 +83,11 @@ override_module {
   }
 }
 override_module {
-  target  = module.brainstore_deployment[0]
-  outputs = { completion_id = "mock-rollout-complete" }
+  target = module.brainstore_deployment[0]
+  outputs = {
+    completion_id        = "mock-rollout-complete"
+    waiter_log_group_arn = "arn:aws:logs:us-east-1:123456789012:log-group:/braintrust/bt-test/bt-test-BrainstoreDeployment"
+  }
 }
 override_data {
   target = data.aws_subnet.quarantine_privatelink_main[0]
@@ -112,15 +115,16 @@ override_data {
 }
 
 variables {
+  # Lambda MicroVM sandboxes, as v7 stacks pin them before upgrading. Sandbox
+  # Service behavior is covered in sandbox_service_network.tftest.hcl.
+  create_sandbox_service               = false
+  enable_sandbox_service               = false
+  create_loop_runtime_microvm          = true
   braintrust_org_name                  = "test-org"
   primary_org_name                     = "test-org"
   deployment_name                      = "bt-test"
   brainstore_license_key               = "test-license"
-  enable_ecs_api                       = true
   enable_quarantine_vpc                = true
-  create_ai_gateway                    = true
-  enable_ai_gateway                    = true
-  use_private_ai_gateway_origin        = true
   use_private_gateway_quarantine_proxy = true
   kms_key_arn                          = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
 
@@ -323,37 +327,6 @@ run "existing_vpcs_explicit_override_wins_but_keeps_infrastructure" {
   }
 }
 
-run "privatelink_does_not_require_other_gateway_cutover_flags" {
-  command         = plan
-  expect_failures = [check.legacy_ai_proxy]
-  variables {
-    enable_ai_gateway             = false
-    use_private_ai_gateway_origin = false
-  }
-  assert {
-    condition     = output.quarantine_proxy_url == "http://vpce-quarantine.example.com/v1/proxy"
-    error_message = "Quarantine routing must be independent of API and CloudFront gateway cutover."
-  }
-}
-
-run "global_gateway_skips_privatelink" {
-  command = plan
-  variables {
-    use_global_ai_gateway_origin  = true
-    use_private_ai_gateway_origin = false
-  }
-  assert {
-    condition = (
-      length(aws_lb.gateway_quarantine_privatelink) == 0 &&
-      length(aws_vpc_endpoint.quarantine_gateway) == 0 &&
-      length(data.aws_subnet.quarantine_privatelink_main) == 0 &&
-      length(data.aws_subnet.quarantine_privatelink_quarantine) == 0 &&
-      output.quarantine_proxy_url == "https://dtest.cloudfront.net/v1/proxy"
-    )
-    error_message = "Global Gateway must retain its normal URL and skip all PrivateLink provisioning and lookups."
-  }
-}
-
 run "disabled_quarantine_requires_override" {
   command = plan
   variables { enable_quarantine_vpc = false }
@@ -370,16 +343,6 @@ run "disabled_quarantine_allows_manual_override" {
     condition     = length(aws_vpc_endpoint.quarantine_gateway) == 0 && output.quarantine_proxy_url == "https://manual.example.com/v1/proxy"
     error_message = "Preserve the existing manual-URL escape hatch when quarantine is disabled."
   }
-}
-
-run "requires_gateway" {
-  command = plan
-  variables {
-    create_ai_gateway             = false
-    enable_ai_gateway             = false
-    use_private_ai_gateway_origin = false
-  }
-  expect_failures = [var.use_private_gateway_quarantine_proxy, check.legacy_ai_proxy]
 }
 
 run "rejects_empty_main_subnet" {
@@ -597,7 +560,7 @@ run "external_eks_rejects_terraform_privatelink" {
   command = plan
   variables {
     use_deployment_mode_external_eks = true
-    enable_ecs_api                   = false
+    enable_eks_pod_identity          = true
   }
   expect_failures = [var.use_private_gateway_quarantine_proxy]
 }
@@ -614,7 +577,7 @@ run "disable_after_enable" {
       output.quarantine_gateway_privatelink_endpoint_dns_name == null &&
       output.quarantine_proxy_url == "https://dtest.cloudfront.net/v1/proxy"
     )
-    error_message = "Disabling must remove the path and restore the ECS-mode CloudFront fallback."
+    error_message = "Disabling must remove the path and restore the CloudFront fallback."
   }
 }
 
@@ -650,7 +613,7 @@ run "private_existing_main_existing_quarantine" {
 
   assert {
     condition = (
-      length(module.ingress) == 0 && local.enable_ai_gateway &&
+      length(module.ingress) == 0 && local.create_ai_gateway &&
       output.api_url == "https://api.example.internal" &&
       module.api_ecs[0].internal_url != null
     )
@@ -688,7 +651,7 @@ run "private_existing_main_managed_quarantine" {
 
   assert {
     condition = (
-      length(module.ingress) == 0 && local.enable_ai_gateway &&
+      length(module.ingress) == 0 && local.create_ai_gateway &&
       output.api_url == "https://api.example.internal" &&
       module.api_ecs[0].internal_url != null
     )
@@ -726,7 +689,7 @@ run "private_managed_main_existing_quarantine" {
 
   assert {
     condition = (
-      length(module.ingress) == 0 && local.enable_ai_gateway &&
+      length(module.ingress) == 0 && local.create_ai_gateway &&
       output.api_url == "https://api.example.internal" &&
       module.api_ecs[0].internal_url != null
     )
