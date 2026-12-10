@@ -25,7 +25,7 @@ Pin the module to v8.0 and remove the [inputs v8 no longer accepts](#remove-thes
 | --- | --- |
 | Scheduled jobs (standard deployments) | Check the Terraform deployer's Scheduler, EventBridge, IAM role-management and scoped `iam:PassRole` permissions. Check that the invocation roles' boundary and account policies allow each role to invoke its Lambda. Capture a baseline of each function's errors. [Permission list and simulations](#before-you-apply) |
 | Loop on v7 Lambda MicroVMs | In the **first v8 configuration**, set `create_sandbox_service = false`, `enable_sandbox_service = false`, and `create_loop_runtime_microvm = true`. Otherwise the defaults switch backends and remove the old infrastructure in one apply. Migrate the fleet separately after the upgrade. [Subnet, provider, quota and permission checks](#before-you-upgrade-a-stack-with-loop) · [Staged cutover](#migrate-from-lambda-microvms) |
-| External EKS | With quarantine enabled, complete the [Helm chart upgrade and invocation check](#switch-quarantine-calls-to-the-api-role) on v7. Keep Helm in charge of the API and gateway. Choose an API role trust that matches how pods get credentials. Defer optional trust restrictions until after the upgrade. External EKS skips the Scheduler cutover. [Trust options](#external-eks-needs-an-api-role-trust) |
+| External EKS | With quarantine enabled, complete the [Helm chart upgrade and invocation check](#switch-quarantine-calls-to-the-api-role) on v7. Remove any references to the [retired `quarantine_invoke_role_arn` output](#the-quarantine-invoke-role-is-removed). Keep Helm in charge of the API and gateway. Choose an API role trust that matches how pods get credentials. Defer optional trust restrictions until after the upgrade. External EKS skips the Scheduler cutover. [Trust options](#external-eks-needs-an-api-role-trust) |
 | Customer-supplied keys, policies, or tags | Check for module role ARN outputs fed back into module inputs, conflicting KMS statement IDs, and a custom `BraintrustDeploymentName` tag. Check the deployer can tag the API ALB listener where applicable. [Role ARN cycles](#dont-feed-a-role-arn-back-into-the-module) · [Policy and tag changes](#policy-sids-the-api-role-trust-and-tags) |
 | Older Braintrust service versions | Decide whether to roll services in this apply. Pin components you intend to upgrade separately. On v8, keep the API at v2.26.0 or newer for quarantine calls. [Service versions](#braintrust-service-versions) |
 | Direct child-module calls | Check changed and removed child inputs before upgrading the caller. [Child-module changes](#if-you-call-a-child-module-directly) |
@@ -163,7 +163,9 @@ These are in-place updates. None of them replaces a resource, republishes a Lamb
 
 #### The quarantine invoke role is removed
 
-With quarantine enabled, expect v8 to delete `<deployment_name>-QuarantineInvokeRole`, its inline policy and its `aws_iam_role_policies_exclusive` resource under `module.services_common`. The module also removes its default `QUARANTINE_INVOKE_ROLE` setting from API ECS tasks and the QuarantineWarmup Lambda. An old task can get `AccessDenied` if the inline policy is removed while the task still uses the role, even if the role itself still exists. Complete the [API credential switch on v7](#switch-quarantine-calls-to-the-api-role) before this apply.
+With quarantine enabled, expect v8 to delete `<deployment_name>-QuarantineInvokeRole`, its inline policy and its `aws_iam_role_policies_exclusive` resource under `module.services_common`. The v7.7.0 apply already removes the module's default `QUARANTINE_INVOKE_ROLE` setting. An old task can get `AccessDenied` if the inline policy is removed while the task still uses the role, even if the role itself still exists. Complete the [API credential switch on v7](#switch-quarantine-calls-to-the-api-role) before this apply.
+
+v8 also removes the root `quarantine_invoke_role_arn` output. Remove any references to it before planning v8, including the output block if you copied it from the v7 `braintrust-data-plane-external-eks-quarantine` example. A remaining reference causes an `Unsupported attribute` error.
 
 #### External EKS needs an API role trust
 
@@ -527,7 +529,12 @@ The flags have no effect while `enable_loop_runtime` is false. Deployments witho
 - The module requires AWS provider 6.37.0 or later. Run `terraform init -upgrade`.
 - Check the EC2 On-Demand vCPU quota (`L-1216C47A`) in the Region. The fleet starts with one `t3.medium` system node (2 vCPUs) and one worker (8 vCPUs for `c8id.2xlarge`). The node autoscaler adds workers up to 401 nodes, and replacing the worker or system node group briefly runs both copies.
 - With an existing VPC (`create_vpc = false`), supply three dedicated private subnets in distinct Availability Zones: `sandbox_service_existing_private_subnet_1_id`, `_2_id` and `_3_id`. Their routes must reach the public internet: the installer downloads Helm from `get.helm.sh`, and Python wheels from `files.pythonhosted.org`.
-- Confirm the deployment role has the permissions to manage the Sandbox Service installer Lambdas and EKS access entries before enabling it.
+- Before creating Sandbox Service, check these permissions on your Terraform deployment role.
+  - Use `eks:CreateAccessEntry` on the `<deployment_name>-sandbox` cluster and `eks:AssociateAccessPolicy` to grant `AmazonEKSClusterAdminPolicy` to the `<deployment_name>-sandbox-release` role's access entry.
+  - Create and manage the cluster's Pod Identity associations with `eks:CreatePodIdentityAssociation`, `eks:DescribePodIdentityAssociation`, `eks:UpdatePodIdentityAssociation` and `eks:DeletePodIdentityAssociation`. Scope `iam:PassRole` to the Sandbox Service pod roles and the `pods.eks.amazonaws.com` service.
+  - Use `lambda:InvokeFunction` on the `$LATEST` versions of `<deployment_name>-sandbox-tls` and `<deployment_name>-sandbox-release`. Terraform invokes both installers during the apply.
+
+  The deployment role also needs permission to manage the EKS cluster, node groups and add-ons, Secrets Manager secrets and the VPC endpoint, the private Route 53 zone, and the internal NLB. The managed BYOC policies show how to scope the EKS and installer Lambda permissions. [`deployment-eks-policy.json`](managed-byoc/policies/deployment-eks-policy.json) · [`deployment-workload-policy.json`](managed-byoc/policies/deployment-workload-policy.json)
 
 #### Fresh start
 
