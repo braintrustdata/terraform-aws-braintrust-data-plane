@@ -136,9 +136,9 @@ variable "writer_instance_type" {
   default     = "m8gd.8xlarge"
 }
 
-variable "writer_availability_zone" {
+variable "writer_capacity_reservation_id" {
   type        = string
-  description = "Optional AWS Availability Zone name for the dedicated writer and automation writer fleets."
+  description = "Optional On-Demand EC2 Capacity Reservation ID for dedicated writers."
   default     = null
 }
 
@@ -336,6 +336,12 @@ variable "automation_writer_instance_type" {
   type        = string
   description = "The instance type to use for the Brainstore automation writer nodes"
   default     = "m8gd.8xlarge"
+}
+
+variable "automation_writer_capacity_reservation_id" {
+  type        = string
+  description = "Optional On-Demand EC2 Capacity Reservation ID for automation writers."
+  default     = null
 }
 
 variable "extra_env_vars_automation_writer" {

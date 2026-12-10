@@ -161,12 +161,28 @@ resource "aws_autoscaling_group" "brainstore_automation_writer" {
   min_size                  = local.automation_writer_min_capacity
   max_size                  = local.automation_writer_max_capacity
   desired_capacity          = local.automation_writer_min_capacity
-  vpc_zone_identifier       = local.writer_subnet_ids
+  vpc_zone_identifier       = var.private_subnet_ids
   health_check_type         = "EBS,ELB"
   health_check_grace_period = 60
   target_group_arns         = [aws_lb_target_group.brainstore_automation_writer[0].arn]
   # Check minimum ELB readiness only at creation; updates may retain a scaled-out pool.
   min_elb_capacity = local.automation_writer_min_capacity
+  availability_zone_distribution {
+    capacity_distribution_strategy = var.automation_writer_capacity_reservation_id == null ? "balanced-best-effort" : "reservations-then-balanced"
+  }
+
+  capacity_reservation_specification {
+    capacity_reservation_preference = var.automation_writer_capacity_reservation_id == null ? "default" : "capacity-reservations-first"
+
+    dynamic "capacity_reservation_target" {
+      for_each = var.automation_writer_capacity_reservation_id == null ? [] : [var.automation_writer_capacity_reservation_id]
+
+      content {
+        capacity_reservation_ids = [capacity_reservation_target.value]
+      }
+    }
+  }
+
   launch_template {
     id      = aws_launch_template.brainstore_automation_writer[0].id
     version = aws_launch_template.brainstore_automation_writer[0].latest_version
@@ -184,7 +200,7 @@ resource "aws_autoscaling_group" "brainstore_automation_writer" {
       min_healthy_percentage = 100
       max_healthy_percentage = 200
     }
-    triggers = ["tag"]
+    triggers = var.automation_writer_capacity_reservation_id == null ? ["tag"] : ["tag", "capacity_reservation_specification"]
   }
 
   tag {

@@ -1005,13 +1005,14 @@ module "brainstore" {
   extra_env_vars_writer                         = var.brainstore_extra_env_vars_writer
   writer_instance_count                         = var.brainstore_writer_instance_count
   writer_instance_type                          = var.brainstore_writer_instance_type
-  writer_availability_zone                      = var.brainstore_writer_availability_zone
+  writer_capacity_reservation_id                = var.brainstore_writer_capacity_reservation_id
   automation_writer_instance_count              = var.brainstore_automation_writer_instance_count
   automation_writer_min_capacity                = var.brainstore_automation_writer_min_capacity
   automation_writer_max_capacity                = var.brainstore_automation_writer_max_capacity
   automation_writer_target_cpu_utilization      = var.brainstore_automation_writer_target_cpu_utilization
   automation_writer_target_memory_utilization   = var.brainstore_automation_writer_target_memory_utilization
   automation_writer_instance_type               = var.brainstore_automation_writer_instance_type
+  automation_writer_capacity_reservation_id     = var.brainstore_automation_writer_capacity_reservation_id
   extra_env_vars_automation_writer              = var.brainstore_extra_env_vars_automation_writer
   cache_file_size_automation_writer             = var.brainstore_cache_file_size_automation_writer
   fast_reader_instance_count                    = var.brainstore_fast_reader_instance_count

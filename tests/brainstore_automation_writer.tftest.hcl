@@ -73,12 +73,18 @@ run "automation_writer_loop_config_is_rendered" {
   }
 
   assert {
-    condition = (
-      length(data.aws_subnets.writer_placement) == 0 &&
-      aws_autoscaling_group.brainstore_writer[0].vpc_zone_identifier == toset(var.private_subnet_ids) &&
-      aws_autoscaling_group.brainstore_automation_writer[0].vpc_zone_identifier == toset(var.private_subnet_ids)
-    )
-    error_message = "Both writer fleets must use all private subnets when no Availability Zone is configured."
+    condition = alltrue([
+      for group in [
+        aws_autoscaling_group.brainstore_writer[0],
+        aws_autoscaling_group.brainstore_automation_writer[0],
+      ] :
+      group.vpc_zone_identifier == toset(var.private_subnet_ids) &&
+      group.availability_zone_distribution[0].capacity_distribution_strategy == "balanced-best-effort" &&
+      group.capacity_reservation_specification[0].capacity_reservation_preference == "default" &&
+      length(group.capacity_reservation_specification[0].capacity_reservation_target) == 0 &&
+      group.instance_refresh[0].triggers == toset(["tag"])
+    ])
+    error_message = "Both writer fleets must retain default placement and refresh triggers when no reservation is configured."
   }
 
   assert {
@@ -165,55 +171,60 @@ run "automation_writer_nlb_routes_to_its_asg" {
   }
 }
 
-run "writer_availability_zone_limits_only_writer_fleets" {
-  command = plan
+run "writer_reservations_prefer_reserved_capacity_with_fallback" {
+  command = apply
 
   module {
     source = "./modules/brainstore-ec2"
   }
 
   variables {
-    writer_availability_zone   = "us-east-1b"
-    fast_reader_instance_count = 1
+    writer_capacity_reservation_id            = "cr-0123456789abcdef0"
+    automation_writer_capacity_reservation_id = "cr-1234567890abcdef0"
   }
 
-  override_data {
-    target          = data.aws_subnets.writer_placement[0]
-    override_during = plan
-    values          = { ids = ["subnet-23456789"] }
+  assert {
+    condition = alltrue([
+      for group in [
+        aws_autoscaling_group.brainstore_writer[0],
+        aws_autoscaling_group.brainstore_automation_writer[0],
+      ] :
+      group.vpc_zone_identifier == toset(var.private_subnet_ids) &&
+      group.availability_zone_distribution[0].capacity_distribution_strategy == "reservations-then-balanced" &&
+      group.capacity_reservation_specification[0].capacity_reservation_preference == "capacity-reservations-first" &&
+      contains(group.instance_refresh[0].triggers, "capacity_reservation_specification")
+    ])
+    error_message = "Writer fleets must prefer their reservation while retaining On-Demand fallback and rolling instance refresh."
   }
 
   assert {
     condition = (
-      aws_autoscaling_group.brainstore_writer[0].vpc_zone_identifier == toset(["subnet-23456789"]) &&
-      aws_autoscaling_group.brainstore_automation_writer[0].vpc_zone_identifier == toset(["subnet-23456789"]) &&
-      aws_autoscaling_group.brainstore.vpc_zone_identifier == toset(var.private_subnet_ids) &&
-      aws_autoscaling_group.brainstore_fast_reader[0].vpc_zone_identifier == toset(var.private_subnet_ids) &&
-      aws_lb.brainstore_writer[0].subnets == toset(var.private_subnet_ids) &&
-      aws_lb.brainstore_automation_writer[0].subnets == toset(var.private_subnet_ids)
+      one(aws_autoscaling_group.brainstore_writer[0].capacity_reservation_specification[0].capacity_reservation_target[0].capacity_reservation_ids) == var.writer_capacity_reservation_id &&
+      one(aws_autoscaling_group.brainstore_automation_writer[0].capacity_reservation_specification[0].capacity_reservation_target[0].capacity_reservation_ids) == var.automation_writer_capacity_reservation_id
     )
-    error_message = "Pinning the writer fleets must preserve the reader and load balancer subnets."
+    error_message = "Each writer fleet must target its configured EC2 Capacity Reservation."
   }
 }
 
-run "writer_availability_zone_requires_a_private_subnet" {
+run "clearing_writer_reservations_restores_default_placement" {
   command = plan
 
   module {
     source = "./modules/brainstore-ec2"
   }
 
-  variables {
-    writer_availability_zone = "us-east-1d"
+  assert {
+    condition = alltrue([
+      for group in [
+        aws_autoscaling_group.brainstore_writer[0],
+        aws_autoscaling_group.brainstore_automation_writer[0],
+      ] :
+      group.availability_zone_distribution[0].capacity_distribution_strategy == "balanced-best-effort" &&
+      group.capacity_reservation_specification[0].capacity_reservation_preference == "default" &&
+      length(group.capacity_reservation_specification[0].capacity_reservation_target) == 0
+    ])
+    error_message = "Removing the reservation inputs must reset both strategy and reservation preference."
   }
-
-  override_data {
-    target          = data.aws_subnets.writer_placement[0]
-    override_during = plan
-    values          = { ids = [] }
-  }
-
-  expect_failures = [data.aws_subnets.writer_placement]
 }
 
 run "automation_writer_equal_bounds_are_valid" {
