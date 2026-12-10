@@ -31,8 +31,8 @@ output "worker_node_group_name" {
 }
 
 output "sandbox_image" {
-  description = "Sandbox Service guest image for the release."
-  value       = local.sandbox_image
+  description = "Sandbox Service guest image pinned with the chart and service release."
+  value       = local.versions["sandbox-image"]
 }
 
 output "private_subnet_ids" {

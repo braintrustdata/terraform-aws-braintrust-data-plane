@@ -24,10 +24,12 @@ bundles in Secrets Manager. The Lambda runtime has no `openssl`, so it loads the
 in-VPC release function writes the Kubernetes Secrets and runs Helm with the
 pinned binary. Installer source changes re-run both functions.
 
-The worker image, guest image and chart follow `version_tag`, the Loop Runtime
-release. Helm installs the chart from
-`oci://public.ecr.aws/braintrust/helm/sandbox-service` at `X.Y.Z` for a
-`vX.Y.Z` tag, or `0.1.0-<sha>` for a commit SHA. The installer
+The worker image, guest image and chart are pinned together in
+`VERSIONS.json`, because Braintrust publishes them from one commit. Terraform
+reads no release metadata. Helm installs the chart from
+`oci://public.ecr.aws/braintrust/helm/sandbox-service` at the pinned version. To
+move the pins to another Braintrust release tag or commit, run
+`scripts/lock-sandbox-service-versions <version>`. The installer
 reads the existing deployment license by ARN and version and writes a
 Kubernetes Secret for worker telemetry. Terraform passes only the
 secret ARN and version to the installer; Helm values reference the Kubernetes Secret.

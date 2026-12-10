@@ -44,7 +44,6 @@ mock_provider "aws" {
 }
 
 variables {
-  version_tag                           = "v2.24.0"
   checkpoint_bucket_id                  = "bt-test-sandbox-checkpoints"
   checkpoint_bucket_arn                 = "arn:aws:s3:::bt-test-sandbox-checkpoints"
   brainstore_license_key_secret_arn     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
@@ -60,24 +59,6 @@ variables {
   custom_tags              = { Example = "sandbox" }
 }
 
-run "commit_sha_selects_commit_chart" {
-  command = apply
-  module {
-    source = "./modules/sandbox-service"
-  }
-  variables {
-    version_tag = "8858c8433ab56e9b85eb9f5570523aadefec143b"
-  }
-
-  assert {
-    condition = (
-      jsondecode(aws_lambda_invocation.release.input).chart_version == "0.1.0-8858c8433ab56e9b85eb9f5570523aadefec143b" &&
-      output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime:8858c8433ab56e9b85eb9f5570523aadefec143b"
-    )
-    error_message = "A commit SHA must select the chart published for that commit."
-  }
-}
-
 run "private_cluster_and_safe_worker_release" {
   command = apply
   module {
@@ -87,11 +68,11 @@ run "private_cluster_and_safe_worker_release" {
   assert {
     condition = (
       jsondecode(aws_lambda_invocation.release.input).chart == "oci://public.ecr.aws/braintrust/helm/sandbox-service" &&
-      jsondecode(aws_lambda_invocation.release.input).chart_version == "2.24.0" &&
-      jsondecode(aws_lambda_invocation.release.input).helm_values.image == "public.ecr.aws/braintrust/sandbox-service:v2.24.0" &&
-      output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime:v2.24.0"
+      jsondecode(aws_lambda_invocation.release.input).chart_version == jsondecode(file("modules/sandbox-service/VERSIONS.json"))["chart-version"] &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.image == jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"] &&
+      output.sandbox_image == jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-image"]
     )
-    error_message = "A release tag must select its ECR Public chart and the matching worker and guest images."
+    error_message = "The chart, worker image and guest must come from the pins in VERSIONS.json, and the chart from ECR Public."
   }
   assert {
     condition = (
