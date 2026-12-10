@@ -911,6 +911,8 @@ sandbox_egress_gateway_target_group_arns = {
 
 The module also has two new optional inputs: `sandbox_service`, which selects Sandbox Service, and `create_sandbox_task_role_policy`, which keeps the MicroVM task policy while the MicroVMs still exist. Leave both unset to keep the v7 behavior.
 
+`ingress` now requires `gateway_alb_arn` and `gateway_alb_dns_name`, which defaulted to `null` on v7. CloudFront always serves `/v1/proxy` from the private gateway, so pass the `gateway_alb_arn` and `gateway_alb_dns_name` outputs of `modules/gateway-alb`. The root module takes the DNS name from `modules/gateway-ecs`'s `gateway_url` output without the `http://` prefix, so CloudFront waits for the gateway service to be ready. Do the same if you call `gateway-ecs` too.
+
 Removed inputs, which now belong to `modules/iam` or are gone:
 
 | Module | What they were | Removed inputs |
@@ -919,6 +921,7 @@ Removed inputs, which now belong to `modules/iam` or are gone:
 | `api-ecs`, `gateway-ecs` | KMS keys for secrets that a policy reads | `custom_ca_bundle_kms_key_arn`, `brainstore_license_key_kms_key_arn` |
 | `gateway-ecs` | Gateway policy settings | `bedrock_assume_role_arns`, `diagnostics_transcript_log_group_name` |
 | `gateway-ecs` | Bucket ARNs that gateway policies name | `brainstore_s3_bucket_arn`, `brainstore_s3_bucket_kms_key_arn` |
+| `ingress` | Lambda API and hosted-gateway origins, which v8 removes | `api_handler_function_arn`, `ai_proxy_function_url`, `enable_ecs_api`, `use_global_ai_proxy`, `use_private_ai_gateway_origin`, `use_global_ai_gateway_origin`, `global_ai_gateway_origin_domain` |
 | `services` | Permissions boundary | `permissions_boundary_arn` |
 | `services-common` | Permissions boundary | `permissions_boundary_arn` |
 | `services-common` | Role trust settings | `eks_cluster_arn`, `eks_namespace`, `enable_eks_pod_identity`, `enable_eks_irsa`, `enable_ecs`, `override_api_iam_role_trust_policy`, `override_brainstore_iam_role_trust_policy` |
