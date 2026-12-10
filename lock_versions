@@ -10,14 +10,50 @@ release process of the terraform module.
 
 Versions are written to a VERSIONS.json file in their respective module directories.
 The terraform module will look at these files to determine the versions to deploy.
+The Sandbox Service guest image is also pinned by digest, looked up on ECR Public;
+the script fails without writing anything if that image isn't published.
 
 Usage:
     ./lock_versions VERSION_TAG
 """
 
 import json
-import sys
 import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+ECR_PUBLIC = "https://public.ecr.aws"
+# Sandbox Service workers only prewarm digest-pinned guest images.
+SANDBOX_GUEST_REPOSITORY = "braintrust/codex-runtime"
+MANIFEST_TYPES = ", ".join([
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+])
+
+
+def ecr_public_digest(repository, tag):
+    """Return the manifest digest of a public ECR Public image, failing if it isn't published."""
+    scope = urllib.parse.quote(f"repository:{repository}:pull", safe="")
+    with urllib.request.urlopen(f"{ECR_PUBLIC}/token/?scope={scope}", timeout=30) as response:
+        token = json.load(response)["token"]
+    request = urllib.request.Request(
+        f"{ECR_PUBLIC}/v2/{repository}/manifests/{urllib.parse.quote(tag, safe='')}",
+        method="HEAD",
+        headers={"Authorization": f"Bearer {token}", "Accept": MANIFEST_TYPES},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            digest = response.headers.get("Docker-Content-Digest", "")
+    except urllib.error.HTTPError as error:
+        sys.exit(f"ERROR: public.ecr.aws/{repository}:{tag} is not published ({error.code}).")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        sys.exit(f"ERROR: public.ecr.aws/{repository}:{tag} returned no sha256 digest.")
+    return digest
 
 
 def main():
@@ -28,6 +64,8 @@ def main():
         sys.exit(1)
 
     version_tag = sys.argv[1]
+    # Resolve before writing anything, so a missing image leaves every file untouched.
+    sandbox_guest_digest = ecr_public_digest(SANDBOX_GUEST_REPOSITORY, version_tag)
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
 
@@ -71,7 +109,7 @@ def main():
     sandbox_service_versions_path = f"{script_dir}/modules/sandbox-service/VERSIONS.json"
     os.makedirs(os.path.dirname(sandbox_service_versions_path), exist_ok=True)
     with open(sandbox_service_versions_path, "w") as f:
-        json.dump({"sandbox-service": version_tag}, f, indent=4)
+        json.dump({"sandbox-service": version_tag, "codex-runtime": sandbox_guest_digest}, f, indent=4)
 
 if __name__ == "__main__":
     main()
