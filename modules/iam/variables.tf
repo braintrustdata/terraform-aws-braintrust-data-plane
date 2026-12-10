@@ -200,7 +200,8 @@ variable "custom_tags" {
 #     ai_gateway_bedrock_assume_role_arns, the EKS inputs and custom_tags. The root
 #     rejects or empties them in external mode, so security alone sets them.
 #   - Managed only, or selector: created_resources, brainstore_asg_names,
-#     brainstore_deployment_log_group_arn, create_iam and iam_owner.
+#     brainstore_deployment_log_group_arn, enable_brainstore_ecs, create_iam and
+#     iam_owner.
 #
 # Feature gates. These take the same values as the root module inputs of the same name.
 
@@ -531,4 +532,10 @@ variable "brainstore_deployment_log_group_arn" {
   type        = string
   description = "ARN of the waiter function's log group. Only the waiter policy reads this."
   default     = null
+}
+
+variable "enable_brainstore_ecs" {
+  type        = bool
+  description = "Internal-only. Lets the Brainstore role run Brainstore on ECS: trusted by ECS tasks and usable as an ECS container instance role. Managed mode only: it has no effect when create_iam is false, and the root rejects Brainstore on ECS in external mode."
+  default     = false
 }

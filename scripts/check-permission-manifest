@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.15"
-# dependencies = []
+# dependencies = ["python-hcl2==8.2.0"]
 # ///
 """Generate the permission manifest from the module's policy definitions and check its Sids.
 
@@ -44,6 +44,9 @@ The checks fail on:
     - a policy resource that no profile's state contains, a policy resource
       header in a file the manifest doesn't cover, or a generation run this
       script doesn't know
+    - a variable of a profile's module that no profile of that module sets to a
+      value other than its default, unless COVERAGE_EXEMPTIONS lists it, and an
+      exemption that is stale or names a variable or module that isn't there
     - a module-authored document with an empty Statement
     - a manifest that differs between two runs
     - a placeholder that no document uses, or an `aws_iam_policy_document` that sets
@@ -51,8 +54,8 @@ The checks fail on:
     - an `aws_iam_policy_document` statement with two `condition` blocks that share a
       `test` and a `variable`
 
---self-test checks the document renderer against synthetic data sources. It needs
-neither Terraform nor the generation files.
+--self-test checks the document renderer and the input coverage check against synthetic
+data. It needs neither Terraform nor the generation files.
 
 Run `terraform init -backend=false -test-directory=tests/permission-manifest` first.
 `mise run manifest` does both.
@@ -67,6 +70,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+
+import hcl2
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 TEST_DIRECTORY = "tests/permission-manifest"
@@ -151,7 +156,131 @@ PROFILE_FILES = [
         "sandbox_service.tftest.hcl",
         [Profile("sandbox_service_cluster_and_installer", "sandbox-service")],
     ),
+    GenerationFile(
+        "brainstore_ecs.tftest.hcl",
+        [Profile("brainstore_ecs_reader", "brainstore-ecs")],
+    ),
 ]
+
+# Every variable of a profile's module must be set to a value other than its
+# default in some profile of that module, so the manifest shows what it grants.
+# A variable that can't shape a policy is listed here instead, keyed by the module
+# directory under modules/ and then the variable name, with the reason.
+TAGS = "Sets tags, which no policy reads."
+BOUNDARY = "Attaches a permissions boundary to each role. A boundary only limits what the policies grant, and adds no statement."
+OBSERVABILITY = "Braintrust staff only, and kept out of the manifest like the rest of the internal_observability_* inputs."
+NO_POLICY = "Shapes a resource that carries no policy: sizing, scaling, environment, logging or network settings."
+NOT_SET_BY_ROOT = "The root module never sets it, so customers can't change it."
+
+COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
+    "iam": {
+        "create_iam": "False creates no policies. External mode has its own plan check.",
+        "custom_tags": TAGS,
+        "existing_iam": "Supplies customer-created role ARNs in external mode, where the module writes no policy.",
+        "internal_observability_enabled": OBSERVABILITY,
+        "override_api_iam_role_trust_policy": "Replaces the trust policy with a caller-written document, which the manifest can't predict.",
+        "override_brainstore_iam_role_trust_policy": "Replaces the trust policy with a caller-written document, which the manifest can't predict.",
+        "override_iam_names": "Changes role and policy names and paths, which the manifest shows as ${role:...} placeholders.",
+        "permissions_boundary_arn": BOUNDARY,
+    },
+    "kms": {
+        "additional_key_policies": "Adds caller-written statements to the key policy as given, which the manifest can't predict.",
+        "custom_tags": TAGS,
+        "enable_kms_key_freeze": "Adds a terraform_data guard, not a policy.",
+    },
+    "loop-runtime-ecs": {
+        "additional_target_group_arns": NO_POLICY,
+        "allowed_org_ids": NO_POLICY,
+        "authorized_security_groups": NO_POLICY,
+        "brainstore_disable_status_updates": NO_POLICY,
+        "brainstore_object_store_locks": "False only removes the lock statements that the default shows.",
+        "brainstore_wal_footer_version": NO_POLICY,
+        "cpu": NO_POLICY,
+        "cpu_architecture": NO_POLICY,
+        "custom_tags": TAGS,
+        "ephemeral_storage_gib": NO_POLICY,
+        "extra_env_vars": NO_POLICY,
+        "internal_observability_api_key_secret_arn": OBSERVABILITY,
+        "internal_observability_api_key_secret_version": OBSERVABILITY,
+        "internal_observability_enabled": OBSERVABILITY,
+        "internal_observability_env_name": OBSERVABILITY,
+        "internal_observability_region": OBSERVABILITY,
+        "log_retention_days": NO_POLICY,
+        "loop_runtime_lifecycle_log": NO_POLICY,
+        "max_capacity": NO_POLICY,
+        "memory": NO_POLICY,
+        "min_capacity": NO_POLICY,
+        "monitoring_telemetry": NO_POLICY,
+        "org_name": NO_POLICY,
+        "permissions_boundary_arn": BOUNDARY,
+        "sandbox_egress_gateway_authorized_security_groups": NO_POLICY,
+        "sandbox_env_vars": NO_POLICY,
+        "skip_pg_for_brainstore_objects": NO_POLICY,
+        "target_conversation_utilization": NO_POLICY,
+        "target_cpu_utilization": NO_POLICY,
+        "target_memory_utilization": NO_POLICY,
+    },
+    "loop-runtime-sandbox-aws-microvm": {
+        "artifact_bucket_name": NOT_SET_BY_ROOT,
+        "artifact_key_prefix": NOT_SET_BY_ROOT,
+        "custom_tags": TAGS,
+        "existing_private_subnet_1_id": "Places the egress gateway endpoint, which has no endpoint policy.",
+        "existing_private_subnet_2_id": "Places the egress gateway endpoint, which has no endpoint policy.",
+        "existing_private_subnet_3_id": "Places the egress gateway endpoint, which has no endpoint policy.",
+        "existing_vpc_id": "Places the egress gateway endpoint, which has no endpoint policy.",
+        "ingress_network_connector_arns": NOT_SET_BY_ROOT,
+        "kms_key_arn": "Encrypts the log group, which has no resource policy.",
+        "log_retention_days": NO_POLICY,
+        "manage_existing_vpc_dns_firewall": NO_POLICY,
+        "microvm_auth_token_expiration_minutes": NO_POLICY,
+        "microvm_max_idle_duration_seconds": NO_POLICY,
+        "microvm_maximum_duration_seconds": NO_POLICY,
+        "microvm_minimum_memory_mib": NO_POLICY,
+        "microvm_runtime_port": NO_POLICY,
+        "microvm_suspended_duration_seconds": NO_POLICY,
+        "permissions_boundary_arn": BOUNDARY,
+        "vpc_cidr": NO_POLICY,
+    },
+    "remote-support": {
+        "custom_tags": TAGS,
+        "lambda_function_arns": "Goes into the bastion user data, not a policy.",
+        "permissions_boundary_arn": BOUNDARY,
+    },
+    "sandbox-service": {
+        "custom_tags": TAGS,
+        "instance_types": NO_POLICY,
+        "internal_observability_enabled": OBSERVABILITY,
+        "internal_observability_env_name": OBSERVABILITY,
+        "log_retention_days": NO_POLICY,
+        "monitoring_telemetry": NO_POLICY,
+        "permissions_boundary_arn": BOUNDARY,
+    },
+    "storage": {
+        "brainstore_locks_s3_path": "Sets the prefix of the lock-expiry lifecycle rule, which isn't a policy document.",
+        "brainstore_s3_bucket_retention_days": NO_POLICY,
+        "create_brainstore_s3_bucket": "False removes the Brainstore bucket and its policy.",
+        "custom_tags": TAGS,
+        "enable_s3_bucket_abac": "Turns on bucket ABAC, which isn't a policy document.",
+        "existing_brainstore_s3_bucket_arn": "Only applies when create_brainstore_s3_bucket is false, which removes the Brainstore bucket policy.",
+        "kms_key_arn": "Sets bucket encryption, which no bucket policy reads.",
+        "manage_s3_bucket_policies": "False removes the bucket policies.",
+        "manage_s3_public_access_block": NO_POLICY,
+        "s3_additional_allowed_origins": NO_POLICY,
+        "s3_code_bundle_additional_allowed_origins": NO_POLICY,
+        "s3_lambda_responses_additional_allowed_origins": NO_POLICY,
+        "s3_server_access_logging": NO_POLICY,
+        "sandbox_checkpoint_retention_days": NO_POLICY,
+    },
+    "vpc": {
+        "create_sandbox_subnets": NO_POLICY,
+        "create_secrets_manager_vpc_endpoint": "Adds an endpoint that has no endpoint policy.",
+        "create_ssm_vpc_endpoints": "With enable_brainstore_ec2_ssm, adds the SSM endpoints, which have no endpoint policy.",
+        "custom_tags": TAGS,
+        "enable_brainstore_ec2_ssm": "With create_ssm_vpc_endpoints, adds the SSM endpoints, which have no endpoint policy.",
+        "manage_s3_public_access_block": NO_POLICY,
+        "permissions_boundary_arn": BOUNDARY,
+    },
+}
 
 # The resource types that carry a policy document, with the kind each one gets in
 # the manifest and the attribute that holds the document. The coverage check scans
@@ -268,11 +397,15 @@ SENTINELS = [
 # Sentinels that only one generation file uses. In the other files the same literal
 # would hide a value that shouldn't be there, instead of failing as a leftover.
 FILE_SENTINELS = {
-    "vpc.tftest.hcl": [("210987654321", "${input:s3_vpc_endpoint_resource_account_id}")],
+    "vpc.tftest.hcl": [
+        ("210987654321", "${input:s3_vpc_endpoint_resource_account_id}"),
+    ],
     # The root passes the TLS installer's result, which is sandbox-service's client_tls
     # secret, so it gets that secret's binding from sandbox_service.tftest.hcl.
+    # The module drops the leading slash of brainstore_locks_s3_path.
     "loop.tftest.hcl": [
         (f"{SECRET}sandbox-client-tls", "${binding:sandbox_service.aws_secretsmanager_secret.client_tls.arn}"),
+        ("custom-locks", "${input:brainstore_locks_s3_path}"),
     ],
     # The root passes the managed or existing main VPC and sandbox subnets, so the
     # names drop the root inputs' existing_ prefix, like quarantine_vpc_id. The
@@ -283,6 +416,13 @@ FILE_SENTINELS = {
         ("subnet-0123456789abcdef0", "${input:sandbox_service_private_subnet_1_id}"),
         ("subnet-0123456789abcdef1", "${input:sandbox_service_private_subnet_2_id}"),
         ("subnet-0123456789abcdef2", "${input:sandbox_service_private_subnet_3_id}"),
+    ],
+    # Brainstore's ECS tasks and hosts use the shared Brainstore role, and the
+    # Datadog key is staff-only observability.
+    "brainstore_ecs.tftest.hcl": [
+        ("manifest-iam.brainstore", "${role:brainstore}"),
+        (f"{SECRET}burst-extra-AbCdEf", "${input:brainstore_burst_reader_extra_secret_arn}"),
+        (f"{SECRET}datadog-api-key-AbCdEf", "${input:internal_observability_api_key_secret_arn}"),
     ],
 }
 GENERIC_SENTINELS = [
@@ -764,6 +904,7 @@ def build_manifest(output: TestOutput, errors: list[str]) -> dict:
     }
     check_unused_sentinels(used, errors)
     check_coverage(states, errors)
+    check_input_coverage(errors)
     return {
         "schema_version": SCHEMA_VERSION,
         "placeholders": sorted(used),
@@ -854,6 +995,105 @@ def check_coverage(states: dict[tuple[str, str], dict], errors: list[str]) -> No
                 )
 
 
+# Stands in for the default of a variable that has none. No parsed value equals it,
+# so any value a profile sets covers a required variable.
+REQUIRED = object()
+
+
+def hcl_label(key: str) -> str:
+    """python-hcl2 keeps the quotes around a block label."""
+    return key.strip('"')
+
+
+def without_block_markers(value):
+    """python-hcl2 marks each block with `__is_block__`, which isn't part of its value."""
+    if isinstance(value, dict):
+        return {key: without_block_markers(item) for key, item in value.items() if key != "__is_block__"}
+    if isinstance(value, list):
+        return [without_block_markers(item) for item in value]
+    return value
+
+
+def module_variables(module: str) -> dict[str, object]:
+    """Each variable in modules/<module>, with its default, or REQUIRED when it has none."""
+    variables: dict[str, object] = {}
+    for path in sorted((REPOSITORY_ROOT / "modules" / module).glob("*.tf")):
+        with path.open() as handle:
+            parsed = hcl2.load(handle)
+        for block in parsed.get("variable", []):
+            for name, body in block.items():
+                variables[hcl_label(name)] = without_block_markers(body["default"]) if "default" in body else REQUIRED
+    return variables
+
+
+def profile_variables() -> dict[str, list[dict]]:
+    """The variables each profile sets, by module."""
+    parsed_files = {}
+    for file in PROFILE_FILES:
+        with (REPOSITORY_ROOT / file.path).open() as handle:
+            parsed_files[file.name] = hcl2.load(handle)
+    return profile_variables_from(PROFILE_FILES, parsed_files)
+
+
+def profile_variables_from(files: list[GenerationFile], parsed_files: dict[str, dict]) -> dict[str, list[dict]]:
+    """Each profile's variables, by module: its file's `variables` blocks, overlaid by its run's."""
+    by_module: dict[str, list[dict]] = {}
+    for file in files:
+        parsed = parsed_files[file.name]
+        file_values: dict = {}
+        for block in parsed.get("variables", []):
+            file_values.update(without_block_markers(block))
+        runs = {hcl_label(name): body for block in parsed.get("run", []) for name, body in block.items()}
+        for profile in file.profiles:
+            # check_known_runs reports a missing run.
+            values = dict(file_values)
+            for block in runs.get(profile.name, {}).get("variables", []):
+                values.update(without_block_markers(block))
+            by_module.setdefault(profile.module, []).append(values)
+    return by_module
+
+
+def input_coverage_errors(
+    variables_by_module: dict[str, dict[str, object]],
+    values_by_module: dict[str, list[dict]],
+    exemptions: dict[str, dict[str, str]],
+) -> list[str]:
+    """Compare what each module declares with what its profiles set.
+
+    Both sides use python-hcl2's representation, where strings keep their quotes and
+    null is None. It renders an expression, such as a run output or a function call,
+    as `${...}`, and a default is always a literal, so an expression never equals one.
+    """
+    errors = []
+    for module, declared in sorted(variables_by_module.items()):
+        exempt = exemptions.get(module, {})
+        for name, default in sorted(declared.items()):
+            covered = any(
+                name in values and values[name] != default
+                for values in values_by_module.get(module, [])
+            )
+            if covered and name in exempt:
+                errors.append(f"modules/{module}: COVERAGE_EXEMPTIONS lists {name}, but a profile sets it. Remove the exemption.")
+            elif not covered and name not in exempt:
+                errors.append(
+                    f"modules/{module}: no profile sets {name} to a value other than its default. "
+                    "Set it to a non-default value in a profile in tests/permission-manifest, "
+                    "or add it to COVERAGE_EXEMPTIONS with the reason it can't shape a policy."
+                )
+        for name in sorted(set(exempt) - set(declared)):
+            errors.append(f"modules/{module}: COVERAGE_EXEMPTIONS lists {name}, which the module doesn't declare.")
+    for module in sorted(set(exemptions) - set(variables_by_module)):
+        errors.append(f"COVERAGE_EXEMPTIONS lists modules/{module}, which no profile applies.")
+    return errors
+
+
+def check_input_coverage(errors: list[str]) -> None:
+    """Fail on a variable of a profile's module that no profile exercises and nothing exempts."""
+    modules = sorted({profile.module for file in PROFILE_FILES for profile in file.profiles})
+    variables_by_module = {module: module_variables(module) for module in modules}
+    errors.extend(input_coverage_errors(variables_by_module, profile_variables(), COVERAGE_EXEMPTIONS))
+
+
 def terraform_versions() -> dict:
     """Terraform's own version report, which names the provider selections in the lock file."""
     # Skip the update check, which reads the network and would put a changing field in the file.
@@ -924,6 +1164,44 @@ def self_test() -> list[str]:
     if len(errors) != 1 or "000000000099" not in errors[0]:
         failures.append(f"rejects a test key ID with no sentinel: expected one error naming it, got {errors or 'no errors'}")
 
+    # Input coverage, in python-hcl2's representation: strings keep their quotes and
+    # expressions read as ${...}. Each case lists the error fragments it expects.
+    declared = {"m": {"flag": False, "name": '"default"', "arn": REQUIRED, "policy_json": None}}
+    every_variable = {"flag": True, "name": '"other"', "arn": '"arn:x"', "policy_json": "${run.other.json}"}
+    coverage_cases = {
+        "covers each kind of value": (declared, {"m": [every_variable]}, {}, []),
+        "covers from a second profile": (declared, {"m": [{"flag": True}, {**every_variable, "flag": False}]}, {}, []),
+        "rejects a variable set to its default": (declared, {"m": [{**every_variable, "name": '"default"'}]}, {}, ["no profile sets name"]),
+        "rejects an unset required variable": (declared, {"m": [{key: value for key, value in every_variable.items() if key != "arn"}]}, {}, ["no profile sets arn"]),
+        "rejects a variable that no profile sets": (declared, {"m": [{key: value for key, value in every_variable.items() if key != "flag"}]}, {}, ["no profile sets flag"]),
+        "accepts an exempt variable": (declared, {"m": [{key: value for key, value in every_variable.items() if key != "flag"}]}, {"m": {"flag": "reason"}}, []),
+        "rejects a stale exemption": (declared, {"m": [every_variable]}, {"m": {"flag": "reason"}}, ["lists flag, but a profile sets it"]),
+        "rejects an exemption for an undeclared variable": (declared, {"m": [every_variable]}, {"m": {"gone": "reason"}}, ["lists gone, which the module doesn't declare"]),
+        "rejects an exemption for a module with no profile": (declared, {"m": [every_variable]}, {"other": {"flag": "reason"}}, ["lists modules/other, which no profile applies"]),
+    }
+    parsed = {
+        "x.tftest.hcl": {
+            "variables": [{"flag": True, "name": '"file"', "__is_block__": True}],
+            "run": [
+                {'"plain"': {"__is_block__": True}},
+                {'"own"': {"variables": [{"name": '"run"', "__is_block__": True}], "__is_block__": True}},
+            ],
+        }
+    }
+    values = profile_variables_from([GenerationFile("x.tftest.hcl", [Profile("plain", "m"), Profile("own", "m")])], parsed)
+    if values != {"m": [{"flag": True, "name": '"file"'}, {"flag": True, "name": '"run"'}]}:
+        failures.append(f"overlays run variables on the file's variables: got {values}")
+    coverage_cases["covers from a file-level variable"] = (
+        declared,
+        {"m": [{**values["m"][0], "arn": '"arn:x"', "policy_json": '"{}"'}]},
+        {},
+        [],
+    )
+    for name, (variables, values, exemptions, expected) in coverage_cases.items():
+        errors = input_coverage_errors(variables, values, exemptions)
+        if len(errors) != len(expected) or not all(any(fragment in error for error in errors) for fragment in expected):
+            failures.append(f"{name}: expected {expected or 'no errors'}, got {errors or 'no errors'}")
+
     return failures
 
 
@@ -940,7 +1218,7 @@ def main() -> None:
         help="Read saved `terraform test -json -verbose` output instead of running the test. "
         "The determinism check needs a second run, so it is skipped.",
     )
-    parser.add_argument("--self-test", action="store_true", help="Check the document renderer against synthetic data sources instead of running Terraform.")
+    parser.add_argument("--self-test", action="store_true", help="Check the document renderer and the input coverage check against synthetic data instead of running Terraform.")
     arguments = parser.parse_args()
 
     if arguments.self_test:

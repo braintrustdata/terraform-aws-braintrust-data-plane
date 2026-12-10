@@ -109,7 +109,33 @@ run "legacy_backend_can_be_selected_with_fresh_sandboxes" {
     source = "./modules/loop-runtime-ecs"
   }
   assert {
-    condition     = local.merged_env_vars.EXO_SANDBOX_PROVIDER == "aws-lambda-microvm" && length(aws_ecs_task_definition.loop_runtime.volume) == 0 && length(aws_eks_access_entry.sandbox_worker_nodes) == 0 && !contains(keys(local.merged_env_vars), "EXO_SANDBOX_SERVICE_DNS_URL")
+    condition     = local.merged_env_vars.EXO_SANDBOX_PROVIDER == "aws-lambda-microvm" && length(aws_iam_role_policy.sandbox) == 1 && length(aws_ecs_task_definition.loop_runtime.volume) == 0 && length(aws_eks_access_entry.sandbox_worker_nodes) == 0 && !contains(keys(local.merged_env_vars), "EXO_SANDBOX_SERVICE_DNS_URL")
     error_message = "Selecting the legacy backend must omit service TLS and discovery configuration."
+  }
+}
+
+# Migration step 3: Loop uses Sandbox Service while the MicroVMs still exist.
+# The task role keeps the MicroVM policy so old tasks and a rollback still work.
+run "service_keeps_microvm_policy_while_microvms_exist" {
+  command = apply
+  module {
+    source = "./modules/loop-runtime-ecs"
+  }
+  variables {
+    create_sandbox_task_role_policy  = true
+    additional_task_role_policy_json = jsonencode({ Version = "2012-10-17", Statement = [{ Sid = "AllowMicroVMLifecycle", Effect = "Allow", Action = "lambda:InvokeFunction", Resource = "*" }] })
+    sandbox_service = {
+      endpoint              = "https://nodes.bt-test.sandbox.internal:9400"
+      image                 = "public.ecr.aws/braintrust/codex-runtime:test"
+      egress_gateway_url    = "http://loop-egress.example.internal:4002"
+      client_tls_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
+      cluster_name          = "bt-test-sandbox"
+      kubernetes_api_url    = "https://eks.example.internal"
+      kubernetes_ca         = "test-ca"
+    }
+  }
+  assert {
+    condition     = local.merged_env_vars.EXO_SANDBOX_PROVIDER == "sandbox_service" && length(aws_iam_role_policy.sandbox) == 1 && aws_iam_role_policy.sandbox[0].name == "LoopRuntimeSandbox" && aws_iam_role_policy.sandbox[0].policy == var.additional_task_role_policy_json
+    error_message = "The MicroVM task role policy must stay while the MicroVM infrastructure exists, even after Loop switches to Sandbox Service."
   }
 }

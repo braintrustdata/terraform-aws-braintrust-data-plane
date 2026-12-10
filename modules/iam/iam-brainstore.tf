@@ -31,6 +31,17 @@ resource "aws_iam_role" "brainstore" {
           Action = "sts:AssumeRole"
         }
       ],
+      # ECS task trust relationship (Brainstore on ECS)
+      var.enable_brainstore_ecs ? [
+        {
+          Sid    = "AllowECSTasksAssumeRole"
+          Effect = "Allow"
+          Principal = {
+            Service = "ecs-tasks.amazonaws.com"
+          }
+          Action = "sts:AssumeRole"
+        }
+      ] : [],
       # IRSA trust relationship (cluster ARN is required)
       var.enable_eks_irsa && var.eks_cluster_arn != null ? [
         {
@@ -104,6 +115,13 @@ resource "aws_iam_role" "brainstore" {
         ] : arn != null
       ])
       error_message = "The Brainstore role needs the KMS key, database, function tools, Brainstore bucket, Lambda responses bucket and code bundle bucket ARNs. Pass them in created_resources, kms_key_arn or existing_brainstore_s3_bucket_arn."
+    }
+
+    # ignore_changes keeps a renamed role's old name, while the stack that looks it
+    # up uses the new one. Only the managed call needs to keep older names.
+    postcondition {
+      condition     = local.is_managed_call || self.name == local.role_names.brainstore
+      error_message = "The Brainstore role is named ${self.name} in AWS, but this call names it ${local.role_names.brainstore}. A name change alone doesn't rename the role. Set override_iam_names[\"role.brainstore\"].name to ${self.name}, or replace aws_iam_role.brainstore[0] to rename it."
     }
   }
 }
@@ -293,6 +311,13 @@ resource "aws_iam_role_policy_attachment" "brainstore_ssm" {
 
   role       = aws_iam_role.brainstore[0].name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_role_policy_attachment" "brainstore_ecs_container_instance" {
+  count = var.create_iam && var.enable_brainstore_ecs ? 1 : 0
+
+  role       = aws_iam_role.brainstore[0].name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role"
 }
 
 resource "aws_iam_role_policy_attachment" "brainstore_additional_policy" {

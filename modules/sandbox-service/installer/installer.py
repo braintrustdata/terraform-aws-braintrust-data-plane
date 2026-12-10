@@ -299,14 +299,6 @@ def wait_for_workers(kube, namespace, replicas, deadline):
         time.sleep(5)
 
 
-def chart_sha256(chart_url):
-    # Published chart URLs embed the archive digest: .../sandbox-service/<sha256>/<name>.tgz
-    match = re.fullmatch(r"https://[a-z0-9.-]+\.amazonaws\.com/sandbox-service/([0-9a-f]{64})/[A-Za-z0-9._-]+\.tgz", chart_url)
-    if not match:
-        raise RuntimeError("Chart URL must embed its SHA-256 digest")
-    return match.group(1)
-
-
 def helm_binary(config, directory):
     archive = download(config["helm"]["url"], config["helm"]["sha256"])
     with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as tar:
@@ -443,12 +435,10 @@ def release_handler(event, context, secrets=None, eks=None, token_source=None, a
             raise RuntimeError("Brainstore license secret has no value")
         kube_upsert(kube, namespace, "sandbox-telemetry", {"license-key": license_key})
 
-        chart = directory / "sandbox-service.tgz"
-        chart.write_bytes(download(event["chart_url"], chart_sha256(event["chart_url"])))
         values = private_file(directory / "values.json", json.dumps(release_values(event)))
         print("Installing chart and waiting for readiness", flush=True)
         deadline = time.monotonic() + event["helm_timeout_seconds"]
-        result = helm(binary, kubeconfig(), "upgrade", "--install", RELEASE_NAME, str(chart), "--namespace", namespace,
+        result = helm(binary, kubeconfig(), "upgrade", "--install", RELEASE_NAME, event["chart"], "--version", event["chart_version"], "--namespace", namespace,
                       "--values", values, "--wait", "--atomic", "--timeout", f"{event['helm_timeout_seconds']}s", "--history-max", "5")
         if result.returncode:
             raise RuntimeError(f"Sandbox Service install failed (exit {result.returncode}): {result.stderr[-2000:]}")

@@ -57,44 +57,12 @@ mock_provider "aws" {
 
 mock_provider "random" {}
 
-# The release lookup reads the published release metadata. This is the subset the
-# module parses, from the same release as tests/sandbox_service.tftest.hcl.
-mock_provider "http" {
-  mock_data "http" {
-    defaults = {
-      status_code   = 200
-      response_body = <<-YAML
-      Outputs:
-        SandboxServiceChartUrl:
-          Value: https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/062fbf5e1090e1f624eda6d6f9dfe7af05921e3d90a6405d330feb7866775ad2/sandbox-service-0.1.0.tgz
-        SandboxServiceHelmValues:
-          Value:
-            Fn::Sub:
-              - |
-                {
-                  "hostname": "nodes.$${AWS::StackName}.sandbox.internal",
-                  "image": "public.ecr.aws/braintrust/sandbox-service:053f8aef2ad66bb17ef868e35e0c3f9263e05c93",
-                  "prewarmTemplates": [{
-                    "image": "public.ecr.aws/braintrust/codex-runtime@sha256:6d7c649f35f335377d48fadd9b251e4ad4987d03427cc9ea730b87024c0811b5",
-                    "resources": {
-                      "vcpu_count": $${LoopRuntimeSandboxVcpuCount},
-                      "memory_mib": $${LoopRuntimeSandboxMemoryMiB}
-                    }
-                  }]
-                }
-              - {}
-      YAML
-    }
-  }
-}
-
 run "sandbox_service_cluster_and_installer" {
   command = apply
   module { source = "./modules/sandbox-service" }
 
   variables {
     deployment_name                       = "bt-manifest"
-    version_tag                           = "v2.24.0"
     vpc_id                                = "vpc-0123456789abcdef0"
     private_subnet_ids                    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1", "subnet-0123456789abcdef2"]
     data_plane_subnet_ids                 = ["subnet-0123456789abcdef3", "subnet-0123456789abcdef4", "subnet-0123456789abcdef5"]
