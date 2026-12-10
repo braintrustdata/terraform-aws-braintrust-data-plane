@@ -1,30 +1,78 @@
 # Migrating to v8
 
-Upgrade this Terraform module **one major version at a time**. See the [README](README.md#major-versions) for the general upgrade policy, and the [routine upgrade guide](https://docs.braintrust.dev/admin/self-hosting/upgrade/routine) for the standard process of bumping the module version and applying Terraform.
+Use this guide to upgrade a self-hosted v7 AWS data plane to **v8.0**. If Braintrust operates the deployment in your account, Braintrust checks the bootstrap before scheduling the upgrade and contacts you if it needs an update. Standard deployments run the API on ECS and use the private AI gateway in your VPC. Braintrust native inference still works through that gateway. If you use quarantine, external EKS or Loop, check the [deployment-specific instructions](#quarantine-external-eks-and-loop-deployments) before planning.
 
-v8 removes the Lambda API path and the hosted-gateway option. Every standard deployment runs the API on ECS and the private AI gateway in your VPC. There is no option to run on Lambda, without a gateway, or on the hosted Braintrust gateway.
+**Apply [v7.7.0](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane/releases/tag/v7.7.0) before upgrading to v8.** If quarantine is enabled, verify a quarantined function succeeds using the API role while the deployment is still on v7. [Quarantine upgrade steps](#switch-quarantine-calls-to-the-api-role)
 
-Braintrust native inference models still work: the private gateway forwards those requests to the Braintrust gateway, which serves them. Other model calls go from your VPC to the provider.
+**Before your first v8 plan**, back up your Terraform state securely and confirm that your state backend has versioning enabled. Once a v8 apply changes AWS resources, downgrading to v7 is unsupported. Restoring old state cannot undo those changes. If the apply stops partway, follow the [v8 recovery procedure](#rollback).
 
-**Note** - This guide is still growing. These sections cover the starting version, the tooling requirement, the IAM move, the move to EventBridge Scheduler, external IAM mode and what the upgrade plan shows so far. Later v8 changes add their own sections.
+**New in v8: customer-managed IAM.** On a new deployment, you can manage roles, policies and instance profiles separately and have the data plane use them with `create_iam = false`. Keep the current ownership setting on existing deployments. Braintrust is considering a migration path to customer-managed IAM, but there is no concrete design or supported procedure yet. [Set up customer-managed IAM](#customer-managed-iam)
 
-## Start from v7.3.0 or later
+For an existing deployment, start with the [upgrade prerequisites and removed inputs](#upgrade-prerequisites-and-removed-inputs), then [compare your v8 plan with the expected changes](#reading-the-v8-plan). Use the [Scheduler cutover and recovery runbook](#scheduler-cutover-and-upgrade-recovery) to verify scheduled jobs after the apply. If you call child modules directly or use the KMS freeze guard, check the [child-module and KMS guidance](#direct-child-module-calls-and-kms-protection) before upgrading.
 
-Upgrade to v7.3.0 or a later v7 release, and apply it, before you move to v8. v7.3.0 is the oldest release we support upgrading from. Coming from an older v7 release puts the v7.3.0 changes into the same apply as v8, and we don't support that combination.
+## 1. Finish the prerequisites on v7
 
-## Terraform 1.17 or newer
+1. [Plan and apply v7.7.0](#choose-your-v7-starting-release). If you are on an earlier major version, [upgrade one major version at a time](README.md#major-versions).
+2. Update your Terraform runner (including CI) and your root `required_version` constraint to allow Terraform 1.17 or newer. If you use OpenTofu, use 1.13 or newer and review an upgrade plan against a copy of your state first. [Tooling details](#terraform-117-or-newer)
+3. On a standard deployment, finish the ECS API and private gateway cutovers **while still on v7**. If you use the Lambda API, first move any settings you need from the `APIHandler` and `AIProxy` entries of `service_extra_env_vars` into the corresponding ECS API and gateway inputs. Leaving those keys behind silently drops the settings. Verify your API and model traffic on v7, then get a clean v7 plan. [Cutover settings](#before-you-upgrade)
+4. If quarantine is enabled, [switch the API to its own credentials](#switch-quarantine-calls-to-the-api-role) on v7. Wait for old API tasks or pods to drain and run a known quarantined function before upgrading the module.
 
-The root module and the examples require Terraform `>= 1.17.0`, and the module is validated on Terraform 1.17.2. We didn't look for a lower minimum. Child modules under `modules/` keep `>= 1.10.0`.
+## 2. Prepare the first v8 plan
+
+Pin the module to v8.0 and remove the [inputs v8 no longer accepts](#remove-these-inputs). Check the rows that apply to your stack **before you run plan**.
+
+| If your stack uses… | What to do |
+| --- | --- |
+| Scheduled jobs (standard deployments) | Check the Terraform deployer's Scheduler, EventBridge, IAM role-management and scoped `iam:PassRole` permissions. Check that the invocation roles' boundary and account policies allow each role to invoke its Lambda. Capture a baseline of each function's errors. [Permission list and simulations](#before-you-apply) |
+| Loop on v7 Lambda MicroVMs | In the **first v8 configuration**, set `create_sandbox_service = false`, `enable_sandbox_service = false`, and `create_loop_runtime_microvm = true`. Otherwise the defaults switch backends and remove the old infrastructure in one apply. Migrate the fleet separately after the upgrade. [Subnet, provider, quota and permission checks](#before-you-upgrade-a-stack-with-loop) · [Staged cutover](#migrate-from-lambda-microvms) |
+| External EKS | With quarantine enabled, complete the [Helm chart upgrade and invocation check](#switch-quarantine-calls-to-the-api-role) on v7. Remove any references to the [retired `quarantine_invoke_role_arn` output](#the-quarantine-invoke-role-is-removed). Keep Helm in charge of the API and gateway. Choose an API role trust that matches how pods get credentials. Defer optional trust restrictions until after the upgrade. External EKS skips the Scheduler cutover. [Trust options](#external-eks-needs-an-api-role-trust) |
+| Customer-supplied keys, policies, or tags | Check for module role ARN outputs fed back into module inputs, conflicting KMS statement IDs, and a custom `BraintrustDeploymentName` tag. Check the deployer can tag the API ALB listener where applicable. [Role ARN cycles](#dont-feed-a-role-arn-back-into-the-module) · [Policy and tag changes](#policy-sids-the-api-role-trust-and-tags) |
+| Older Braintrust service versions | Decide whether to roll services in this apply. Pin components you intend to upgrade separately. On v8, keep the API at v2.26.0 or newer for quarantine calls. [Service versions](#braintrust-service-versions) |
+| Direct child-module calls | Check changed and removed child inputs before upgrading the caller. [Child-module changes](#if-you-call-a-child-module-directly) |
+
+Keep the optional [KMS freeze guard](#optional-kms-freeze-guard) disabled during this upgrade. Enable it in a separate apply after verifying that the key and alias have no planned changes.
+
+## 3. Review the plan and apply
+
+Initialize the updated configuration and generate a plan using your [usual upgrade workflow](https://docs.braintrust.dev/admin/self-hosting/upgrade/routine). Review the actions for your configuration.
+
+| What you see | How to assess it |
+| --- | --- |
+| Existing IAM roles and policies move into `module.iam` | The physical roles keep their names and identities. Policy documents, trust and tags can update in place. Stop if a moved role would be destroyed and recreated. |
+| Terraform deletes the obsolete `<deployment>-APIHandler-Lambdas` policy and removes legacy attachments | Expected after the v7 ECS cutover. The shared `APIHandlerRole` itself must survive because API ECS tasks still use it. |
+| Terraform deletes `<deployment_name>-QuarantineInvokeRole` | Expected after the v7 quarantine invocation check passes. The API now uses its own role. [Quarantine role removal](#the-quarantine-invoke-role-is-removed) |
+| Scheduler group, schedules and invocation roles are created | Expect three jobs, or four with the quarantine pruner. Each legacy rule is disabled after its replacement schedule exists. The legacy rules and targets remain in v8.0. |
+| API or gateway task revisions, Lambda versions, or Brainstore launch templates change | Check whether you also upgraded service versions. Budget time and capacity for that rollout. IAM address moves alone do not require it. |
+
+Stop on any unexplained destroy or replacement, particularly for your database, workload buckets, or Brainstore fleets. Compare the diff with the [detailed plan reference](#what-changes-on-apply). Apply the reviewed plan once the changes match your configuration.
+
+## 4. Verify the running deployment
+
+- Use the existing API endpoint to read a known dataset row and run a gateway inference request. If you use Loop or quarantine, run a sandbox command or a known scorer through the same path you used on v7.
+- For scheduled jobs, verify each schedule is enabled and its old rule is disabled. Check that **each target Lambda ran after the apply**, and compare errors with its baseline. Allow two job intervals, including two hours for the hourly pruner. [Verification commands](#after-you-apply)
+- After a successful apply, run a fresh plan with the same inputs and confirm it shows no changes. If the apply stopped partway, check [which scheduled jobs still use their old rules](#if-the-apply-fails-part-way) and follow the [v8 recovery procedure](#rollback).
+
+---
+
+## Upgrade prerequisites and removed inputs
+
+### Choose your v7 starting release
+
+Pin the module to [v7.7.0](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane/releases/tag/v7.7.0), review the plan, and apply it before changing the module version to v8. Let any workload rollouts finish before planning v8. If quarantine is enabled, complete the [credential-switch checks](#switch-quarantine-calls-to-the-api-role) while still on v7.
+
+### Terraform 1.17 or newer
+
+The root data-plane module and its examples require Terraform `>= 1.17.0`.
 
 v7 allows Terraform `>= 1.10.0`, so you can move every pipeline that applies this module to Terraform 1.17 while you're still on v7. Do that first. Then the v8 apply is the only change in that pipeline.
 
-If you run Atlantis or a similar tool, check two settings before you upgrade: the Terraform version the tool runs (for example `terraform_version` in `atlantis.yaml`) and the `required_version` in your own configuration. Either one can still be pinned below 1.17, and either one stops the plan.
+Check both the Terraform executable your automation runs and the `required_version` constraint in your root configuration. A pin below 1.17 in either place blocks the upgrade.
 
-### OpenTofu
+#### OpenTofu
 
-OpenTofu is still supported. The root module and each example have a `versions.tofu` that requires OpenTofu `>= 1.13`, and OpenTofu reads that file instead of `versions.tf`. We validate the module and the examples with `tofu validate` on OpenTofu 1.13, and that is all. The upgrade test needs Terraform's `state_key`, which OpenTofu doesn't have, so nobody has run an OpenTofu upgrade against mocked or real state. Plan an OpenTofu upgrade on a copy of your state first.
+Use OpenTofu 1.13 or newer. CI runs `tofu validate`. The automated upgrade tests run with Terraform. Generate a v8 plan against a copy of your current state. Once the changes match this guide, plan against your deployment state and apply the reviewed plan.
 
-## Before you upgrade
+### Before you upgrade
 
 Finish the v7 ECS cutover first. Your current v7 stack must run `enable_ecs_api = true` (the v7 default) and the private gateway, which is also the v7 default, so omitting all four of these is fine:
 
@@ -35,7 +83,7 @@ use_private_ai_gateway_origin = true
 use_global_ai_gateway_origin  = false
 ```
 
-Confirm with a v7 `terraform plan` that shows no changes before you bump the module.
+With your AWS data-plane module still pinned to v7, run `terraform plan` and confirm it reports no changes. Then update the data-plane module version to v8.0.
 
 Do **not** upgrade a stack that still sets `enable_ecs_api = false`. Cut over on v7 using [MIGRATION_V7.md](MIGRATION_V7.md), confirm traffic is healthy, then upgrade.
 
@@ -43,13 +91,13 @@ Before that cutover, move any `APIHandler` and `AIProxy` entries in `service_ext
 
 A stack on the hosted gateway (`use_global_ai_gateway_origin = true`), with no gateway, or with a private gateway that is built but not enabled must switch to the private gateway on v7 first. Set the values above (or remove them to take the defaults), apply, and confirm model traffic is healthy. The switch creates the gateway ECS service and its internal ALB, which add AWS charges, and moves CloudFront `/v1/proxy`, `GATEWAY_URL` and Loop onto it. Terraform waits for the gateway ECS service to reach steady state before callers move.
 
-If you skip that step, a stack that still sets `use_global_ai_gateway_origin` fails the v8 plan with `Unsupported argument`. Removing the input instead makes the v8 upgrade apply do the switch too, which we don't support.
+Complete the gateway cutover and verify model traffic on v7. Then remove `use_global_ai_gateway_origin` when you change the data-plane module version to v8. Keeping that input causes an `Unsupported argument` error. Combining the gateway cutover and the module upgrade in one apply is unsupported.
 
-### Don't feed a role ARN back into the module
+#### Don't feed a role ARN back into the module
 
 Every role carries a tag that is built from the hashed inputs (see [Region and input-hash tags](#region-and-input-hash-tags)). Terraform sees that tag as configuration on every role, whether or not it ends up set, so each role, and each role ARN output, now depends on every hashed input. A resource of yours that reads a role ARN output and feeds a hashed input back into the module is a cycle on v8, where it planned on v7. For example, a customer KMS key whose policy grants `module.braintrust.quarantine_function_role_arn` and is passed as `kms_key_arn`.
 
-The symptom is `Error: Cycle`, and the cycle names a role output and a hashed input. The hashed inputs are `deployment_name`, the feature gates, `kms_key_arn`, the custom CA, license secret, Brainstore bucket and attachment bucket inputs and their keys, `existing_quarantine_vpc_id`, the Postgres override secret, `diagnostics_transcript_log_group_name`, the extra secrets, the `function_secret_keys` and `service_token_secret_keys` keyrings, and `ai_gateway_usage_signing_key`. The must-match table under [External IAM mode](#securitys-standalone-call) lists them all.
+The symptom is `Error: Cycle`, and the cycle names a role output and a hashed input. The hashed inputs are `deployment_name`, the feature gates, `kms_key_arn`, the custom CA, license secret, Brainstore bucket and attachment bucket inputs and their keys, `existing_quarantine_vpc_id`, the Postgres override secret, `diagnostics_transcript_log_group_name`, the extra secrets, the `function_secret_keys` and `service_token_secret_keys` keyrings, and `ai_gateway_usage_signing_key`. The must-match table under [External IAM mode](#standalone-iam-configuration) lists them all.
 
 The fix is to grant by condition and not read the output. Give the key policy statement the account root as its principal, and limit it to the role with a condition:
 
@@ -62,7 +110,7 @@ Condition = {
 
 Don't build the role's ARN by hand and put it in `Principal`. On a new stack the role doesn't exist yet, and KMS rejects a principal that doesn't exist. The condition has no such check. On an existing stack this edit plans as one in-place update to the key policy, and the role is untouched.
 
-## Remove these inputs
+### Remove these inputs
 
 v8 no longer accepts these inputs. Delete them from your module block or the plan fails with `Unsupported argument`:
 
@@ -83,11 +131,13 @@ v8 no longer accepts these inputs. Delete them from your module block or the pla
 
 `service_extra_env_vars` no longer has `APIHandler` or `AIProxy` keys. Remove them. Terraform drops leftover keys without an error, so a value you forget to move silently stops applying. On an ECS-mode v7 stack they already had no effect on API ECS or the gateway; any value you still need belongs in `braintrust_api_extra_env_vars` or `ai_gateway_extra_env_vars` (see [Before you upgrade](#before-you-upgrade)).
 
-## What changes on apply
+## Reading the v8 plan
 
-The upgrade plan from v7.3.0 or later shows the kinds of change below. Treat anything outside these lists as a reason to stop, and stop on any destroy or replacement that isn't listed.
+### What changes on apply
 
-### The Lambda API path and the hosted gateway are removed
+After the v7 prerequisites are complete, the upgrade plan shows the kinds of change below. Treat anything outside these lists as a reason to stop, and stop on any destroy or replacement that isn't listed.
+
+#### The Lambda API path and the hosted gateway are removed
 
 On a stack set up as above, the plan shows:
 
@@ -95,13 +145,13 @@ On a stack set up as above, the plan shows:
 - The `CloudflareProxy` and `GatewayOrigin` origins are removed from the CloudFront distribution. Nothing routed to either on an ECS-mode stack with the private gateway.
 - The `<deployment>-APIHandler-Lambdas` IAM policy and the `AWSLambdaVPCAccessExecutionRole` attachment are removed from the `APIHandlerRole`. The role itself stays: API ECS tasks use it.
 
-No API ECS, gateway, Brainstore, database, or Redis resources are replaced.
+Removing the old ingress paths leaves the existing ECS services, load balancers, database and Redis cluster in place.
 
 If your stack runs older Braintrust services than v8 pins (v2.27.0), the plan also moves them to that version. That updates the API ECS and gateway task definitions and the Brainstore launch templates, so the API and gateway services roll and the Brainstore instances are replaced, as in any version upgrade. Budget the time and temporary capacity for that rollout.
 
 CloudFront `/v1/proxy` always routes to the private gateway, never to the API ECS load balancer.
 
-### Policy Sids, the API role trust and tags
+#### Policy Sids, the API role trust and tags
 
 These are in-place updates. None of them replaces a resource, republishes a Lambda function, reruns the migration or rolls Brainstore.
 
@@ -111,20 +161,13 @@ These are in-place updates. None of them replaces a resource, republishes a Lamb
 - **The API ALB's HTTP listener gets the module's tags.** The deploying principal needs `elasticloadbalancing:AddTags` on listener ARNs.
 - **`BraintrustDeploymentName` is reserved.** It's now merged after `custom_tags`, so a caller tag can't change it. If your `custom_tags` sets `BraintrustDeploymentName` to anything other than `deployment_name`, expect a tag update on nearly every resource. IAM conditions and the KMS tag scope rely on that tag.
 
-### The quarantine invoke role is removed
+#### The quarantine invoke role is removed
 
-With quarantine on, the API role already has `lambda:InvokeFunction` on functions tagged `BraintrustQuarantine = true`, through `<deployment_name>-APIHandlerQuarantinePolicy`. From Braintrust services v2.26.0, the API invokes quarantined functions with its own credentials and no longer assumes `<deployment_name>-QuarantineInvokeRole`. v8 pins v2.27.0, so the plan destroys these:
+With quarantine enabled, expect v8 to delete `<deployment_name>-QuarantineInvokeRole`, its inline policy and its `aws_iam_role_policies_exclusive` resource under `module.services_common`. The v7.7.0 apply already removes the module's default `QUARANTINE_INVOKE_ROLE` setting. An old task can get `AccessDenied` if the inline policy is removed while the task still uses the role, even if the role itself still exists. Complete the [API credential switch on v7](#switch-quarantine-calls-to-the-api-role) before this apply.
 
-- `<deployment_name>-QuarantineInvokeRole`, its inline policy `<deployment_name>-QuarantineInvokeRolePolicy`, and its `aws_iam_role_policies_exclusive`, at their v7 addresses under `module.services_common`.
-- The `QUARANTINE_INVOKE_ROLE` environment variable on the API ECS task definition and the QuarantineWarmup Lambda.
+v8 also removes the root `quarantine_invoke_role_arn` output. Remove any references to it before planning v8, including the output block if you copied it from the v7 `braintrust-data-plane-external-eks-quarantine` example. A remaining reference causes an `Unsupported attribute` error.
 
-The API service rolls onto the new task definition in the same apply. If the role is deleted before the old tasks drain, those tasks fail quarantined function calls until they are replaced.
-
-Don't set `braintrust_api_version_override` below v2.26.0 on v8. Older API versions call quarantined functions through the role, and the role no longer exists.
-
-**External EKS with quarantine: upgrade the API first.** The plan destroys the role on external EKS too, but Helm owns the API there, so this apply doesn't upgrade it. Before you apply v8, upgrade the Helm-deployed API to v2.26.0 or newer and remove `QUARANTINE_INVOKE_ROLE` from its environment. An older API keeps failing quarantined function calls after the apply, until you upgrade it.
-
-### External EKS needs an API role trust
+#### External EKS needs an API role trust
 
 The API role no longer trusts Lambda on external EKS, so an external-EKS stack now fails at plan time unless it sets one of these: `enable_eks_pod_identity = true`, `enable_eks_irsa = true` with `existing_eks_cluster_arn`, or `override_api_iam_role_trust_policy`. Set the one that matches how your pods get credentials.
 
@@ -132,9 +175,9 @@ With Pod Identity, you can also set `existing_eks_cluster_arn` and `eks_namespac
 
 Don't add these in the upgrade apply. Upgrade to v8 with your current trust inputs first, confirm the stack is healthy, then set the cluster and namespace in a separate apply.
 
-### IAM moves into `modules/iam`
+#### IAM moves into `modules/iam`
 
-v8 moves the module's IAM into a child module, `modules/iam`, so that a security team can later run it on its own. Apart from the Sid, trust and tag updates above, managed stacks keep the same roles, names, trust documents, permissions and physical resources. The root module's `moved_state.tf` has a `moved` block for each resource, so these moves update state and nothing in AWS. The plan shows them as moves with no change. They don't republish a Lambda function, register a task definition revision or rerun the database migration.
+v8 moves the module's IAM into a child module, `modules/iam`, so you can use it independently to manage a new deployment's IAM resources. Apart from the Sid, trust and tag updates above, managed stacks keep the same roles, names, trust documents, permissions and physical resources. The root module's `moved_state.tf` has a `moved` block for each resource, so these moves update state and nothing in AWS. The plan shows them as moves with no change. They don't republish a Lambda function, register a task definition revision or rerun the database migration.
 
 This release moves these roles and the policies and attachments that belong to them. It also moves the Brainstore instance profile.
 
@@ -159,9 +202,7 @@ This release moves these roles and the policies and attachments that belong to t
 
 The shared API, Brainstore and database monitoring roles keep `ignore_changes = [name]`, so a stack with an older physical role name keeps it.
 
-The gateway Terraform files also split into `security-groups.tf` and `cloudwatch.tf` inside `modules/gateway-ecs`. That's a file move only, and no addresses change.
-
-### Scheduled jobs move to EventBridge Scheduler
+#### Scheduled jobs move to EventBridge Scheduler
 
 **This is a breaking change.** v8 replaces the four scheduled EventBridge rules with EventBridge Scheduler schedules, on every stack except external EKS, which has no `module.services` and so no rules, schedules or schedule roles. There's no state move from a rule to a schedule, so the apply creates the schedules and then disables each rule in place. The module is moving away from writing a Lambda resource-based permission for each scheduled job. Scheduler invokes each function through an execution role instead, and that role is the whole authorization path. The rules, their targets and their Lambda permissions stay for v8.0, disabled, so a failed Scheduler create leaves that job running on its rule. The release after v8.0 deletes them.
 
@@ -191,11 +232,11 @@ The plan shows these changes from the Scheduler cutover:
 
 **The rules stay for v8.0.** The four rules, their targets and their Lambda permissions keep their v7 addresses, and the rules are disabled. They stay disabled for v8.0, and the release after v8.0 deletes them. We keep them for one release because deleting them in the same apply that creates the schedules has no ordering. If a Scheduler create failed, every job whose rule was already gone would stop. With the rules kept, a failed create leaves that job on its enabled rule. Upgrade through v8.0, because a stack that skips it gets the original single-apply swap, with the rules deleted and no order between the delete and the create.
 
-A new managed stack creates all three for each job, with the rule disabled: three of each by default, and four with `enable_quarantine_pruner`. They never run anything, and the release after v8.0 deletes them everywhere, so disabled `<deployment_name>-*-schedule` rules on a new stack are expected. That costs one Lambda permission statement and two unused EventBridge objects per job for one release, because nothing in Terraform tells a new stack from an upgraded one. External stacks create the disabled rules and targets, with no Lambda permission. The permission is a resource-policy write, which [external IAM mode](#external-iam-mode-create_iam--false) leaves to your security team, and a disabled rule with no permission can't invoke anything. An external stack is new, so no running job needs the rule. Every principal that applies the module, an external stack's included, still needs the EventBridge rule permissions in the [preflight](#before-you-apply).
+A new managed stack creates all three for each job, with the rule disabled: three of each by default, and four with `enable_quarantine_pruner`. They never run anything, and the release after v8.0 deletes them everywhere, so disabled `<deployment_name>-*-schedule` rules on a new stack are expected. That costs one Lambda permission statement and two unused EventBridge objects per job for one release, because nothing in Terraform tells a new stack from an upgraded one. External stacks create the disabled rules and targets, with no Lambda permission. The permission is a resource-policy write, which [external IAM mode](#external-iam-mode-create_iam--false) leaves to the IAM administrator, and a disabled rule with no permission can't invoke anything. An external stack is new, so no running job needs the rule. Every principal that applies the module, an external stack's included, still needs the EventBridge rule permissions in the [preflight](#before-you-apply).
 
 The four invocation roles are the only roles that v8 adds. Their default names are `<deployment_name>-AutomationCronScheduleRole`, `<deployment_name>-BillingCronScheduleRole`, `<deployment_name>-CatchupETLScheduleRole` and `<deployment_name>-QuarantinePrunerScheduleRole`. Each trusts `scheduler.amazonaws.com`, but only when the request comes from your account and from the `<deployment_name>-scheduled-jobs` group. Each allows `lambda:InvokeFunction` on its one function and nothing else.
 
-#### What the jobs see differently
+##### What the jobs see differently
 
 **The event payload.** An EventBridge rule sent each function a scheduled event. A schedule has no event unless you give it one, so the module rebuilds the same envelope as the schedule's input. Two values come from somewhere new:
 
@@ -204,7 +245,7 @@ The four invocation roles are the only roles that v8 adds. Their default names a
 | `id` | A UUID for the event | The Scheduler execution ID, which is per delivery attempt and not a UUID |
 | `resources` | The rule ARN | The schedule ARN |
 
-`version`, `detail-type` (`Scheduled Event`), `source` (`aws.events`), `time`, `account`, `region` and `detail` (`{}`) keep their v7 shape. We checked the four handlers, and none of them reads `detail`, `source`, `time` or `resources`. They pass the event to their request logger and nothing more.
+`version`, `detail-type` (`Scheduled Event`), `source` (`aws.events`), `time`, `account`, `region` and `detail` (`{}`) keep their v7 shape. The built-in jobs log the event and continue running on their existing cadence. If your log processing uses the event ID or the `resources` field, update it to accept the Scheduler values above.
 
 **The timing.** The module creates the schedules near the start of the apply, and then disables each rule once its schedule exists. The rate restarts when a schedule is created, so for each job one of these can happen:
 
@@ -212,27 +253,16 @@ The four invocation roles are the only roles that v8 adds. Their default names a
 - An extra run is also possible from the rule side. An event the rule already submitted can still be in Lambda's asynchronous queue when the schedule's first run lands, and the rule and the schedule can overlap for a moment.
 - Because the first schedule run is immediate, the gap between runs is normally under one interval. It's about two intervals only if that first delivery fails and is retried.
 
-We traced all four jobs, and running one twice is safe:
-
-| Job | Why a second run is safe |
-| --- | --- |
-| BillingCron | Usage counts drain from Redis atomically, and the pool-usage path holds a Postgres advisory lock |
-| CatchupETL | Holds a Postgres advisory lock for the whole run, and a second run returns right away |
-| AutomationCron | Locks each row with `FOR UPDATE NOWAIT` |
-| QuarantinePruner | Treats a function that's already gone as deleted |
-
 **The authorization.** A rule needed a Lambda permission that allowed `events.amazonaws.com` to call the function. A schedule doesn't. Scheduler assumes the job's invocation role and calls the function as that role. Two things follow:
 
 - The principal that applies Terraform needs Scheduler and `iam:PassRole` permissions it didn't need before. The runbook lists them.
 - A permissions boundary on the invocation roles can block the call. `permissions_boundary_arn` applies to the new roles like every other role the module creates.
 
-**Managed-BYOC accounts need BYOC v2 first.** The deploy role for a managed-BYOC account gets its Scheduler permissions from BYOC v2 ([#407](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane/pull/407)). That has to be live on the account before you apply v8. If it isn't, the Scheduler calls fail. Terraform doesn't update the rule of a job whose schedule wasn't created, so that job keeps running on its enabled rule until a v8 apply succeeds.
-
-### The ownership marker and the bucket policy moves
+#### The ownership marker and the bucket policy moves
 
 Every stack gets a new `terraform_data.iam_ownership_mode` resource. It has no AWS object, so creating it changes nothing in AWS. See [External IAM mode](#external-iam-mode-create_iam--false) for what it does.
 
-The TLS-only bucket policies on the code bundle and Lambda responses buckets, and the Lambda permissions for the kept EventBridge rules, can now be turned off, so their resources gain an index. The `moved` blocks in `moved_state.tf` keep them in place. The plan shows them as moves with no change.
+Customer-managed IAM introduces a choice about who writes S3 bucket policies and Lambda invocation permissions. On an existing module-managed stack, Terraform shows address moves to `[0]` for the code bundle and Lambda responses bucket policies and the permissions on the retained EventBridge rules. The policies continue to deny insecure transport, and the rules retain permission to invoke their functions. No manual state move is required. Stop if the plan proposes deleting these protections on a stack where the module manages them.
 
 | Resource | Old address | New address |
 | --- | --- | --- |
@@ -244,93 +274,32 @@ The TLS-only bucket policies on the code bundle and Lambda responses buckets, an
 
 The quarantine pruner's permission already had an index, `allow_quarantine_pruner_eventbridge[0]`, and keeps it. A rollback to v7 doesn't recreate any of these. Terraform treats the single-instance address as the same resource as `[0]`, so a v7 plan has nothing to do for them. Rollback is still unsupported, because of the [IAM moves](#rollback).
 
-### Braintrust service versions
+#### Braintrust service versions
 
-The module pins Braintrust service versions, so if your v7 release pins an older version than this one, the upgrade also moves your services. Expect new task definition revisions for the API ECS services and the gateway, new Lambda versions, a Brainstore instance refresh and that version's database migrations. These aren't part of the IAM moves. To keep them out of the v8 apply, set the `*_version_override` inputs to the version you run now, as [MIGRATION_V7.md](MIGRATION_V7.md#v730-iam-ownership-tag) describes, and remove them in a later apply.
+If v8 pins newer service versions than your current v7 release, upgrading the module can also roll the API and gateway tasks, publish Lambda versions, refresh Brainstore instances and run database migrations. To schedule those changes separately:
 
-## Quarantine proxy URL
-
-The AI Proxy Function URL fallback is gone. API ECS sets `QUARANTINE_PROXY_URL` from, in order:
-
-1. `quarantine_proxy_url`, if set.
-2. The quarantine PrivateLink endpoint, when `use_private_gateway_quarantine_proxy` creates it.
-3. `https://<cloudfront-domain>/v1/proxy`, which CloudFront serves from the private gateway.
-
-This is the same selection a v7 ECS-mode stack already uses.
-
-## External EKS
-
-External EKS deployments never used these inputs. Remove them from the module block if present. Helm still owns the API and gateway.
-
-## Loop Runtime sandboxes
-
-Starting with v8, Loop Runtime runs its sandboxes on Sandbox Service: a private EKS fleet of Firecracker workers in the main VPC. Three flags control the sandbox backend:
-
-| Input | v8 default | Job |
-| --- | --- | --- |
-| `create_sandbox_service` | `true` | Deploy the Firecracker fleet (EKS cluster, workers and installers) |
-| `enable_sandbox_service` | `true` | Run Loop's sandboxes on the fleet; requires `create_sandbox_service` |
-| `create_loop_runtime_microvm` | `false` | Create the Lambda MicroVM sandbox infrastructure that v7 always created with Loop |
-
-The flags have no effect while `enable_loop_runtime` is false. Deployments without Loop need no changes.
-
-### Before you upgrade a stack with Loop
-
-- **Stacks running Loop on v7 must pin the v7 values before the upgrade.** Otherwise the first v8 apply switches Loop and removes the Lambda MicroVM infrastructure in one apply, while MicroVMs may still be running. See [Migrate from Lambda MicroVMs](#migrate-from-lambda-microvms).
-- The module requires AWS provider 6.37.0 or later. Run `terraform init -upgrade`.
-- Check the EC2 On-Demand vCPU quota (`L-1216C47A`) in the Region. The fleet starts with one `t3.medium` system node (2 vCPUs) and one worker (8 vCPUs for `c8id.2xlarge`). The node autoscaler adds workers up to 401 nodes, and replacing the worker or system node group briefly runs both copies.
-- With an existing VPC (`create_vpc = false`), supply three dedicated private subnets in distinct Availability Zones: `sandbox_service_existing_private_subnet_1_id`, `_2_id` and `_3_id`. Their routes must reach the public internet: the installer downloads Helm from `get.helm.sh`, and Python wheels from `files.pythonhosted.org`.
-- Deployments managed by Braintrust Outpost need a bootstrap that grants the Sandbox Service permissions. Bootstraps issued before that grant fail the apply on the installer Lambdas and EKS access entries.
-
-### Fresh start
-
-Enable Loop with the defaults. One apply creates the fleet, and no Lambda sandbox infrastructure is created:
-
-```hcl
-enable_loop_runtime = true
-```
-
-### Migrate from Lambda MicroVMs
-
-1. **Pin the v7 behavior**, then upgrade to v8 and apply. Nothing changes.
+1. While still on v7, record the current release tag for each deployed component. Use its existing override if set, otherwise use the component version pinned by the exact v7 module release you applied.
+2. In your data-plane module call, set the inputs below for the components you run. Replace each placeholder with that component’s current tag. Run a v7 plan and verify that each selected service version stays the same. If you set `brainstore_version_override` for the first time, expect a new Brainstore launch template version even when the image tag stays the same. The startup script now contains the explicit override. Review any planned instance refresh, apply the pin change on v7, and verify fleet health and a clean v7 plan before upgrading.
 
    ```hcl
-   create_sandbox_service      = false
-   enable_sandbox_service      = false
-   create_loop_runtime_microvm = true
+   lambda_version_tag_override     = "<current Lambda artifact tag>"
+   braintrust_api_version_override = "<current API tag>"
+   ai_gateway_version_override     = "<current gateway tag>"
+   loop_runtime_version_override   = "<current Loop tag>"
+   brainstore_version_override     = "<current Brainstore tag>"
    ```
 
-2. **Deploy the fleet beside the MicroVMs.** Loop keeps using Lambda. Loop tasks are not restarted. Check the EKS cluster, the worker node and the installer runs before continuing.
+3. With quarantine enabled, keep the compatible API version you verified during the [v7 credential switch](#switch-quarantine-calls-to-the-api-role). Keep the other pins when you upgrade the data-plane module to v8. Review the plan for unexpected version changes, apply, and verify service health.
+4. When ready to roll out the v8 service versions, remove the temporary pins in a separate change. Keep any overrides you intend to manage independently. Review the resulting rollout and migration actions before applying.
 
-   ```hcl
-   create_sandbox_service      = true
-   enable_sandbox_service      = false
-   create_loop_runtime_microvm = true
-   ```
+## Scheduler cutover and upgrade recovery
 
-3. **Switch Loop.** New chats use Firecracker. Existing chats start fresh sandboxes; Lambda files and running processes are not migrated. Running MicroVMs keep their outbound path through Loop until step 4 removes them. The MicroVM infrastructure and the Loop task role's MicroVM policy (`LoopRuntimeSandbox`) are still there, so old Loop tasks, an ECS rollback and setting `enable_sandbox_service = false` all reach Lambda without recreating anything.
-
-   ```hcl
-   create_sandbox_service      = true
-   enable_sandbox_service      = true
-   create_loop_runtime_microvm = true
-   ```
-
-4. **Remove the MicroVM infrastructure** after running MicroVMs have expired: wait at least `loop_runtime_microvm_maximum_duration_seconds` (8 hours by default) after step 3. Loop tasks restart once to detach the MicroVM egress path. Removing the three inputs gives the same result.
-
-   ```hcl
-   create_sandbox_service      = true
-   enable_sandbox_service      = true
-   create_loop_runtime_microvm = false
-   ```
-
-## Scheduler cutover runbook
+### Scheduler cutover runbook
 
 This is the checklist for the [Scheduler change](#scheduled-jobs-move-to-eventbridge-scheduler). Do the first part before you apply, and the rest during and after.
 
-### Before you apply
+#### Before you apply
 
-1. On managed-BYOC accounts, confirm BYOC v2 is live, so the deploy role has the Scheduler permissions in step 2.
 1. On every stack, confirm the principal that applies Terraform has these permissions. Without them, the apply fails at the Scheduler calls. Each job whose schedule wasn't created keeps running on its EventBridge rule, which stays enabled until a fixed v8 apply creates the schedule.
    - `scheduler:CreateScheduleGroup`, `scheduler:GetScheduleGroup`, `scheduler:DeleteScheduleGroup`, `scheduler:TagResource`, `scheduler:UntagResource` and `scheduler:ListTagsForResource`. The schedule group carries your custom tags, so removing one later needs `UntagResource`.
    - `scheduler:CreateSchedule`, `scheduler:GetSchedule`, `scheduler:UpdateSchedule` and `scheduler:DeleteSchedule`
@@ -338,11 +307,11 @@ This is the checklist for the [Scheduler change](#scheduled-jobs-move-to-eventbr
    - The IAM actions that create those four roles: `iam:CreateRole`, `iam:GetRole`, `iam:TagRole`, `iam:PutRolePolicy`, `iam:GetRolePolicy`, `iam:ListRolePolicies` and `iam:ListAttachedRolePolicies` on `role/<deployment_name>-*ScheduleRole`. Grant `iam:DeleteRolePolicy`, `iam:ListInstanceProfilesForRole`, `iam:DeleteRole` and `iam:UntagRole` on the same roles too. Without them, a role that was created but failed its read is tainted, and the replace that the fix-forward apply plans fails, as does a later destroy. `UntagRole` is needed when you remove a custom tag. If your deployer's IAM grants list role names, add these four names. If you set `permissions_boundary_arn`, `iam:CreateRole` must also allow that boundary.
    - The EventBridge rule permissions you already have: `events:PutRule`, `events:DescribeRule`, `events:PutTargets`, `events:ListTargetsByRule`, `events:TagResource`, `events:UntagResource` and `events:ListTagsForResource` on `rule/<deployment_name>-*-schedule`. Keep them, because v8.0 updates the rules. The release after v8.0 also needs `events:RemoveTargets` and `events:DeleteRule` to delete them.
    - `kms:DescribeKey` on the managed key, if you turn on `enable_kms_key_freeze`. Use the key's ARN (or `key/*`) as the IAM resource, not the alias ARN. A deployer that can already read the key needs nothing new.
-1. Confirm that nothing above the invocation roles blocks `lambda:InvokeFunction` on the cron functions. That means your `permissions_boundary_arn`, if you set one, and any service control policy or resource control policy on the account. Once its schedule exists, each rule is disabled, so a schedule that can't invoke stops that job. The schedules are created and every delivery fails. Scheduler retries each event for up to 24 hours under the retry policy, if the error is retryable, and then drops it. This isn't established for `AccessDenied`. The [boundary simulation](#check-the-permissions-boundary) below covers the boundary.
+1. Confirm that nothing above the invocation roles blocks `lambda:InvokeFunction` on the cron functions. That means your `permissions_boundary_arn`, if you set one, and any service control policy or resource control policy on the account. Once its schedule exists, each rule is disabled, so a schedule that can't invoke stops that job. The schedules are created and every delivery fails. Scheduler retries each event for up to 24 hours under the retry policy, if the error is retryable, and then drops it. Correct any `AccessDenied` error before the next scheduled run. The [boundary simulation](#check-the-permissions-boundary) below covers the boundary.
 1. Note each cron function's Lambda `Errors` over the last day, as a baseline for the checks after the apply. Some jobs already error on new or idle stacks. AutomationCron times out on fresh sandboxes, so a nonzero error count alone isn't a cutover failure.
-1. Confirm the stack is on v7.3.0 or later and a v7 `terraform plan` is clean. [Rollback](#rollback) covers the state backup.
+1. Confirm the stack meets the [starting-release requirement](#choose-your-v7-starting-release) and a v7 `terraform plan` is clean.
 
-You can check the Scheduler and `iam:PassRole` permissions in step 2 with a simulation, which is read-only. Replace the placeholders with your account ID and deployment name, and `<principal_arn>` with the ARN of the role Terraform runs as. That's the role ARN (`arn:aws:iam::<account_id>:role/<name>`), not the assumed-role session ARN that `aws sts get-caller-identity` prints, which the simulator rejects.
+You can check the Scheduler and `iam:PassRole` permissions listed above with a simulation, which is read-only. Replace the placeholders with your account ID and deployment name, and `<principal_arn>` with the ARN of the role Terraform runs as. That's the role ARN (`arn:aws:iam::<account_id>:role/<name>`), not the assumed-role session ARN that `aws sts get-caller-identity` prints, which the simulator rejects.
 
 ```bash
 aws iam simulate-principal-policy \
@@ -376,7 +345,7 @@ aws iam simulate-principal-policy \
 
 The group and schedule actions use separate commands because the simulator checks every action against every resource, and a policy that scopes them to their own ARNs would print false failures if they were mixed. Omitting `--resource-arns` simulates `*`, which an ARN-scoped grant doesn't match, so always pass the real ARNs. Each command prints nothing when everything is allowed. Leave out the pruner schedule and role if `enable_quarantine_pruner` is `false`. A simulation may not reflect every organization policy, such as a service control policy, so a clean result doesn't guarantee the apply will work.
 
-#### Check the permissions boundary
+##### Check the permissions boundary
 
 For the boundary in step 3, simulate each invocation role's policy against it. These are read-only calls, and the checker needs `iam:SimulateCustomPolicy`, `iam:GetPolicy` and `iam:GetPolicyVersion`.
 
@@ -408,7 +377,7 @@ aws iam simulate-custom-policy \
 
 Every job must return `"EvalDecision": "allowed"`. Repeat for AutomationCron, CatchupETL and, with the pruner on, QuarantinePrunerFunction. The simulator doesn't evaluate service control policies or resource control policies, so check those with whoever owns the organization's policies. A boundary whose statements have principal or request conditions (for example `aws:PrincipalTag` or `aws:SourceAccount`) evaluates those conditions without context, and can report the wrong decision. Supply the values with `--context-entries`, or check again after the apply with `aws iam simulate-principal-policy` against the real invocation role.
 
-### After you apply
+#### After you apply
 
 1. Run `aws scheduler list-schedules --group-name <deployment_name>-scheduled-jobs`. It lists the schedules.
 1. Run `aws events list-rules --name-prefix <deployment_name>-`. It lists the four cron rules (three without the pruner) with `State: DISABLED`.
@@ -425,7 +394,7 @@ aws cloudwatch get-metric-statistics --namespace AWS/Lambda --metric-name Invoca
   --period 300 --statistics Sum
 ```
 
-### What to watch
+#### What to watch
 
 Scheduler publishes its metrics at account level and with a `ScheduleGroup` dimension, which is `<deployment_name>-scheduled-jobs`. There's no per-schedule dimension, so they can't tell the four jobs apart. When a Scheduler metric looks wrong, use the Lambda `Invocations` metric per function to find the failing job. CloudWatch delivers Scheduler's metrics on a best-effort basis, so a missing data point means little on its own. Lambda's own metrics show what actually ran.
 
@@ -439,17 +408,17 @@ Scheduler publishes its metrics at account level and with a `ScheduleGroup` dime
 | Scheduler `TargetErrorCount`, `TargetErrorThrottledCount`, `InvocationThrottleCount`, `InvocationDroppedCount` | Zero |
 | Downstream, such as the billing telemetry flush and Brainstore automation queue depth | Stay in their normal ranges |
 
-A broken invocation role, or a boundary that blocks the call, has a recognizable signature. Lambda `Invocations` drops to zero while Scheduler `TargetErrorCount` rises. Scheduler retries each event for up to 24 hours under the retry policy, if the error is retryable, and then drops it. This isn't established for `AccessDenied`. With no dead-letter queue, the dropped events show up only in `InvocationDroppedCount`. If you fix the cause after several hours, the queued retries can arrive close together, which adds load on Postgres. The jobs are still safe to run twice. Scheduler counts a delivery as a success once Lambda accepts the event, so a failure inside the function is a separate Lambda signal.
+A broken invocation role, or a boundary that blocks the call, has a recognizable signature. Lambda `Invocations` drops to zero while Scheduler `TargetErrorCount` rises. Scheduler retries each event for up to 24 hours under the retry policy, if the error is retryable, and then drops it. Correct any `AccessDenied` error before the next scheduled run. With no dead-letter queue, the dropped events show up only in `InvocationDroppedCount`. If you fix the cause after several hours, the queued retries can arrive close together, which adds load on Postgres. The jobs are still safe to run twice. Scheduler counts a delivery as a success once Lambda accepts the event, so a failure inside the function is a separate Lambda signal.
 
-### If the apply fails part way
+#### If the apply fails part way
 
-Fix the cause and apply v8 again, as the [Rollback](#rollback) section says. Never re-pin v7: a v7 plan on v8 state destroys the schedules and leaves the AutomationCron, BillingCron and CatchupETL rules disabled, so those jobs stop. After a failed Scheduler create, some rules can still be enabled while others are disabled. Each enabled rule belongs to a job whose schedule doesn't exist yet, so that job is still running. The fixed apply creates the remaining schedules and disables those rules. A failure in the Brainstore waiter partway through doesn't stop the schedules from being created, because they don't wait for it.
+If schedule creation fails, follow the [v8 recovery procedure](#rollback). After a failed Scheduler create, some rules can still be enabled while others are disabled. Each enabled rule belongs to a job whose schedule doesn't exist yet, so that job is still running. The fixed apply creates the remaining schedules and disables those rules. A failure in the Brainstore waiter partway through doesn't stop the schedules from being created, because they don't wait for it.
 
-On a brand-new stack the schedules can exist before their functions do, because they don't wait for the database migration or the waiter. A delivery that arrives before the function exists fails. A function only exists after the migration finishes, so a run can't happen before the migration. Whether Scheduler retries a delivery to a function that doesn't exist yet isn't established.
+On a new stack, Scheduler can attempt a delivery before the database migration finishes and the target function exists. That delivery fails. Once the function exists and the invocation role has access, Scheduler invokes it at the next scheduled time.
 
-#### Interrupted apply
+##### Interrupted apply
 
-If the Terraform process dies mid-apply, for example when a CI runner is killed, objects AWS already created can be missing from state. That can happen after `CreateScheduleGroup`, `CreateSchedule` or `CreateRole`. A clean API failure doesn't cause this, because Terraform saves state for those. Every re-apply then fails with "already exists" (`ConflictException` or `EntityAlreadyExists`) on that object. Until you import it, the schedule (if it was created) and the still-enabled rule both run, which is safe. Import only the objects the error names, with temporary `import` blocks in your root configuration. You never need to import an inline role policy. `PutRolePolicy` overwrites an inline policy and never fails with "already exists", so a lost inline policy needs no import, and the re-apply recreates it in place. If a killed runner left the state lock held, confirm that no apply is still running, then run `terraform force-unlock <lock-id>`.
+If Terraform is interrupted during apply, for example when a CI job is canceled, objects AWS already created can be missing from state. That can happen after `CreateScheduleGroup`, `CreateSchedule` or `CreateRole`. A clean API failure doesn't cause this, because Terraform saves state for those. Every re-apply then fails with "already exists" (`ConflictException` or `EntityAlreadyExists`) on that object. Until you import it, the schedule (if it was created) and the still-enabled rule both run, which is safe. Import only the objects the error names, with temporary `import` blocks in your root configuration. You never need to import an inline role policy. `PutRolePolicy` overwrites an inline policy and never fails with "already exists", so a lost inline policy needs no import, and the re-apply recreates it in place. If the interrupted run left the state locked, confirm that no apply is still running, then run `terraform force-unlock <lock-id>`.
 
 **Note** - These examples call the module `module.braintrust`. Use your own module address in its place. The examples in this repository call the module `braintrust-data-plane`, so their address is `module.braintrust-data-plane`.
 
@@ -472,9 +441,9 @@ import {
 }
 ```
 
-The other jobs follow the same pattern: `automation_cron`, `catchup_etl`, and `quarantine_pruner[0]` for the schedule. The role keys are `automation_cron_schedule`, `catchup_etl_schedule` and `quarantine_pruner_schedule`, with role names `<deployment_name>-AutomationCronScheduleRole` and so on. Schedule import IDs are `<group>/<schedule name>`. On an external stack the invocation roles belong to your security team, so import only the `module.services` objects. Review the plan, apply, then remove the `import` blocks.
+The other jobs follow the same pattern: `automation_cron`, `catchup_etl`, and `quarantine_pruner[0]` for the schedule. The role keys are `automation_cron_schedule`, `catchup_etl_schedule` and `quarantine_pruner_schedule`, with role names `<deployment_name>-AutomationCronScheduleRole` and so on. Schedule import IDs are `<group>/<schedule name>`. On an external stack the standalone IAM configuration owns the invocation roles, so import only the `module.services` objects. Review the plan, apply, then remove the `import` blocks.
 
-#### A schedule that can't invoke
+##### A schedule that can't invoke
 
 If a job's schedule exists but every delivery fails, its rule is already disabled and the job has stopped. The signature is Lambda `Invocations` at zero with Scheduler `TargetErrorCount` rising. Typical causes are a boundary, a service control policy, or a broken invocation role. Re-enable that job's rule while you fix the cause:
 
@@ -482,11 +451,11 @@ If a job's schedule exists but every delivery fails, its rule is already disable
 aws events enable-rule --name spiderman-billing-cron-schedule
 ```
 
-The rule still has its target and Lambda permission in v8.0, so the job resumes. Both may fire, which is safe. Don't re-apply the module until the invocation is fixed, because the apply disables the rule again. If the fix is a module input, apply it. That apply disables the rule again, so recheck `Invocations` and `TargetErrorCount` right away, and re-enable the rule if deliveries still fail. This works only on managed stacks in v8.0. An external stack has no rule permission, because it writes no Lambda permission, so enabling its rule invokes nothing. Have your security team fix its invocation role instead. The release after v8.0 deletes the rules everywhere. It's a manual AWS write, so it needs the same change approval as any other write on that account.
+The rule still has its target and Lambda permission in v8.0, so the job resumes. Both triggers may invoke the function, which is safe. Don't re-apply the module until the invocation is fixed, because the apply disables the rule again. If the fix is a module input, apply it. That apply disables the rule again, so recheck `Invocations` and `TargetErrorCount` right away, and re-enable the rule if deliveries still fail. This works only on managed stacks in v8.0. An external stack has no rule permission, because it writes no Lambda permission, so enabling its rule invokes nothing. Correct the invocation role in the standalone IAM configuration. The release after v8.0 deletes the rules everywhere. It's a manual AWS write, so it needs the same change approval as any other write on that account.
 
-## Rollback
+### Rollback
 
-**Rolling back to v7 after the v8 apply isn't supported.** We tested a direct downgrade on live stacks. Re-pinning v7.5.0 after a completed v8 apply, and after one that failed partway, failed during `terraform plan` with a dependency cycle in both cases, before any downgrade apply. If the upgrade fails, don't roll back. Fix the cause, plan again on v8 and finish the upgrade there. That's the recovery we tested.
+**If the v8 apply fails partway, keep the data-plane module pinned to v8.** Correct the error, generate a fresh v8 plan against the current state, review it and apply it to finish the upgrade. For scheduled jobs, [check which rules are still enabled](#if-the-apply-fails-part-way). We tested this recovery on a live stack. A direct downgrade to v7.5.0 failed during planning with a dependency cycle after both a completed and a partial v8 apply.
 
 The rest of this section is the risk if a v7 plan gets past that failure. v7 has no `moved` blocks for the `module.iam` addresses. Such a plan on v8 state destroys the moved IAM at the new addresses and creates it again at the old ones. It also destroys the schedules, the schedule group and the four invocation roles. The EventBridge rules, targets and Lambda permissions stay in v8.0, so that plan doesn't create them again. It doesn't re-enable them either. In AWS provider v6.74.0, `aws_cloudwatch_event_rule` suppresses a `state` diff when the old value is set and the configuration is empty, and v7 sets no `state` on the AutomationCron, BillingCron and CatchupETL rules. So after that plan their schedules are gone and those three rules are still `DISABLED`, and the jobs stop silently until you apply v8 again or run `aws events enable-rule --name <deployment_name>-<job>-schedule` for each one (`automation-cron`, `billing-cron` and `catchup-etl`). Only the pruner rule comes back, because v7 sets `state = "ENABLED"` on it.
 
@@ -502,10 +471,6 @@ The create runs while the role still exists, because the destroy of the new addr
 
 A recreated role also breaks policies that you own. A policy that names one of these roles as a principal stores the role's unique ID when you save it, so it stops matching once the role has a new ID. That covers trust policies on roles in your accounts, such as the export roles you list in `s3_export_assume_role_arns`, and bucket and KMS key policies, including the ones on a bucket or key you supply yourself. The second apply doesn't touch them. You have to save each of them again.
 
-We won't ship a v7.x patch that reverses the moves.
-
-If an apply fails partway, fix the cause and apply v8 again. Don't pin v7. Before you upgrade, back up your state and confirm that the state backend has versioning turned on. The [Scheduler cutover runbook](#scheduler-cutover-runbook) covers what a partial apply means for the scheduled jobs.
-
 Restoring a v7 state backup doesn't get you back either. The v8 apply creates newer task definition and launch template versions. A restored v7 state doesn't know about them, so they stay in AWS outside state. It also leaves the schedules, the schedule group and the invocation roles in AWS but outside state. The AutomationCron, BillingCron and CatchupETL rules stay disabled, because v7 sets no `state` on them, so each of those jobs runs once, on its schedule. The pruner rule is enabled again, because v7 sets `state = "ENABLED"`, so the pruner runs twice, on its rule and on its schedule. The rules aren't recreated. Cleaning that up needs separately reviewed manual work. Don't treat a state restore as a rollback procedure.
 
 You can still move Loop back to its Lambda sandboxes on v8, using the steps in [Migrate from Lambda MicroVMs](#migrate-from-lambda-microvms):
@@ -513,9 +478,111 @@ You can still move Loop back to its Lambda sandboxes on v8, using the steps in [
 - **Before step 4**, set `enable_sandbox_service = false` to return Loop to its Lambda sandboxes. Running Firecracker sandboxes lose outbound access, and their chats start fresh Lambda sandboxes.
 - **After step 4**, setting `create_loop_runtime_microvm = true` and `enable_sandbox_service = false` creates new Lambda sandbox infrastructure. Sandboxes start fresh.
 
-## External IAM mode (`create_iam = false`)
+## Quarantine, external EKS and Loop deployments
 
-By default the module creates every IAM role, policy and instance profile it needs, and `create_iam` is `true`. Set it to `false` when your security team creates that IAM separately. Your security team runs `modules/iam` on its own with `iam_owner = "customer"`, and this module looks the roles up by name and uses them. In this mode the module creates no IAM, writes no S3 bucket policy and declares no Lambda permission.
+### Switch quarantine calls to the API role
+
+Complete this step while the data-plane module is still on v7 with the old invoke role and its policy still in place. On API v2.26.0, a nonempty `QUARANTINE_INVOKE_ROLE` tells the API to assume that role. An empty or unset value makes the API use its own credentials. Check that the role used by your API tasks or pods can invoke functions tagged `BraintrustQuarantine = true`. The v7 module grants this through `<deployment_name>-APIHandlerQuarantinePolicy`. Account policies and permissions boundaries must also allow the call.
+
+**API on ECS**
+
+Before applying [v7.7.0](#choose-your-v7-starting-release), check the API image the plan selects, including any `braintrust_api_version_override`. It must support direct invocation (v2.26.0 or newer). Remove any custom environment setting that still supplies the old role ARN. Review the API, ingest and background task revisions: the new `api` containers must have `QUARANTINE_INVOKE_ROLE` empty or unset. Stop if the plan removes the legacy role or takes away its permission to invoke quarantined functions. Apply v7.7.0, then wait for all three services to finish rolling and all old tasks to drain. Confirm the running tasks use the reviewed task revisions.
+
+
+**API on external EKS**
+
+Apply [data-plane v7.7.0](#choose-your-v7-starting-release) and complete the API rollout through Helm before applying v8. Upgrade to [Helm chart 7.5.0](https://github.com/braintrustdata/helm/releases/tag/7.5.0) or newer. Chart 7.5.0 ships API v2.26.0. Check that your values do not pin an older API image. Remove any explicit `QUARANTINE_INVOKE_ROLE` setting from the API pod configuration and roll all API workloads. Confirm that the replacement pods have the variable unset or empty and that the old pods have terminated.
+
+**Verify before upgrading the data-plane module to v8.** Run a known quarantined function through the deployed API and confirm it returns its expected result. If it fails, stay on v7 and check the API role’s effective permissions. Keep the old invoke role and its policy in place while you investigate.
+
+After the invocation succeeds and the old tasks or pods are gone, proceed with v8. If you manage a legacy invoke role separately, keep its role and policy until every API workload using them has passed this check.
+
+### Quarantine proxy URL
+
+The AI Proxy Function URL fallback is gone. API ECS sets `QUARANTINE_PROXY_URL` from, in order:
+
+1. `quarantine_proxy_url`, if set.
+2. The quarantine PrivateLink endpoint, when `use_private_gateway_quarantine_proxy` creates it.
+3. `https://<cloudfront-domain>/v1/proxy`, which CloudFront serves from the private gateway.
+
+This is the same selection a v7 ECS-mode stack already uses.
+
+### External EKS
+
+External EKS deployments never used these inputs. Remove them from the module block if present. Helm still owns the API and gateway.
+
+### Loop Runtime sandboxes
+
+Starting with v8, Loop Runtime runs its sandboxes on Sandbox Service: a private EKS fleet of Firecracker workers in the main VPC. Three flags control the sandbox backend:
+
+| Input | v8 default | Job |
+| --- | --- | --- |
+| `create_sandbox_service` | `true` | Deploy the Firecracker fleet (EKS cluster, workers and installers) |
+| `enable_sandbox_service` | `true` | Run Loop's sandboxes on the fleet; requires `create_sandbox_service` |
+| `create_loop_runtime_microvm` | `false` | Create the Lambda MicroVM sandbox infrastructure that v7 always created with Loop |
+
+The flags have no effect while `enable_loop_runtime` is false. Deployments without Loop need no changes.
+
+#### Before you upgrade a stack with Loop
+
+- **Stacks running Loop on v7 must pin the v7 values before the upgrade.** Otherwise the first v8 apply switches Loop and removes the Lambda MicroVM infrastructure in one apply, while MicroVMs may still be running. See [Migrate from Lambda MicroVMs](#migrate-from-lambda-microvms).
+- The module requires AWS provider 6.37.0 or later. Run `terraform init -upgrade`.
+- Check the EC2 On-Demand vCPU quota (`L-1216C47A`) in the Region. The fleet starts with one `t3.medium` system node (2 vCPUs) and one worker (8 vCPUs for `c8id.2xlarge`). The node autoscaler adds workers up to 401 nodes, and replacing the worker or system node group briefly runs both copies.
+- With an existing VPC (`create_vpc = false`), supply three dedicated private subnets in distinct Availability Zones: `sandbox_service_existing_private_subnet_1_id`, `_2_id` and `_3_id`. Their routes must reach the public internet: the installer downloads Helm from `get.helm.sh`, and Python wheels from `files.pythonhosted.org`.
+- Before creating Sandbox Service, check these permissions on your Terraform deployment role.
+  - Use `eks:CreateAccessEntry` on the `<deployment_name>-sandbox` cluster and `eks:AssociateAccessPolicy` to grant `AmazonEKSClusterAdminPolicy` to the `<deployment_name>-sandbox-release` role's access entry.
+  - Create and manage the cluster's Pod Identity associations with `eks:CreatePodIdentityAssociation`, `eks:DescribePodIdentityAssociation`, `eks:UpdatePodIdentityAssociation` and `eks:DeletePodIdentityAssociation`. Scope `iam:PassRole` to the Sandbox Service pod roles and the `pods.eks.amazonaws.com` service.
+  - Use `lambda:InvokeFunction` on the `$LATEST` versions of `<deployment_name>-sandbox-tls` and `<deployment_name>-sandbox-release`. Terraform invokes both installers during the apply.
+
+  The deployment role also needs permission to manage the EKS cluster, node groups and add-ons, Secrets Manager secrets and the VPC endpoint, the private Route 53 zone, and the internal NLB. The managed BYOC policies show how to scope the EKS and installer Lambda permissions. [`deployment-eks-policy.json`](managed-byoc/policies/deployment-eks-policy.json) · [`deployment-workload-policy.json`](managed-byoc/policies/deployment-workload-policy.json)
+
+#### Fresh start
+
+Enable Loop with the defaults. One apply creates the fleet, and no Lambda sandbox infrastructure is created:
+
+```hcl
+enable_loop_runtime = true
+```
+
+#### Migrate from Lambda MicroVMs
+
+1. **Pin the v7 behavior**, then upgrade to v8 and apply. Nothing changes.
+
+   ```hcl
+   create_sandbox_service      = false
+   enable_sandbox_service      = false
+   create_loop_runtime_microvm = true
+   ```
+
+2. **Deploy the fleet beside the MicroVMs.** Loop keeps using Lambda. Loop tasks are not restarted. Check the EKS cluster, the worker node and the installer runs before continuing.
+
+   ```hcl
+   create_sandbox_service      = true
+   enable_sandbox_service      = false
+   create_loop_runtime_microvm = true
+   ```
+
+3. **Switch Loop.** New chats use Firecracker. Existing chats start fresh sandboxes; Lambda files and running processes are not migrated. Running MicroVMs keep their outbound path through Loop until step 4 removes them. The MicroVM infrastructure and the Loop task role's MicroVM policy (`LoopRuntimeSandbox`) are still there, so old Loop tasks, an ECS rollback and setting `enable_sandbox_service = false` all reach Lambda without recreating anything.
+
+   ```hcl
+   create_sandbox_service      = true
+   enable_sandbox_service      = true
+   create_loop_runtime_microvm = true
+   ```
+
+4. **Remove the MicroVM infrastructure** after running MicroVMs have expired: wait at least `loop_runtime_microvm_maximum_duration_seconds` (8 hours by default) after step 3. Loop tasks restart once to detach the MicroVM egress path. Removing the three inputs gives the same result.
+
+   ```hcl
+   create_sandbox_service      = true
+   enable_sandbox_service      = true
+   create_loop_runtime_microvm = false
+   ```
+
+<a id="external-iam-mode-create_iam--false"></a>
+
+## Customer-managed IAM
+
+By default, the data-plane module manages its IAM roles, policies and instance profiles (`create_iam = true`). For a new deployment, you can manage these resources in a separate configuration. Apply `modules/iam` with `iam_owner = "customer"` first, then set `create_iam = false` in the data-plane configuration. The data plane looks up the roles and instance profile. In this mode it creates no IAM resources, S3 bucket policies or Lambda permissions. Braintrust is considering a managed-to-customer IAM migration path for existing deployments. There is no concrete design or supported conversion procedure today.
 
 **This is for new stacks only.** Don't set `create_iam = false` in the same apply as the v8 upgrade, and don't set it on a stack that already ran this module with `create_iam = true`. Converting a stack isn't supported.
 
@@ -523,7 +590,7 @@ By default the module creates every IAM role, policy and instance profile it nee
 
 The module catches honest mistakes at plan time where the check is cheap. It documents deliberate bypasses and doesn't defend against them. Two checks work together.
 
-1. **The ownership tag.** `modules/iam` tags every role, managed policy and instance profile it creates with `BraintrustIAMOwner`. A stack that created its own IAM uses `braintrust`, and your security team's roles use `customer`. With `create_iam = false` the plan fails unless every role the module looks up, and the role in the Brainstore instance profile, carries `customer`. A `braintrust` tag fails with a message that a module-managed stack owns the role. A missing tag fails too, which catches a stack that skipped v7.3.0.
+1. **The ownership tag.** `modules/iam` tags every role, managed policy and instance profile it creates with `BraintrustIAMOwner`. A stack that created its own IAM uses `braintrust`, and customer-managed roles use `customer`. With `create_iam = false` the plan fails unless every role the module looks up, and the role in the Brainstore instance profile, carries `customer`. A `braintrust` tag fails with a message that a module-managed stack owns the role. A missing tag fails too, which catches a stack that skipped v7.3.0.
 2. **The ownership marker.** `terraform_data.iam_ownership_mode` stores the `create_iam` value that the stack first applied with and checks it on every later plan. Changing `create_iam` in either direction fails at plan time with `Resource postcondition failed` and the message `create_iam can't change on a stack that has already applied this module`. It fails regardless of name overrides, `existing_iam` references or legacy role names. It doesn't run on destroy plans, so a plain `terraform destroy` works on every stack. The marker is created only after every role and instance profile that this stack creates or looks up exists, so a failed IAM apply leaves no marker. On a managed stack that wait is wider than the roles: the Brainstore waiter's policy reads the Brainstore Auto Scaling group names and the waiter's log group, and the other policies read the KMS key, buckets and secrets, so the marker also waits for the database, the Brainstore groups, the waiter log group and the KMS key. A first apply that fails earlier leaves no marker. That keeps a stack that forgot `create_iam = false` able to plan again with the right value (see [If you forgot `create_iam = false`](#if-you-forgot-create_iam--false)).
 
 On a stack that has applied v8, any plan that changes `create_iam` fails. On a stack that hasn't, typically a v7 stack on its first v8 apply, the tag check is the only guard. These are out of reach, and each leads to the same result on a stack without the marker: a `create_iam = false` plan that destroys every managed role, policy and instance profile.
@@ -533,7 +600,7 @@ On a stack that has applied v8, any plan that changes `create_iam` fails. On a s
 - Removing the whole configuration.
 - A `-target` run that excludes the marker, and a stale saved plan.
 - Tagging a module-managed role `customer`, or removing or changing its `braintrust` tag, on a stack without the marker.
-- On a stack without the marker, name overrides, `existing_iam` references or legacy role names that point the lookups at roles your security team tagged `customer`, while the module-managed roles are still in state.
+- On a stack without the marker, name overrides, `existing_iam` references or legacy role names that point the lookups at roles you tagged `customer`, while the module-managed roles are still in state.
 
 The result is a production outage, because ECS tasks, Brainstore and the Lambda functions lose their credentials, and it lasts until the IAM is rebuilt. Don't retag module-managed roles, and don't try to convert a stack with any of the above.
 
@@ -569,9 +636,11 @@ existing_iam = {
 }
 ```
 
-`override_iam_names` changes only the fields you list. Pass the same map to `modules/iam` when your security team runs it, so the names it creates are the names this module looks up. `existing_iam` takes an exact reference when a lookup by name isn't right. Each reference is read back and checked like a name. The keys are `role.<key>`, using the keys in [Role keys](#role-keys), and `instance_profile.brainstore`. `role.default` isn't a key, because a standalone run doesn't create that role.
+`override_iam_names` changes only the fields you list. Pass the same map to `modules/iam` in the standalone IAM configuration, so the names it creates are the names this module looks up. `existing_iam` takes an exact reference when a lookup by name isn't right. Each reference is read back and checked like a name. The keys are `role.<key>`, using the keys in [Role keys](#role-keys), and `instance_profile.brainstore`. `role.default` isn't a key, because a standalone run doesn't create that role.
 
-Once your security team's standalone run has created the `api_handler`, `brainstore` and `db_monitoring` roles, a name change alone doesn't rename them. The module keeps their names in place, because some managed stacks run with older names. So when a standalone plan would give one of these roles a different name, through a changed, added or removed override or a new `deployment_name`, it fails with a message that names the role's current name. To rename one on purpose, replace its `aws_iam_role` resource with `terraform apply -replace`. The new role gets a new ARN, and the data-plane stack's workloads keep using the deleted one until that stack applies, so plan for an outage between the two applies. Renaming any other role replaces it the same way. Keep these names known at plan time: a name that comes from a resource in the same apply moves this check to the apply.
+The standalone IAM module preserves existing names for `api_handler`, `brainstore` and `db_monitoring`. If changing `deployment_name` or adding, changing or removing a name override would rename one of these roles, the plan fails and reports its current name. Use names known at plan time so you see this check before applying.
+
+For an intentional rename, schedule a maintenance window. Explicitly replace the affected `aws_iam_role` in the standalone IAM configuration with `terraform apply -replace=<resource-address>`, then immediately apply the data-plane configuration with the matching name. Workloads can lose access between applies because they still reference the old ARN. Renaming other roles also replaces them.
 
 ### Role keys
 
@@ -597,13 +666,13 @@ The plan fails, with a message that names the input, for each of these:
 - External EKS, Loop and MicroVM, remote support and the bastion, and module-managed Flow Logs.
 - A module-managed main VPC or quarantine VPC. Supply `existing_vpc_id`, the existing subnets and, with quarantine, `existing_quarantine_vpc_id` and its three subnets.
 - Quarantine PrivateLink, in public mode through `use_private_gateway_quarantine_proxy` and in private mode through `create_quarantine_api_access`.
-- Inputs that put IAM content on the infrastructure side: `override_api_iam_role_trust_policy`, `override_brainstore_iam_role_trust_policy`, `permissions_boundary_arn`, `service_additional_policy_arns` and `brainstore_additional_policy_arns`. Your security team sets those on the roles it creates.
-- Nonempty `s3_export_assume_role_arns` or `ai_gateway_bedrock_assume_role_arns`. They only set permission scopes, which this module doesn't write in external mode. Your security team passes them on its standalone call instead.
+- Inputs that put IAM content on the infrastructure side: `override_api_iam_role_trust_policy`, `override_brainstore_iam_role_trust_policy`, `permissions_boundary_arn`, `service_additional_policy_arns` and `brainstore_additional_policy_arns`. Set these inputs in the standalone IAM configuration.
+- Nonempty `s3_export_assume_role_arns` or `ai_gateway_bedrock_assume_role_arns`. They only set permission scopes, which this module doesn't write in external mode. Pass these inputs to the standalone IAM module.
 - `enable_eks_pod_identity = true`, `enable_eks_irsa = true`, and a non-null `existing_eks_cluster_arn` or `eks_namespace`. They only shape the role trust that this module doesn't render in external mode, so they would be silently ignored.
 
 ### Region and input-hash tags
 
-Your security team's standalone call and this stack have to agree on the inputs that shape the policies, and nothing used to check that. These are three ways they drift apart without a failure at plan time: a feature gate that one side leaves out, a `brainstore_enable_export` that the module defaults to `true` and `modules/iam` defaults to `false`, and a `region` that differs between the two. IAM is global, so the lookups find the roles anyway, and the policies then name resources in the wrong region.
+The standalone IAM configuration and this stack have to agree on the inputs that shape the policies, and nothing used to check that. These are three ways they drift apart without a failure at plan time: a feature gate that one side leaves out, a `brainstore_enable_export` that the module defaults to `true` and `modules/iam` defaults to `false`, and a `region` that differs between the two. IAM is global, so the lookups find the roles anyway, and the policies then name resources in the wrong region.
 
 So the standalone call (`iam_owner = "customer"`) tags every role, managed policy and instance profile it creates with two more tags, and this stack compares them with its own values.
 
@@ -612,7 +681,7 @@ So the standalone call (`iam_owner = "customer"`) tags every role, managed polic
 | `BraintrustIAMDeploymentRegion` | The `region` that the call received. |
 | `BraintrustIAMConfigHash` | The SHA-256 of the canonical JSON of the inputs that shape the policies, 64 lowercase hex characters. |
 
-A caller tag can't override either one, and this module's own managed call sets neither. The hash covers the inputs in the table in [Security's standalone call](#securitys-standalone-call), apart from `region`, `account_id` and `override_iam_names`, which have their own checks. It reveals nothing about the inputs, and none of them is secret. The canonical JSON makes equal intent give an equal hash:
+A caller tag can't override either one, and this module's own managed call sets neither. The hash covers the inputs in the table in [Standalone IAM configuration](#standalone-iam-configuration), apart from `region`, `account_id` and `override_iam_names`, which have their own checks. It reveals nothing about the inputs, and none of them is secret. The canonical JSON makes equal intent give an equal hash:
 
 - An empty string counts as unset.
 - A boolean that's unset counts as `false`.
@@ -621,9 +690,9 @@ A caller tag can't override either one, and this module's own managed call sets 
 - A default value is dropped. With every input at its default the JSON is `{"deployment_name":"<name>"}`, so a later release that adds an input that is off by default changes no stack's hash.
 - `existing_quarantine_vpc_id` counts only with `enable_quarantine_vpc` on. `diagnostics_transcript_log_group_name` counts only with `api_ecs_enable_execute_command`, `ai_gateway_enable_execute_command` or `enable_brainstore_ec2_ssm` on. The two ECS Exec flags count only while `diagnostics_transcript_log_group_name` is set, because without a log group they add no policy, so turning ECS Exec on or off doesn't fail the plan. A leftover value on one side, with its gate off, doesn't fail a plan whose policies match.
 
-`modules/iam` has an output, `policy_inputs`, with the canonical object that the hash covers. When the plan fails on the hash, the message prints this stack's object, so your security team can compare it with the output of their call.
+`modules/iam` has an output, `policy_inputs`, with the canonical object that the hash covers. When the plan fails on the hash, the message prints this stack's object, so you can compare it with the standalone module output.
 
-The hashed inputs and this canonicalization are part of the module's interface from v8.0.0. A release that changes either fails every external stack's plan until your security team applies again at that version, and its release notes say so. See [Upgrading an external stack](#upgrading-an-external-stack).
+The hashed inputs and this canonicalization are part of the module's interface from v8.0.0. A release that changes either fails every external stack's plan until you apply the IAM configuration at that version, and its release notes say so. See [Upgrading an external stack](#upgrading-an-external-stack).
 
 What these checks don't cover:
 
@@ -634,11 +703,11 @@ What these checks don't cover:
 - Inputs outside the hash, which is by design, and the four inputs above while their gate is off.
 - A `-target` run. A target on anything that reads a role ARN pulls in the lookups, so their ownership, path and account checks still run. It doesn't pull in the output that nothing reads, so the region and hash checks are skipped.
 
-Roles from a pre-release v8 head, or from tooling other than `modules/iam`, have neither tag and fail with a message that says so. Applying the standalone call again at the release version adds both in place. If your security team builds roles another way, the message prints the values to copy.
+Roles from a pre-release v8 head, or from tooling other than `modules/iam`, have neither tag and fail with a message that says so. Applying the standalone call again at the release version adds both in place. If you create roles another way, the message prints the values to copy.
 
-### Security's standalone call
+### Standalone IAM configuration
 
-Your security team creates the roles by running `modules/iam` on its own, with the source and version below. This is an example. Use the same values that you set on this module.
+Create the roles by running `modules/iam` on its own, with the source and version below. This is an example. Use the same values that you set on this module.
 
 ```hcl
 module "braintrust_iam" {
@@ -667,7 +736,7 @@ module "braintrust_iam" {
   api_ecs_enable_execute_command    = false
   ai_gateway_enable_execute_command = false
 
-  # Caller-supplied resources: exact ARNs and IDs that exist before either team applies.
+  # Caller-supplied resources: exact ARNs and IDs that exist before you apply either configuration.
   existing_quarantine_vpc_id = "vpc-22222222222222222"
   # kms_key_arn                = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
   # custom_ca_bundle_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:braintrust-ca-bundle-AbCdEf"
@@ -712,9 +781,9 @@ Both calls must match on these inputs. A mismatch gives roles that don't fit the
 
 Use the same module version on both sides. Pin both `source` lines to the same tag. A hash only compares inputs, so two versions that render different policies from the same inputs pass.
 
-When a shared input changes, your security team applies first, so this stack's lookups find the updated roles. The inputs hash enforces that order: this stack's plan fails until your security team's apply has retagged the roles with the new hash. [Changing a shared input](#changing-a-shared-input-on-an-external-stack) covers what that means for a removal.
+When a shared input changes, apply the IAM configuration first, so this stack's lookups find the updated roles. The inputs hash enforces that order: this stack's plan fails until the IAM apply has retagged the roles with the new hash. [Changing a shared input](#changing-a-shared-input-on-an-external-stack) covers what that means for a removal.
 
-#### What security's principal needs
+#### Permissions for the IAM deployment role
 
 The principal that applies the standalone call tags what it creates, and the tag values change on every hashed-input change, so it needs these on every apply and not only the first:
 
@@ -726,21 +795,21 @@ Service control policies, organization tag policies and permissions boundaries m
 
 ### Before you apply
 
-Your security team provides these before the first apply, because this module doesn't create them:
+Before the first data-plane apply, verify the IAM resources and account permissions below. Apply the bucket policies once the buckets exist.
 
-- The roles and the Brainstore instance profile from the standalone call. The principal that applies it needs the tag permissions in [What security's principal needs](#what-securitys-principal-needs).
-- The service-linked roles for ECS, Application Auto Scaling, RDS, ElastiCache, Elastic Load Balancing, Auto Scaling and, on a public stack, CloudFront VPC origins (`AWSServiceRoleForCloudFrontVPCOrigin`, service name `vpcorigin.cloudfront.amazonaws.com`). `scripts/create-service-linked-roles.sh` creates only the Auto Scaling one. The module doesn't let a service create them through the deployer.
+- The roles and the Brainstore instance profile from the standalone call. The principal that applies it needs the tag permissions in [Permissions for the IAM deployment role](#permissions-for-the-iam-deployment-role).
+- AWS services own their service-linked roles. Check that the roles for ECS, Application Auto Scaling, RDS, ElastiCache, Elastic Load Balancing and Auto Scaling already exist. Public deployments also need the CloudFront VPC origins role (`AWSServiceRoleForCloudFrontVPCOrigin`). Leave existing roles in place. If a required role is missing, have an authorized account administrator initialize it for the service before deployment. The supplied `scripts/create-service-linked-roles.sh` helper covers only Auto Scaling.
 - For the principal that applies this stack: `iam:GetRole` and `iam:GetInstanceProfile` on the roles and the profile, which the lookups need even though nothing is created, `iam:GetRole` on `AWSServiceRoleForAutoScaling`, which the KMS module reads for its key policy, and `iam:PassRole` scoped to each role with the right `iam:PassedToService`.
 - For the principal that applies this stack, the EventBridge rule permissions in the [Scheduler preflight](#before-you-apply). The stack creates the disabled rules and their targets in v8.0, even though it writes no Lambda permission. The release after v8.0 deletes them.
 - The TLS-only policies on the three module-created buckets, applied after this stack creates them.
 
 ### Who owns what
 
-Your security team owns the roles, their policies and the instance profile, and also the TLS-only policies on the three module-created buckets. This module no longer writes them when `create_iam = false`, and it doesn't check that they exist. Applying, enforcing and repairing them is your security team's job. The module keeps its buckets, log groups, functions, compute and KMS key. It creates the KMS key and doesn't change it afterward.
+You own the roles, their policies and the instance profile, and also the TLS-only policies on the three module-created buckets. This module no longer writes them when `create_iam = false`, and it doesn't check that they exist. Applying, enforcing and repairing them is your responsibility. The data-plane module still manages its buckets, log groups, functions and compute. If the module created the KMS key, it continues to manage the key and its policy. Changes to `additional_kms_key_policies`, tags or the module version can update the key or its policy. Keep the deployment role’s KMS permissions. The [optional KMS freeze guard](#optional-kms-freeze-guard) defaults to `false` and has limits.
 
-Your security team's policies scope the module's buckets, secrets, KMS key and Brainstore fleets by name prefix, the KMS alias `alias/braintrust/<deployment_name>` and tags, so it can create them before this module creates the resources. A bucket pattern such as `<deployment_name>-brainstore-*` also matches the buckets of a deployment whose name starts with `<deployment_name>-brainstore`. The module can't see other deployments, so pick deployment names that aren't prefixes of each other in one account, or use separate accounts. The Brainstore deployment waiter's policy is broader in the standalone call too: it covers every `<deployment_name>-brainstore*` Auto Scaling group, including the writer groups, where the managed call names only the reader and fast-reader groups.
+Customer-managed policies scope the module's buckets, secrets, KMS key and Brainstore fleets by name prefix, the KMS alias `alias/braintrust/<deployment_name>` and tags, so it can create them before this module creates the resources. A bucket pattern such as `<deployment_name>-brainstore-*` also matches the buckets of a deployment whose name starts with `<deployment_name>-brainstore`. The module can't see other deployments, so pick deployment names that aren't prefixes of each other in one account, or use separate accounts. The Brainstore deployment waiter's policy is broader in the standalone call too: it covers every `<deployment_name>-brainstore*` Auto Scaling group, including the writer groups, where the managed call names only the reader and fast-reader groups.
 
-That makes your security team the controller of two namespaces in the account: creation of `alias/braintrust/*` KMS aliases, because a role scoped to `alias/braintrust/<deployment_name>` reaches whatever key carries that alias, and the `<deployment_name>-*` bucket names, because a bucket pattern reaches any bucket in the account that matches it.
+Restrict who can create resources in two namespaces in your account: `alias/braintrust/*` KMS aliases, because a role scoped to `alias/braintrust/<deployment_name>` reaches whatever key carries that alias, and the `<deployment_name>-*` bucket names, because a bucket pattern reaches any bucket in the account that matches it.
 
 ### The first minutes of a new stack
 
@@ -748,45 +817,45 @@ Alias-based KMS authorization can take a few minutes to apply after the alias ex
 
 ### If the plan fails on the region or inputs hash
 
-A `create_iam = false` plan that fails on `BraintrustIAMDeploymentRegion` or `BraintrustIAMConfigHash` means your security team's standalone call and this stack disagree ([Region and input-hash tags](#region-and-input-hash-tags)). The message lists the roles that don't match and prints the expected value. For the hash it also prints this stack's input values.
+A `create_iam = false` plan that fails on `BraintrustIAMDeploymentRegion` or `BraintrustIAMConfigHash` means the standalone IAM configuration and this stack disagree ([Region and input-hash tags](#region-and-input-hash-tags)). The message lists the roles that don't match and prints the expected value. For the hash it also prints this stack's input values.
 
-1. Compare the printed values with the `policy_inputs` output of your security team's call. For a region failure, compare the `region` that each side passes.
-1. If the printed values match the `policy_inputs` output of your security team's call and the hash still differs, check that their tag step succeeded. A failed `iam:TagRole`, from a missing permission, a service control policy or a tag policy, leaves the old hash on a role while its policies are already updated. Fix the permission and have them apply again.
-1. Decide which side is wrong. If this stack changed an input on purpose, your security team applies the same change first. If not, restore this stack's input.
-1. Plan again after the security apply has finished. A role that has neither tag, which comes from a pre-release v8 head or from other tooling, needs the standalone call applied again at this module version. That adds both tags in place.
+1. Compare the printed values with the `policy_inputs` output of the standalone IAM configuration. For a region failure, compare the `region` that each side passes.
+1. If the printed values match the `policy_inputs` output of the standalone IAM configuration and the hash still differs, check that the IAM apply updated the role tags. A failed `iam:TagRole`, from a missing permission, a service control policy or a tag policy, leaves the old hash on a role while its policies are already updated. Fix the permission and reapply the IAM configuration.
+1. Decide which side is wrong. If this stack changed an input on purpose, apply the same change to the IAM configuration first. If not, restore this stack's input.
+1. Plan again after the IAM apply has finished. A role that has neither tag, which comes from a pre-release v8 head or from other tooling, needs the standalone call applied again at this module version. That adds both tags in place.
 
 ### Changing a shared input on an external stack
 
-Your security team applies first for every change to an input in the must-match table, whether it adds something or removes it, because this stack's plan fails until the hashes match.
+Apply the IAM configuration first for every change to an input in the must-match table, whether it adds something or removes it, because this stack's plan fails until the hashes match.
 
-- An addition has no gap. Your security team grants it, then this stack starts using it. An example is a new CA bundle secret or an extra secret.
-- A removal opens an outage window. Examples are removing the CA bundle, removing an extra secret, or turning off `enable_quarantine_pruner`. Your security team's apply drops the grant while this stack's running tasks, launch templates and functions still use it. Until this stack's apply finishes, new tasks fail to start, and anything that reads the dropped resource gets `AccessDenied`.
+- An addition has no gap. Add the grant to the IAM configuration first, then this stack starts using it. An example is a new CA bundle secret or an extra secret.
+- A removal opens an outage window. Examples are removing the CA bundle, removing an extra secret, or turning off `enable_quarantine_pruner`. The IAM apply drops the grant while this stack's running tasks, launch templates and functions still use it. Until this stack's apply finishes, new tasks fail to start, and anything that reads the dropped resource gets `AccessDenied`.
 
 For a removal, follow these steps:
 
-1. Agree one change window with both teams in it, and pause deploys for its length.
-1. Before your security team applies, plan this stack with the new input. The hash precondition errors out, so the plan shows no resource diff. It only validates the hash and the printed values, which you compare with the hash tag in your security team's plan. This stack's first reviewable plan comes after your security team's apply, so budget that review into the window, along with any Brainstore instance refresh. You can also run a preview-only plan with `-target` on the consuming modules. It skips `external_role_checks`, so it shows resource diffs. Never apply it.
-1. Your security team applies, then this stack applies immediately.
-1. To roll back before this stack has applied, your security team applies the previous input again, and this stack plans again.
-1. To roll back after this stack has applied, fully or partly, both sides revert. Your security team restores the previous input first, because restoring a grant is an addition. Then this stack restores its previous input and applies.
+1. Agree one change window for the IAM and data-plane changes, and pause deploys for its length.
+1. Before applying the IAM configuration, plan this stack with the new input. The hash precondition errors out, so the plan shows no resource diff. It only validates the hash and the printed values, which you compare with the hash tag in the IAM plan. This stack's first reviewable plan comes after the IAM apply, so budget that review into the window, along with any Brainstore instance refresh. You can also run a preview-only plan with `-target` on the consuming modules. It skips `external_role_checks`, so it shows resource diffs. Never apply it.
+1. Apply the IAM configuration, then immediately apply the data-plane configuration.
+1. To roll back before this stack has applied, restore the previous IAM input, apply it, then plan the data plane again.
+1. To roll back after this stack has applied, fully or partly, both sides revert. Restore the previous IAM input first, because restoring a grant is an addition. Then this stack restores its previous input and applies.
 
 During the window, running ECS tasks and Brainstore instances keep the secrets and settings they already loaded. New task starts, scale-outs, instance replacements and Lambda cold starts can fail. There's no two-phase removal mode.
 
 ### Upgrading an external stack
 
-Both sides use the same module version. Upgrade your security team's call first and apply it, then upgrade this stack and apply it, back to back. If the release notes say the hashed inputs or the canonicalization changed, this stack's plans fail on the hash during the gap between those two applies. That's expected, and it ends when this stack applies at the new version. A plan on the old version fails the same way after your security team has upgraded.
+Both sides use the same module version. Upgrade the standalone IAM configuration first and apply it, then upgrade this stack and apply it, back to back. If the release notes say the hashed inputs or the canonicalization changed, this stack's plans fail on the hash during the gap between those two applies. That's expected, and it ends when this stack applies at the new version. A plan on the old version fails the same way after the IAM configuration has been upgraded.
 
 ### If you forgot `create_iam = false`
 
 With `create_iam = true` on a new external stack, what happens depends on the names:
 
-- If your security team used the default names, the role creates fail with `EntityAlreadyExists`. A different path doesn't avoid that, because IAM role names are unique across the account whatever their path.
+- If you used the default names, the role creates fail with `EntityAlreadyExists`. A different path doesn't avoid that, because IAM role names are unique across the account whatever their path.
 - If this stack's call sets `override_iam_names` or `existing_iam`, its validation fails the plan before any role create, because both need `create_iam = false`.
-- If your security team used other names and this stack's call sets neither, the creates succeed. The stack builds a second set of `braintrust`-tagged IAM with the default names next to the first, and the marker stores `true`.
+- If you used other names and this stack's call sets neither, the creates succeed. The stack builds a second set of `braintrust`-tagged IAM with the default names next to the first, and the marker stores `true`.
 
 So check a new external stack's first plan for `aws_iam_role` creates before you apply it. The recovery below depends on which of these happened.
 
-If the apply failed on `EntityAlreadyExists`, the marker isn't there, because it waits for IAM. Set `create_iam = false` and plan again. That plan destroys whatever the failed apply created that external mode doesn't own. Typically that's `spiderman-DefaultRole` with its policy and attachment, since your security team doesn't create that role. It also includes the three TLS-only bucket policies (Brainstore, code bundle and Lambda responses), if the failed apply created them, because `manage_s3_bucket_policies` follows `create_iam`. Review that destroy list before you apply. Your security team must not write its own bucket policies on those buckets until this apply finishes. `DeleteBucketPolicy` removes the whole policy, so it would delete your security team's statements too.
+If the apply failed on `EntityAlreadyExists`, the marker isn't there, because it waits for IAM. Set `create_iam = false` and plan again. That plan destroys whatever the failed apply created that external mode doesn't own. Typically that's `spiderman-DefaultRole` with its policy and attachment, since the standalone IAM module doesn't create that role. It also includes the three TLS-only bucket policies (Brainstore, code bundle and Lambda responses), if the failed apply created them, because `manage_s3_bucket_policies` follows `create_iam`. Review that destroy list before you apply. Wait for this apply to finish before writing bucket policies on those buckets. `DeleteBucketPolicy` removes the whole policy, so it would delete your policy statements too.
 
 If the apply fully succeeded, the stack has a duplicate set of IAM and the marker holds `true`. A new stack has no data yet, so run `terraform destroy` on it and create it again with `create_iam = false`. If it partly succeeded, destroy the roles it created while `create_iam` is still `true`, before you flip it.
 
@@ -807,13 +876,15 @@ A plain `terraform destroy` works on every stack, because the marker's check doe
 
 If `enable_kms_key_freeze` is on, a destroy that stops after it deleted the KMS alias fails on the next try, because the guard's lookup can't read `alias/braintrust/<deployment_name>`. Set `enable_kms_key_freeze = false` and destroy again, or turn the guard off in an apply before you destroy. A key that's already scheduled for deletion doesn't block a destroy. Its alias still exists, so the lookup reads it, and the lookup's `PendingDeletion` postcondition doesn't run on a destroy plan. See [Optional KMS freeze guard](#optional-kms-freeze-guard).
 
-On an external stack, destroy this stack before your security team deletes the roles. The lookups run on destroy plans too, and a lookup that can't find its role fails the destroy plan, so deleting the roles first blocks the destroy. The lookups' postconditions don't run on a destroy plan, so a tag mismatch alone doesn't block it. If your security team already deleted them, it re-runs its apply to create them again, and then you destroy.
+On an external stack, destroy this stack before deleting its roles. The lookups run on destroy plans too, and a lookup that can't find its role fails the destroy plan, so deleting the roles first blocks the destroy. The lookups' postconditions don't run on a destroy plan, so a tag mismatch alone doesn't block it. If the roles have already been deleted, reapply the standalone IAM configuration to create them again, and then you destroy.
 
 ### Downgrading
 
 A downgrade to a release before the marker, after the apply, removes the marker's protection. The tag check still fails an external-mode plan before it can destroy module-owned IAM, because a missing tag fails the check. Module-managed stacks keep the unsupported [rollback](#rollback) rules.
 
-## If you call a child module directly
+## Direct child-module calls and KMS protection
+
+### If you call a child module directly
 
 The database, Brainstore deployment, API ECS, gateway ECS, services and Brainstore EC2 modules no longer create the resources in the table above, and `services-common` no longer creates any IAM. The root module passes each role in to the module that uses it, and you must do the same if you call one of these modules yourself. `services-common` uses no role, so it takes none.
 
@@ -875,7 +946,7 @@ Removed outputs. `services-common` no longer creates these roles, so its outputs
 
 **Note** - The `moved` blocks live in the root module's `moved_state.tf`, and Terraform applies them only to the root module's own addresses. If you call a child module directly, your state has the old addresses and the root blocks don't reach them. Add your own `moved` blocks that map each old address to wherever you create the resource now, or the next apply destroys and recreates it. The root module's `moved_state.tf` is the complete list of addresses to move. The table above has one row per role, but each role also has policies and attachments that need their own blocks.
 
-## Optional KMS freeze guard
+### Optional KMS freeze guard
 
 `enable_kms_key_freeze` defaults to `false`. When you turn it on, the module adds a guard that fails any plan whose configuration would change the module-created KMS key or its alias. It also adds a plan-time lookup that fails the plan when the key is scheduled for deletion.
 
