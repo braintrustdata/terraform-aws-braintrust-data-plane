@@ -426,7 +426,9 @@ unchanged in existing VPCs.
 
 The default workers use `c8id` instances with nested virtualization and local
 NVMe storage. EKS tries the configured types in order, and the default starts
-with `c8id.2xlarge`; the larger sizes are capacity fallbacks. This adds EKS, EC2 and interface endpoint costs. Filesystem
+with `c8id.2xlarge`; the larger sizes are capacity fallbacks. Regions without
+`c8id`, such as eu-west-1, can set `sandbox_worker_instance_types` to `m8id` or
+`r8id` sizes, which have the same features. This adds EKS, EC2 and interface endpoint costs. Filesystem
 checkpoints use a dedicated private S3 bucket owned by deployment storage. The
 bucket exists only while Loop and `create_sandbox_service` are on; Lambda
 MicroVMs do not use it. It has no force-delete setting, so removing the fleet

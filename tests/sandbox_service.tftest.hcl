@@ -307,6 +307,21 @@ run "rejects_missing_subnet" {
   expect_failures = [var.private_subnet_ids]
 }
 
+run "accepts_m8id_and_r8id_workers" {
+  command = plan
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    instance_types = ["m8id.2xlarge", "m8id.4xlarge", "r8id.2xlarge"]
+  }
+
+  assert {
+    condition     = aws_eks_node_group.workers.instance_types == tolist(["m8id.2xlarge", "m8id.4xlarge", "r8id.2xlarge"])
+    error_message = "m8id and r8id sizes have local NVMe and nested virtualization, so the workers accept them."
+  }
+}
+
 run "rejects_unsupported_worker_type" {
   command = plan
   module {
