@@ -166,6 +166,22 @@ resource "aws_autoscaling_group" "brainstore_writer" {
   health_check_grace_period = 60
   target_group_arns         = [aws_lb_target_group.brainstore_writer[0].arn]
   wait_for_elb_capacity     = var.writer_instance_count
+  availability_zone_distribution {
+    capacity_distribution_strategy = var.writer_capacity_reservation_id == null ? "balanced-best-effort" : "reservations-then-balanced"
+  }
+
+  capacity_reservation_specification {
+    capacity_reservation_preference = var.writer_capacity_reservation_id == null ? "default" : "capacity-reservations-first"
+
+    dynamic "capacity_reservation_target" {
+      for_each = var.writer_capacity_reservation_id == null ? [] : [var.writer_capacity_reservation_id]
+
+      content {
+        capacity_reservation_ids = [capacity_reservation_target.value]
+      }
+    }
+  }
+
   launch_template {
     id      = aws_launch_template.brainstore_writer[0].id
     version = aws_launch_template.brainstore_writer[0].latest_version
@@ -181,7 +197,7 @@ resource "aws_autoscaling_group" "brainstore_writer" {
       min_healthy_percentage = 100
       max_healthy_percentage = 200
     }
-    triggers = ["tag"]
+    triggers = var.writer_capacity_reservation_id == null ? ["tag"] : ["tag", "capacity_reservation_specification"]
   }
 
   tag {

@@ -100,6 +100,9 @@ module "braintrust-data-plane" {
   brainstore_instance_count = 1
   brainstore_instance_type  = "m8gd.xlarge"
 
+  # Optionally prefer On-Demand Capacity Reservations in one AZ and allow fallback across private subnets.
+  # brainstore_writer_capacity_reservation_id            = "cr-0123456789abcdef0"
+  # brainstore_automation_writer_capacity_reservation_id = "cr-0123456789abcdef0"
   brainstore_writer_instance_count = 1
   brainstore_writer_instance_type  = "m8gd.xlarge"
 

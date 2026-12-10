@@ -73,6 +73,21 @@ run "automation_writer_loop_config_is_rendered" {
   }
 
   assert {
+    condition = alltrue([
+      for group in [
+        aws_autoscaling_group.brainstore_writer[0],
+        aws_autoscaling_group.brainstore_automation_writer[0],
+      ] :
+      group.vpc_zone_identifier == toset(var.private_subnet_ids) &&
+      group.availability_zone_distribution[0].capacity_distribution_strategy == "balanced-best-effort" &&
+      group.capacity_reservation_specification[0].capacity_reservation_preference == "default" &&
+      length(group.capacity_reservation_specification[0].capacity_reservation_target) == 0 &&
+      group.instance_refresh[0].triggers == toset(["tag"])
+    ])
+    error_message = "Both writer fleets must retain default placement and refresh triggers when no reservation is configured."
+  }
+
+  assert {
     condition = (
       length(data.aws_ec2_instance_type.brainstore_automation_writer) == 1 &&
       local.brainstore_automation_writer_cache_file_size == "712gb" &&
@@ -153,6 +168,62 @@ run "automation_writer_nlb_routes_to_its_asg" {
       }])
     )
     error_message = "CPU must use the ASG average; memory must match the agent's ASG-only CWAgent/MemoryUtilization series."
+  }
+}
+
+run "writer_reservations_prefer_reserved_capacity_with_fallback" {
+  command = apply
+
+  module {
+    source = "./modules/brainstore-ec2"
+  }
+
+  variables {
+    writer_capacity_reservation_id            = "cr-0123456789abcdef0"
+    automation_writer_capacity_reservation_id = "cr-1234567890abcdef0"
+  }
+
+  assert {
+    condition = alltrue([
+      for group in [
+        aws_autoscaling_group.brainstore_writer[0],
+        aws_autoscaling_group.brainstore_automation_writer[0],
+      ] :
+      group.vpc_zone_identifier == toset(var.private_subnet_ids) &&
+      group.availability_zone_distribution[0].capacity_distribution_strategy == "reservations-then-balanced" &&
+      group.capacity_reservation_specification[0].capacity_reservation_preference == "capacity-reservations-first" &&
+      contains(group.instance_refresh[0].triggers, "capacity_reservation_specification")
+    ])
+    error_message = "Writer fleets must prefer their reservation while retaining On-Demand fallback and rolling instance refresh."
+  }
+
+  assert {
+    condition = (
+      one(aws_autoscaling_group.brainstore_writer[0].capacity_reservation_specification[0].capacity_reservation_target[0].capacity_reservation_ids) == var.writer_capacity_reservation_id &&
+      one(aws_autoscaling_group.brainstore_automation_writer[0].capacity_reservation_specification[0].capacity_reservation_target[0].capacity_reservation_ids) == var.automation_writer_capacity_reservation_id
+    )
+    error_message = "Each writer fleet must target its configured EC2 Capacity Reservation."
+  }
+}
+
+run "clearing_writer_reservations_restores_default_placement" {
+  command = plan
+
+  module {
+    source = "./modules/brainstore-ec2"
+  }
+
+  assert {
+    condition = alltrue([
+      for group in [
+        aws_autoscaling_group.brainstore_writer[0],
+        aws_autoscaling_group.brainstore_automation_writer[0],
+      ] :
+      group.availability_zone_distribution[0].capacity_distribution_strategy == "balanced-best-effort" &&
+      group.capacity_reservation_specification[0].capacity_reservation_preference == "default" &&
+      length(group.capacity_reservation_specification[0].capacity_reservation_target) == 0
+    ])
+    error_message = "Removing the reservation inputs must reset both strategy and reservation preference."
   }
 }
 

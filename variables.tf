@@ -1946,6 +1946,12 @@ variable "brainstore_writer_instance_type" {
   default     = "m8gd.8xlarge"
 }
 
+variable "brainstore_writer_capacity_reservation_id" {
+  type        = string
+  description = "Optional On-Demand EC2 Capacity Reservation ID for dedicated Brainstore writers. It must match the writer instance type and be in a data-plane private subnet AZ. Writers fall back to On-Demand capacity across the eligible AZs. Requires AWS provider 6.57 or later when set."
+  default     = null
+}
+
 variable "brainstore_automation_writer_instance_count" {
   type        = number
   description = "Legacy automation writer minimum. Used when brainstore_automation_writer_min_capacity is unset."
@@ -2015,6 +2021,12 @@ variable "brainstore_automation_writer_instance_type" {
   type        = string
   description = "The instance type to use for the Brainstore automation writer nodes"
   default     = "m8gd.8xlarge"
+}
+
+variable "brainstore_automation_writer_capacity_reservation_id" {
+  type        = string
+  description = "Optional On-Demand EC2 Capacity Reservation ID for Brainstore automation writers. It must match the automation writer instance type and be in a data-plane private subnet AZ. Automation writers fall back to On-Demand capacity across the eligible AZs. Requires AWS provider 6.57 or later when set."
+  default     = null
 }
 
 variable "brainstore_extra_env_vars_automation_writer" {
