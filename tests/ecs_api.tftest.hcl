@@ -49,6 +49,11 @@ run "ecs_api_plans" {
   }
 
   assert {
+    condition     = local.api_extra_env_vars.ENABLE_INTEGRATIONS == "true" && local.service_extra_env_vars.AutomationCron.ENABLE_INTEGRATIONS == "true"
+    error_message = "Integration execution should be enabled on the API and automation cron by default."
+  }
+
+  assert {
     condition     = output.quarantine_proxy_url == "https://proxy.example.com/v1/proxy"
     error_message = "The data plane should keep the explicit quarantine proxy URL"
   }

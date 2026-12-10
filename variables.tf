@@ -1539,6 +1539,13 @@ variable "braintrust_api_background_event_loop_delay_autoscaling" {
   default = {}
 }
 
+variable "enable_integrations" {
+  description = "Enable integration execution in the module-managed API and automation cron. An explicit ENABLE_INTEGRATIONS environment override takes precedence."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "braintrust_api_extra_env_vars" {
   description = "Extra non-secret environment variables for the API ECS container. Do not put secret values here. Use braintrust_api_extra_secrets with Secrets Manager ARNs."
   type        = map(string)
