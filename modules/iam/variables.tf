@@ -423,6 +423,28 @@ variable "diagnostics_transcript_log_group_name" {
   }
 }
 
+variable "ai_gateway_bedrock_inference_profiles" {
+  type        = map(set(string))
+  default     = {}
+  nullable    = false
+  description = "Exact Bedrock inference profile ARNs mapped to their source and destination foundation model ARNs. The gateway task role can invoke the listed profiles, and invoke the listed models only through their corresponding profile."
+
+  validation {
+    condition = alltrue([
+      for profile_arn, model_arns in var.ai_gateway_bedrock_inference_profiles : try(
+        can(regex("^arn:aws(-[a-z]+)*:bedrock:[a-z0-9-]+:[0-9]{12}:inference-profile/[a-zA-Z0-9._:-]+$", profile_arn))
+        && length(model_arns) > 0
+        && alltrue([
+          for arn in model_arns :
+          can(regex("^arn:aws(-[a-z]+)*:bedrock:[a-z0-9-]+::foundation-model/[a-zA-Z0-9._:-]+$", arn))
+        ]),
+        false
+      )
+    ])
+    error_message = "Each Bedrock inference profile must be an exact inference-profile ARN with at least one exact foundation-model ARN. Wildcards are not supported."
+  }
+}
+
 variable "ai_gateway_bedrock_assume_role_arns" {
   type        = list(string)
   description = <<-EOT

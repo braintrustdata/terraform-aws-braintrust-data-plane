@@ -238,6 +238,39 @@ resource "aws_iam_role_policy" "gateway_task_usage_event_kms_access" {
   })
 }
 
+data "aws_iam_policy_document" "gateway_task_bedrock_inference" {
+  count = var.create_iam && local.create_ai_gateway && length(var.ai_gateway_bedrock_inference_profiles) > 0 ? 1 : 0
+
+  statement {
+    sid       = "AllowInvokeBedrockInferenceProfiles"
+    actions   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    resources = keys(var.ai_gateway_bedrock_inference_profiles)
+  }
+
+  dynamic "statement" {
+    for_each = var.ai_gateway_bedrock_inference_profiles
+    iterator = profile
+    content {
+      actions   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+      resources = sort(tolist(profile.value))
+
+      condition {
+        test     = "StringEquals"
+        variable = "bedrock:InferenceProfileArn"
+        values   = [profile.key]
+      }
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "gateway_task_bedrock_inference" {
+  count = length(data.aws_iam_policy_document.gateway_task_bedrock_inference)
+
+  name   = "${var.deployment_name}-gateway-bedrock-inference"
+  role   = aws_iam_role.gateway_task[0].id
+  policy = data.aws_iam_policy_document.gateway_task_bedrock_inference[0].json
+}
+
 resource "aws_iam_role_policy" "gateway_task_customer_assume_role" {
   count = var.create_iam && local.create_ai_gateway ? 1 : 0
 

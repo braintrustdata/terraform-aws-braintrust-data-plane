@@ -1053,6 +1053,7 @@ module "iam" {
   existing_quarantine_vpc_id                 = var.existing_quarantine_vpc_id
   diagnostics_transcript_log_group_name      = var.diagnostics_transcript_log_group_name
   ai_gateway_bedrock_assume_role_arns        = var.ai_gateway_bedrock_assume_role_arns
+  ai_gateway_bedrock_inference_profiles      = var.ai_gateway_bedrock_inference_profiles
   braintrust_api_extra_secrets               = var.braintrust_api_extra_secrets
   ai_gateway_extra_secrets                   = var.ai_gateway_extra_secrets
   function_secret_keys                       = var.function_secret_keys
