@@ -95,3 +95,52 @@ run "defaults_quarantine_to_cloudfront" {
     error_message = "The data plane should default quarantine to the CloudFront /v1/proxy URL"
   }
 }
+
+run "integration_execution_opt_out" {
+  command = plan
+
+  variables {
+    enable_integrations = false
+  }
+
+  assert {
+    condition     = local.api_extra_env_vars.ENABLE_INTEGRATIONS == "false" && local.service_extra_env_vars.AutomationCron.ENABLE_INTEGRATIONS == "false"
+    error_message = "The module opt-out should reach both API ECS and the automation cron."
+  }
+}
+
+run "existing_integration_environment_override" {
+  command = plan
+
+  variables {
+    braintrust_api_extra_env_vars = {
+      ENABLE_INTEGRATIONS = "false"
+      OTHER_SETTING       = "preserved"
+    }
+  }
+
+  assert {
+    condition     = local.api_extra_env_vars.ENABLE_INTEGRATIONS == "false" && local.api_extra_env_vars.OTHER_SETTING == "preserved" && local.service_extra_env_vars.AutomationCron.ENABLE_INTEGRATIONS == "false"
+    error_message = "An existing API environment override should take precedence and other env vars should be preserved."
+  }
+}
+
+run "automation_cron_integration_override" {
+  command = plan
+
+  variables {
+    braintrust_api_extra_env_vars = { ENABLE_INTEGRATIONS = "false" }
+    service_extra_env_vars = {
+      CatchupETL               = {}
+      BillingCron              = {}
+      MigrateDatabaseFunction  = {}
+      QuarantineWarmupFunction = {}
+      AutomationCron           = { ENABLE_INTEGRATIONS = "true", OTHER_SETTING = "preserved" }
+    }
+  }
+
+  assert {
+    condition     = local.api_extra_env_vars.ENABLE_INTEGRATIONS == "false" && local.service_extra_env_vars.AutomationCron.ENABLE_INTEGRATIONS == "true" && local.service_extra_env_vars.AutomationCron.OTHER_SETTING == "preserved"
+    error_message = "The cron override should take precedence without changing the API value or dropping other cron env vars."
+  }
+}
