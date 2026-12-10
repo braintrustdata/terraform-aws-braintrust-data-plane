@@ -93,14 +93,43 @@ run "retain_the_sandbox_ca_key_with_loop_disabled" {
 run "use_a_caller_owned_sandbox_ca_key" {
   command = plan
   variables {
-    loop_runtime_extra_env_vars = {
-      LOOP_SANDBOX_CA_KMS_KEY = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222"
-    }
+    existing_loop_runtime_sandbox_ca_kms_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222" }
   }
   assert {
     condition     = module.loop_runtime_sandbox_ca_key.key == null
     error_message = "Supplying a dedicated CA key must skip managed key creation."
   }
+  assert {
+    condition     = local.loop_runtime_sandbox_ca_kms_key.arn == var.existing_loop_runtime_sandbox_ca_kms_key.arn
+    error_message = "Loop must receive the caller-owned CA key."
+  }
+}
+
+run "rejects_both_sandbox_ca_key_inputs" {
+  command = plan
+  variables {
+    create_loop_runtime_sandbox_ca_key       = true
+    existing_loop_runtime_sandbox_ca_kms_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222" }
+  }
+  expect_failures = [var.create_loop_runtime_sandbox_ca_key]
+}
+
+run "rejects_malformed_sandbox_ca_key_arn" {
+  command = plan
+  variables {
+    existing_loop_runtime_sandbox_ca_kms_key = { arn = "alias/sandbox-ca" }
+  }
+  expect_failures = [var.existing_loop_runtime_sandbox_ca_kms_key]
+}
+
+run "rejects_sandbox_ca_key_in_extra_env_vars" {
+  command = plan
+  variables {
+    loop_runtime_extra_env_vars = {
+      LOOP_SANDBOX_CA_KMS_KEY = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222"
+    }
+  }
+  expect_failures = [var.loop_runtime_extra_env_vars]
 }
 
 run "rejects_empty_existing_sandbox_subnet_1_id" {

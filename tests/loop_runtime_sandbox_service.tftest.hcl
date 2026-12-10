@@ -45,6 +45,13 @@ run "lambda_only_has_no_service_setup" {
     condition     = length(jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions)) == 1 && length(aws_ecs_task_definition.loop_runtime.volume) == 0 && length(aws_eks_access_entry.sandbox_worker_nodes) == 0 && !contains(keys(local.merged_env_vars), "EXO_SANDBOX_SERVICE_DNS_URL")
     error_message = "Lambda-only tasks must retain their container and omit TLS and EKS access."
   }
+  assert {
+    condition = length(aws_iam_role_policy.sandbox_ca_kms_access) == 0 && !contains(keys(local.merged_env_vars), "LOOP_SANDBOX_CA_KMS_KEY") && length([
+      for statement in jsondecode(aws_iam_role_policy.code_bundle_access.policy).Statement : statement
+      if contains(statement.Action, "s3:DeleteObject")
+    ]) == 0
+    error_message = "Without a sandbox CA key, Loop must get no CA key access and no CA object deletion."
+  }
 }
 
 run "service_uses_tls_private_egress_and_scoped_discovery" {

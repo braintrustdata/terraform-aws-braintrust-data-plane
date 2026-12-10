@@ -41,9 +41,7 @@ module "dataplane" {
   enable_sandbox_service      = false
   create_loop_runtime_microvm = true
 
-  loop_runtime_extra_env_vars = {
-    LOOP_SANDBOX_CA_KMS_KEY = aws_kms_key.sandbox_ca.arn
-  }
+  existing_loop_runtime_sandbox_ca_kms_key = { arn = aws_kms_key.sandbox_ca.arn }
 
   function_secret_keys      = { secret_arn = aws_secretsmanager_secret_version.keyrings["function"].secret_id }
   service_token_secret_keys = { secret_arn = aws_secretsmanager_secret_version.keyrings["service-token"].secret_id }
