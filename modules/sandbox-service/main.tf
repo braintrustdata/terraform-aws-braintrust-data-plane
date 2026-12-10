@@ -3,20 +3,11 @@ locals {
   common_tags = merge(var.custom_tags, {
     BraintrustDeploymentName = var.deployment_name
   })
-  release_template = yamldecode(data.http.release.response_body)
-  release_helm_template = try(
-    local.release_template.Outputs.SandboxServiceHelmValues.Value["Fn::Sub"][0],
-    local.release_template.Outputs.SandboxServiceHelmValues.Value["Fn::Sub"],
-  )
-  # Only the image pins are used. Neutralize CloudFormation deployment tokens
-  # (including unquoted numeric parameters) before decoding the published JSON.
-  release_helm_values = jsondecode(replace(local.release_helm_template, "/\\$\\{[^}]+\\}/", "null"))
-  release_chart       = regex("^https://([^.]+)\\.s3[^/]*/(.+)$", local.release_template.Outputs.SandboxServiceChartUrl.Value)
-  versions = {
-    sandbox-service = local.release_helm_values.image
-    sandbox-image   = local.release_helm_values.prewarmTemplates[0].image
-    chart-key       = local.release_chart[1]
-  }
+  # One Braintrust release pins the worker, guest and chart, like the other
+  # modules' VERSIONS.json. The chart is published as X.Y.Z for release vX.Y.Z.
+  version_tag   = jsondecode(file("${path.module}/VERSIONS.json"))["sandbox-service"]
+  chart_version = trimprefix(local.version_tag, "v")
+  sandbox_image = "public.ecr.aws/braintrust/codex-runtime:${local.version_tag}"
   # Installer tooling pins, matching the GKE module's VERSIONS.json convention.
   installer_versions = jsondecode(file("${path.module}/installer/VERSIONS.json"))
   # The release installer runs only during applies, so it and its Secrets
@@ -25,10 +16,9 @@ locals {
   cluster_name         = "${var.deployment_name}-sandbox"
   namespace            = "braintrust-sandbox"
   hostname             = "nodes.${var.deployment_name}.sandbox.internal"
-  artifact_bucket      = "braintrust-cf-${data.aws_region.current.region}"
   helm_values = {
     hostname              = local.hostname
-    image                 = local.versions["sandbox-service"]
+    image                 = "public.ecr.aws/braintrust/sandbox-service:${local.version_tag}"
     replicas              = 1
     filesystemRetention   = true
     checkpointStore       = "s3://${var.checkpoint_bucket_id}/sandbox-filesystems"
@@ -54,7 +44,7 @@ locals {
     # Loop Runtime requests its built-in default sandbox size, so the prewarm
     # pool uses the same size to serve those requests.
     prewarmTemplates = [{
-      image                = local.versions["sandbox-image"]
+      image                = local.sandbox_image
       resources            = { vcpu_count = 1, memory_mib = 2048 }
       mounts               = []
       durable_file_systems = []
@@ -91,34 +81,6 @@ locals {
 data "aws_region" "current" {}
 data "aws_partition" "current" {}
 data "aws_caller_identity" "current" {}
-
-# Follow the same release tag and HTTP lookup convention as the Lambda and
-# MicroVM modules, resolving all sandbox artifacts as one compatible release.
-data "http" "release" {
-  url = "https://${local.artifact_bucket}.s3.amazonaws.com/braintrust-${var.version_tag}.yaml"
-
-  retry {
-    attempts     = 5
-    min_delay_ms = 500
-    max_delay_ms = 5000
-  }
-  request_timeout_ms = 10000
-
-  lifecycle {
-    postcondition {
-      condition     = self.status_code < 400
-      error_message = "Failed to fetch Sandbox Service release ${var.version_tag} at ${self.url}: HTTP ${self.status_code}."
-    }
-    postcondition {
-      condition = (
-        can(yamldecode(self.response_body).Outputs.SandboxServiceChartUrl.Value) &&
-        can(yamldecode(self.response_body).Outputs.SandboxServiceHelmValues.Value) &&
-        can(regex("/sandbox-service/[0-9a-f]{64}/[^/]+\\.tgz$", yamldecode(self.response_body).Outputs.SandboxServiceChartUrl.Value))
-      )
-      error_message = "Release ${var.version_tag} does not publish the required Sandbox Service artifacts."
-    }
-  }
-}
 
 data "aws_subnet" "private" {
   for_each = { for index, id in var.private_subnet_ids : tostring(index) => id }

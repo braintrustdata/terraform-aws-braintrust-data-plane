@@ -280,7 +280,6 @@ module "main_vpc" {
   enable_brainstore_ec2_ssm            = var.enable_brainstore_ec2_ssm
   s3_vpc_endpoint_resource_org_ids     = var.s3_vpc_endpoint_resource_org_ids
   s3_vpc_endpoint_resource_account_ids = var.s3_vpc_endpoint_resource_account_ids
-  sandbox_service_chart_object_arn     = local.create_sandbox_service ? module.sandbox_service[0].chart_object_arn : null
   custom_tags                          = local.all_custom_tags
   permissions_boundary_arn             = var.permissions_boundary_arn
   flow_log                             = local.main_vpc_flow_log
@@ -642,8 +641,6 @@ module "loop_runtime_sandbox_aws_microvm" {
 module "sandbox_service" {
   source = "./modules/sandbox-service"
   count  = local.create_sandbox_service ? 1 : 0
-
-  version_tag = local.loop_runtime_version
 
   deployment_name = var.deployment_name
   vpc_id          = local.main_vpc_id

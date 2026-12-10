@@ -185,9 +185,3 @@ variable "create_sandbox_subnets" {
   default     = false
   description = "Create three dedicated Sandbox Service subnets in the unused half of the VPC address range."
 }
-
-variable "sandbox_service_chart_object_arn" {
-  type        = string
-  default     = null
-  description = "Pinned Sandbox Service chart object allowed for GetObject through a restricted S3 gateway endpoint. Null adds no artifact exception."
-}
