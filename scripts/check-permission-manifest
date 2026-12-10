@@ -250,6 +250,7 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "permissions_boundary_arn": BOUNDARY,
     },
     "storage": {
+        "brainstore_locks_s3_path": "Sets the prefix of the lock-expiry lifecycle rule, which isn't a policy document.",
         "brainstore_s3_bucket_retention_days": NO_POLICY,
         "create_brainstore_s3_bucket": "False removes the Brainstore bucket and its policy.",
         "custom_tags": TAGS,
