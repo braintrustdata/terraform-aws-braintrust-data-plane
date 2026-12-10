@@ -97,7 +97,7 @@ On a stack set up as above, the plan shows:
 
 No API ECS, gateway, Brainstore, database, or Redis resources are replaced.
 
-If your stack runs older Braintrust services than v8 pins (v2.26.0), the plan also moves them to that version. That updates the API ECS and gateway task definitions and the Brainstore launch templates, so the API and gateway services roll and the Brainstore instances are replaced, as in any version upgrade. Budget the time and temporary capacity for that rollout.
+If your stack runs older Braintrust services than v8 pins (v2.27.0), the plan also moves them to that version. That updates the API ECS and gateway task definitions and the Brainstore launch templates, so the API and gateway services roll and the Brainstore instances are replaced, as in any version upgrade. Budget the time and temporary capacity for that rollout.
 
 CloudFront `/v1/proxy` always routes to the private gateway, never to the API ECS load balancer.
 
@@ -113,7 +113,7 @@ These are in-place updates. None of them replaces a resource, republishes a Lamb
 
 ### The quarantine invoke role is removed
 
-With quarantine on, the API role already has `lambda:InvokeFunction` on functions tagged `BraintrustQuarantine = true`, through `<deployment_name>-APIHandlerQuarantinePolicy`. From Braintrust services v2.26.0, the API invokes quarantined functions with its own credentials and no longer assumes `<deployment_name>-QuarantineInvokeRole`. v8 pins v2.26.0, so the plan destroys these:
+With quarantine on, the API role already has `lambda:InvokeFunction` on functions tagged `BraintrustQuarantine = true`, through `<deployment_name>-APIHandlerQuarantinePolicy`. From Braintrust services v2.26.0, the API invokes quarantined functions with its own credentials and no longer assumes `<deployment_name>-QuarantineInvokeRole`. v8 pins v2.27.0, so the plan destroys these:
 
 - `<deployment_name>-QuarantineInvokeRole`, its inline policy `<deployment_name>-QuarantineInvokeRolePolicy`, and its `aws_iam_role_policies_exclusive`, at their v7 addresses under `module.services_common`.
 - The `QUARANTINE_INVOKE_ROLE` environment variable on the API ECS task definition and the QuarantineWarmup Lambda.
