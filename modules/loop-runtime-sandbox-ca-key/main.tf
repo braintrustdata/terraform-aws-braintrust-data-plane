@@ -1,3 +1,9 @@
+locals {
+  common_tags = merge({
+    BraintrustDeploymentName = var.deployment_name
+  }, var.custom_tags)
+}
+
 data "aws_caller_identity" "current" {
   count = var.create_key ? 1 : 0
 }
@@ -29,7 +35,6 @@ resource "aws_kms_key" "sandbox_ca" {
   }
 
   tags = merge({
-    Name                     = "${var.deployment_name}-loop-sandbox-ca"
-    BraintrustDeploymentName = var.deployment_name
-  }, var.custom_tags)
+    Name = "${var.deployment_name}-loop-sandbox-ca"
+  }, local.common_tags)
 }
