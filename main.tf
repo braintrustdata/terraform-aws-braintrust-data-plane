@@ -392,6 +392,7 @@ module "storage" {
   brainstore_s3_bucket_retention_days            = var.brainstore_s3_bucket_retention_days
   create_sandbox_filesystems_bucket              = local.create_sandbox_service
   sandbox_checkpoint_retention_days              = var.sandbox_checkpoint_retention_days
+  brainstore_locks_s3_path                       = var.brainstore_locks_s3_path
   s3_additional_allowed_origins                  = var.s3_additional_allowed_origins
   s3_code_bundle_additional_allowed_origins      = var.s3_code_bundle_additional_allowed_origins
   s3_lambda_responses_additional_allowed_origins = var.s3_lambda_responses_additional_allowed_origins
