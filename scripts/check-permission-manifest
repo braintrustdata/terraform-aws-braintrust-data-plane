@@ -241,6 +241,9 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "permissions_boundary_arn": BOUNDARY,
         "vpc_cidr": NO_POLICY,
     },
+    "loop-runtime-sandbox-ca-key": {
+        "custom_tags": TAGS,
+    },
     "remote-support": {
         "custom_tags": TAGS,
         "lambda_function_arns": "Goes into the bastion user data, not a policy.",
