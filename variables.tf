@@ -838,6 +838,31 @@ variable "enable_loop_runtime" {
   }
 }
 
+variable "create_loop_runtime_sandbox_ca_key" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Create a dedicated KMS wrapping key for Loop sandbox CAs. The key is managed independently of enable_loop_runtime and has prevent_destroy, so changing this back to false fails the plan. Keep it managed while checkpoints encrypted with it can be restored. See the Loop runtime section of the README to stop managing the key."
+
+  validation {
+    condition     = !(var.create_loop_runtime_sandbox_ca_key && var.existing_loop_runtime_sandbox_ca_kms_key != null)
+    error_message = "Set either create_loop_runtime_sandbox_ca_key or existing_loop_runtime_sandbox_ca_kms_key, not both."
+  }
+}
+
+variable "existing_loop_runtime_sandbox_ca_kms_key" {
+  description = "Existing caller-owned symmetric KMS key that wraps Loop sandbox CAs. Use it instead of create_loop_runtime_sandbox_ca_key. The module does not change or delete this key. The Loop task role may use it only with the braintrust-sandbox-ca encryption context."
+  type = object({
+    arn = string
+  })
+  default = null
+
+  validation {
+    condition     = var.existing_loop_runtime_sandbox_ca_kms_key == null ? true : can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+$", var.existing_loop_runtime_sandbox_ca_kms_key.arn))
+    error_message = "existing_loop_runtime_sandbox_ca_kms_key.arn must be the full ARN of a dedicated symmetric KMS key."
+  }
+}
+
 variable "enable_sandbox_service" {
   type        = bool
   default     = true
@@ -1015,6 +1040,12 @@ variable "loop_runtime_extra_env_vars" {
   type        = map(string)
   description = "Extra environment variables for the Loop runtime container."
   default     = {}
+  nullable    = false
+
+  validation {
+    condition     = !contains(keys(var.loop_runtime_extra_env_vars), "LOOP_SANDBOX_CA_KMS_KEY")
+    error_message = "Set the sandbox CA key with create_loop_runtime_sandbox_ca_key or existing_loop_runtime_sandbox_ca_kms_key, not LOOP_SANDBOX_CA_KMS_KEY, so the Loop task role is granted use of the key."
+  }
 }
 
 variable "loop_runtime_microvm_minimum_memory_mib" {

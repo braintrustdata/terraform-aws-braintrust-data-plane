@@ -124,7 +124,13 @@ PROFILE_FILES = [
             Profile("iam_standalone_caller_resources", "iam"),
         ],
     ),
-    GenerationFile("kms.tftest.hcl", [Profile("kms_key_policy", "kms")]),
+    GenerationFile(
+        "kms.tftest.hcl",
+        [
+            Profile("kms_key_policy", "kms"),
+            Profile("loop_runtime_sandbox_ca_key_policy", "loop-runtime-sandbox-ca-key"),
+        ],
+    ),
     GenerationFile("storage.tftest.hcl", [Profile("storage_bucket_policies", "storage")]),
     GenerationFile(
         "vpc.tftest.hcl",
@@ -234,6 +240,9 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "microvm_suspended_duration_seconds": NO_POLICY,
         "permissions_boundary_arn": BOUNDARY,
         "vpc_cidr": NO_POLICY,
+    },
+    "loop-runtime-sandbox-ca-key": {
+        "custom_tags": TAGS,
     },
     "remote-support": {
         "custom_tags": TAGS,

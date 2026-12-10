@@ -45,6 +45,13 @@ run "lambda_only_has_no_service_setup" {
     condition     = length(jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions)) == 1 && length(aws_ecs_task_definition.loop_runtime.volume) == 0 && length(aws_eks_access_entry.sandbox_worker_nodes) == 0 && !contains(keys(local.merged_env_vars), "EXO_SANDBOX_SERVICE_DNS_URL")
     error_message = "Lambda-only tasks must retain their container and omit TLS and EKS access."
   }
+  assert {
+    condition = length(aws_iam_role_policy.sandbox_ca_kms_access) == 0 && !contains(keys(local.merged_env_vars), "LOOP_SANDBOX_CA_KMS_KEY") && length([
+      for statement in jsondecode(aws_iam_role_policy.code_bundle_access.policy).Statement : statement
+      if contains(statement.Action, "s3:DeleteObject")
+    ]) == 0
+    error_message = "Without a sandbox CA key, Loop must get no CA key access and no CA object deletion."
+  }
 }
 
 run "service_uses_tls_private_egress_and_scoped_discovery" {
@@ -53,6 +60,9 @@ run "service_uses_tls_private_egress_and_scoped_discovery" {
     source = "./modules/loop-runtime-ecs"
   }
   variables {
+    sandbox_ca_kms_key = {
+      arn = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222"
+    }
     sandbox_service = {
       endpoint              = "https://nodes.bt-test.sandbox.internal:9400"
       image                 = "public.ecr.aws/braintrust/codex-runtime:test"
@@ -74,6 +84,29 @@ run "service_uses_tls_private_egress_and_scoped_discovery" {
   assert {
     condition     = aws_eks_access_entry.sandbox_worker_nodes[0].kubernetes_groups == toset(["braintrust:sandbox-worker-node-readers"]) && aws_eks_access_entry.sandbox_worker_nodes[0].cluster_name == var.sandbox_service.cluster_name && aws_ecs_task_definition.loop_runtime.task_role_arn == aws_eks_access_entry.sandbox_worker_nodes[0].principal_arn
     error_message = "ECS must wait for its scoped Kubernetes node-reader identity."
+  }
+  assert {
+    condition = (
+      local.merged_env_vars.LOOP_SANDBOX_CA_KMS_KEY == var.sandbox_ca_kms_key.arn &&
+      one(aws_iam_role_policy.sandbox_ca_kms_access).role == aws_iam_role.task.id &&
+      one(jsondecode(one(aws_iam_role_policy.sandbox_ca_kms_access).policy).Statement) == {
+        Sid      = "AllowUseSandboxCaKey"
+        Effect   = "Allow"
+        Action   = ["kms:GenerateDataKey", "kms:Decrypt"]
+        Resource = var.sandbox_ca_kms_key.arn
+        Condition = {
+          Null = { "kms:EncryptionContext:braintrust-sandbox-ca" = "false" }
+        }
+      }
+    )
+    error_message = "Only the Loop task role may directly use the configured sandbox CA key with its encryption context."
+  }
+  assert {
+    condition = [
+      for statement in jsondecode(aws_iam_role_policy.code_bundle_access.policy).Statement : statement.Resource
+      if contains(statement.Action, "s3:DeleteObject")
+    ] == [["${var.code_bundle_bucket_arn}/exo/sandbox-tls-authorities/*"]]
+    error_message = "Loop must only be able to delete CA objects from the code-bundle bucket."
   }
 }
 

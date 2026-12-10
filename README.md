@@ -311,6 +311,33 @@ Loop connects to MicroVM endpoints through an interface VPC endpoint in the main
 The endpoint policy allows connections only to MicroVMs in the deployment account.
 The public MicroVM endpoint remains available because AWS does not support its removal.
 
+### Sandbox CA key
+
+A compatible Loop runtime wraps sandbox certificate authorities with a dedicated KMS key, so it can restore a checkpoint with its original CA.
+Either let the module create the key, or supply your own:
+
+```hcl
+create_loop_runtime_sandbox_ca_key = true
+# or
+existing_loop_runtime_sandbox_ca_kms_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/..." }
+```
+
+The Loop task role may use the key only with the `braintrust-sandbox-ca` encryption context.
+With a key set, it may also delete objects under `exo/sandbox-tls-authorities/` in the code-bundle bucket.
+Don't set `LOOP_SANDBOX_CA_KMS_KEY` in `loop_runtime_extra_env_vars`; the module rejects it because that path grants no key access.
+
+The module-created key lives independently of `enable_loop_runtime` and has `prevent_destroy`.
+Changing `create_loop_runtime_sandbox_ca_key` back to `false` fails the plan, because deleting the key makes checkpoints that depend on it unrestorable.
+To keep the same key but manage it yourself, set `create_loop_runtime_sandbox_ca_key = false` and `existing_loop_runtime_sandbox_ca_kms_key` to the key's ARN, and remove the key from state before you plan:
+
+```bash
+terraform state rm 'module.braintrust-data-plane.module.loop_runtime_sandbox_ca_key.aws_kms_key.sandbox_ca[0]'
+```
+
+Use the module name from your configuration in place of `braintrust-data-plane`.
+The key stays in AWS after removal from state.
+Schedule its deletion in KMS only after no checkpoint needs it.
+
 ### Sandbox isolation
 
 The module creates a dedicated sandbox VPC with no outbound route.
