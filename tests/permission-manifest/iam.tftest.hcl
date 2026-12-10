@@ -238,6 +238,7 @@ run "iam_managed_ecs_mode" {
     enable_quarantine_vpc                      = true
     enable_quarantine_pruner                   = true
     enable_brainstore_ec2_ssm                  = true
+    enable_brainstore_ecs                      = true
     brainstore_enable_export                   = true
     diagnostics_transcript_log_group_name      = "/braintrust-byoc/bt-manifest/diagnostics"
     custom_ca_bundle_secret_arn                = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:custom-ca-bundle-AbCdEf"

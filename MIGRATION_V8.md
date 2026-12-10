@@ -147,7 +147,7 @@ On a stack set up as above, the plan shows:
 
 Removing the old ingress paths leaves the existing ECS services, load balancers, database and Redis cluster in place.
 
-If your stack runs older Braintrust services than v8 pins (v2.26.0), the plan also moves them to that version. That updates the API ECS and gateway task definitions and the Brainstore launch templates, so the API and gateway services roll and the Brainstore instances are replaced, as in any version upgrade. Budget the time and temporary capacity for that rollout.
+If your stack runs older Braintrust services than v8 pins (v2.27.0), the plan also moves them to that version. That updates the API ECS and gateway task definitions and the Brainstore launch templates, so the API and gateway services roll and the Brainstore instances are replaced, as in any version upgrade. Budget the time and temporary capacity for that rollout.
 
 CloudFront `/v1/proxy` always routes to the private gateway, never to the API ECS load balancer.
 
@@ -900,6 +900,16 @@ New required inputs, each taking the matching output of `modules/iam`:
 | `brainstore-ec2` | `instance_profile_arn`, replacing `brainstore_iam_role_name`. The module no longer creates the instance profile or the Redis secret policy. |
 
 `modules/iam` itself has new required inputs, `region` and `account_id`, and new optional inputs, `iam_owner`, `override_iam_names`, `existing_iam`, `use_postgres_connection_override` and `postgres_connection_override_credentials_secret_arn`. The two required ones keep a standalone run's policy scopes from depending on whose credentials it uses, and a check fails if either differs from the provider's. The `storage` module has a new `manage_s3_bucket_policies` input, and the `services` module has a new `manage_lambda_permissions` input. Both default to `true`, and the root module sets both from `create_iam`.
+
+`loop-runtime-ecs` replaces the required `sandbox_egress_gateway_target_group_arn` string with the required `sandbox_egress_gateway_target_group_arns` map, keyed by sandbox backend. To keep Lambda MicroVMs, pass your existing ARN as a one-entry map:
+
+```hcl
+sandbox_egress_gateway_target_group_arns = {
+  "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm.egress_gateway_target_group_arn
+}
+```
+
+The module also has two new optional inputs: `sandbox_service`, which selects Sandbox Service, and `create_sandbox_task_role_policy`, which keeps the MicroVM task policy while the MicroVMs still exist. Leave both unset to keep the v7 behavior.
 
 Removed inputs, which now belong to `modules/iam` or are gone:
 

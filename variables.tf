@@ -868,7 +868,7 @@ variable "create_loop_runtime_microvm" {
 variable "sandbox_worker_instance_types" {
   type        = list(string)
   default     = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
-  description = "Sandbox worker instance types with local NVMe and nested virtualization, in EKS launch priority order. Availability depends on region and AZ."
+  description = "Sandbox worker instance types with local NVMe and nested virtualization (c8id, m8id or r8id), in EKS launch priority order. Availability depends on region and AZ; for example, eu-west-1 offers m8id and r8id but not c8id."
 }
 
 variable "sandbox_checkpoint_retention_days" {
@@ -933,7 +933,7 @@ variable "sandbox_service_existing_private_subnet_3_id" {
 
 variable "loop_runtime_version_override" {
   type        = string
-  description = "Override the shared Loop Runtime and sandbox release tag, including Sandbox Service images, chart and bootstrap when enabled, or the Lambda MicroVM guest otherwise. Restricted sandbox egress requires Loop runtime 2.16.0 or later. Null uses the module's default version."
+  description = "Override the release tag for Loop Runtime and the Lambda MicroVM guest. Sandbox Service artifacts are pinned in modules/sandbox-service/VERSIONS.json and do not follow this override. Restricted sandbox egress requires Loop runtime 2.16.0 or later. Null uses the module's default version."
   default     = null
 }
 
@@ -1927,7 +1927,7 @@ variable "brainstore_instance_type" {
 variable "brainstore_legacy_filesystem_tuning" {
   type        = bool
   description = "Preserve legacy ext4 formatting, mount options, and kernel settings. Set to false to enable XFS and tuned writeback and reclaim settings for Brainstore EC2 nodes."
-  default     = true
+  default     = false
 }
 
 variable "brainstore_instance_count" {
@@ -2320,6 +2320,77 @@ variable "brainstore_cache_file_size_fast_reader" {
   type        = string
   description = "Optional. Override the cache file size for fast reader nodes (e.g., '50gb'). If not set, automatically calculates 90% of the ephemeral storage size."
   default     = null
+}
+
+variable "enable_brainstore_burst_readers" {
+  type        = bool
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Not supported with external EKS or create_iam = false."
+  default     = false
+
+  validation {
+    condition     = !var.enable_brainstore_burst_readers || !var.use_deployment_mode_external_eks
+    error_message = "enable_brainstore_burst_readers is not supported with use_deployment_mode_external_eks = true."
+  }
+
+  validation {
+    condition     = !var.enable_brainstore_burst_readers || var.override_brainstore_iam_role_trust_policy == null
+    error_message = "enable_brainstore_burst_readers is not supported with override_brainstore_iam_role_trust_policy: the burst readers' ECS tasks must be able to assume the Brainstore role."
+  }
+}
+
+variable "brainstore_burst_reader_instance_type" {
+  type        = string
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Host instance type (Graviton with local NVMe)."
+  default     = "m7gd.8xlarge"
+}
+
+variable "brainstore_burst_reader_min_count" {
+  type        = number
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Minimum burst reader tasks, one per host."
+  default     = 2
+
+  validation {
+    condition     = var.brainstore_burst_reader_min_count >= 1
+    error_message = "brainstore_burst_reader_min_count must be at least 1."
+  }
+}
+
+variable "brainstore_burst_reader_max_count" {
+  type        = number
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Maximum burst reader tasks, one per host."
+  default     = 10
+
+  validation {
+    condition     = var.brainstore_burst_reader_max_count >= var.brainstore_burst_reader_min_count
+    error_message = "brainstore_burst_reader_max_count must be at least brainstore_burst_reader_min_count."
+  }
+}
+
+variable "brainstore_burst_reader_alb_idle_timeout" {
+  type        = number
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Idle timeout in seconds for the burst reader ALB."
+  default     = 900
+}
+
+variable "brainstore_burst_reader_deregistration_delay" {
+  type        = number
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Seconds the burst reader ALB drains a stopping task."
+  default     = 35
+}
+
+variable "brainstore_burst_reader_extra_env_vars" {
+  type        = map(string)
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Extra non-secret environment variables for the burst readers."
+  default     = {}
+}
+
+variable "brainstore_burst_reader_extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Extra ECS secrets for the burst readers. valueFrom is a Secrets Manager ARN, optionally pinned as ARN:::version-id. The secret must use the deployment KMS key or the default Secrets Manager key."
+  default     = []
 }
 
 variable "service_extra_env_vars" {

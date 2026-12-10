@@ -32,12 +32,7 @@ output "worker_node_group_name" {
 
 output "sandbox_image" {
   description = "Sandbox Service guest image pinned with the chart and service release."
-  value       = local.versions["sandbox-image"]
-}
-
-output "chart_object_arn" {
-  description = "Pinned chart object for S3 endpoint policies, available before the cluster is created."
-  value       = "arn:${data.aws_partition.current.partition}:s3:::${local.release_chart[0]}/${local.versions["chart-key"]}"
+  value       = local.sandbox_image
 }
 
 output "private_subnet_ids" {

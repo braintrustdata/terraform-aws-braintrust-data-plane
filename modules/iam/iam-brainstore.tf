@@ -31,6 +31,17 @@ resource "aws_iam_role" "brainstore" {
           Action = "sts:AssumeRole"
         }
       ],
+      # ECS task trust relationship (Brainstore on ECS)
+      var.enable_brainstore_ecs ? [
+        {
+          Sid    = "AllowECSTasksAssumeRole"
+          Effect = "Allow"
+          Principal = {
+            Service = "ecs-tasks.amazonaws.com"
+          }
+          Action = "sts:AssumeRole"
+        }
+      ] : [],
       # IRSA trust relationship (cluster ARN is required)
       var.enable_eks_irsa && var.eks_cluster_arn != null ? [
         {
@@ -300,6 +311,13 @@ resource "aws_iam_role_policy_attachment" "brainstore_ssm" {
 
   role       = aws_iam_role.brainstore[0].name
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_role_policy_attachment" "brainstore_ecs_container_instance" {
+  count = var.create_iam && var.enable_brainstore_ecs ? 1 : 0
+
+  role       = aws_iam_role.brainstore[0].name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role"
 }
 
 resource "aws_iam_role_policy_attachment" "brainstore_additional_policy" {

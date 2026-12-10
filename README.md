@@ -66,7 +66,7 @@ The manifest doesn't cover everything that grants access to your account. It lea
 | `${role:<key>}` | A role the module creates. |
 | `${binding:<name>}` | A value AWS assigns at apply time that isn't a module input, such as a bucket or log group the module creates. |
 
-Two `${input:...}` placeholders aren't exactly what you set. `${input:brainstore_locks_s3_path}` is that path without its leading slash, so the default `/locks` shows up as `locks`. `${input:sandbox_service_chart_object_arn}` is the Sandbox Service chart that the release pins in a Braintrust bucket, which the root module passes to the VPC module, not a value you supply.
+One `${input:...}` placeholder isn't exactly what you set. `${input:brainstore_locks_s3_path}` is that path without its leading slash, so the default `/locks` shows up as `locks`.
 
 **Note** - An `arn:aws:` in the manifest marks a hardcoded partition. The generator uses a mock partition, so every ARN the module builds from the real one shows `arn:${input:partition}:`, and the literal `arn:aws:` ones are the places that would need a change to support GovCloud or China.
 
@@ -359,12 +359,11 @@ Sandbox Service is an optional private EKS worker fleet. Loop Runtime stays on
 ECS. This module requires AWS provider 6.37.0 or later; run `terraform init -upgrade`
 when upgrading an older provider lock.
 
-Sandbox Service follows the same release version as Loop Runtime. The module's
-normal release pins select the default; `loop_runtime_version_override` overrides
-both together. The worker image, guest image and chart are resolved from that
-release's published metadata, without a separate Sandbox Service pin. The
-installer is part of this module; its Helm and Python dependency pins live in
-`modules/sandbox-service/installer/VERSIONS.json`.
+The Sandbox Service worker image, guest image and chart are pinned together in
+`modules/sandbox-service/VERSIONS.json`. Workers only prewarm a digest-pinned
+guest image, so `lock_versions` also records the `codex-runtime` digest of the release. `loop_runtime_version_override` doesn't
+change them. The installer is part of this module; its Helm and Python dependency
+pins live in `modules/sandbox-service/installer/VERSIONS.json`.
 Use compatible API and Loop versions when overriding release versions.
 
 Three flags control the sandbox backend. Each has one job, and they have no
@@ -428,7 +427,9 @@ unchanged in existing VPCs.
 
 The default workers use `c8id` instances with nested virtualization and local
 NVMe storage. EKS tries the configured types in order, and the default starts
-with `c8id.2xlarge`; the larger sizes are capacity fallbacks. This adds EKS, EC2 and interface endpoint costs. Filesystem
+with `c8id.2xlarge`; the larger sizes are capacity fallbacks. Regions without
+`c8id`, such as eu-west-1, can set `sandbox_worker_instance_types` to `m8id` or
+`r8id` sizes, which have the same features. This adds EKS, EC2 and interface endpoint costs. Filesystem
 checkpoints use a dedicated private S3 bucket owned by deployment storage. The
 bucket exists only while Loop and `create_sandbox_service` are on; Lambda
 MicroVMs do not use it. It has no force-delete setting, so removing the fleet
