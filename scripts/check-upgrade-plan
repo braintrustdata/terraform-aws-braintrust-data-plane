@@ -55,7 +55,6 @@ import argparse
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -221,13 +220,7 @@ def expected_plan_runs(directory: Path) -> set[str]:
 
 def load_allow_lists() -> dict[str, list[dict]]:
     allow_lists = {}
-    parent_already_v8 = (os.environ.get("UPGRADE_PARENT_BRANCH") or os.environ.get("GITHUB_BASE_REF")) == "next/v8"
     for run_name, path in ALLOW_LISTS.items():
-        if parent_already_v8 and path != RELEASE_ALLOW_LIST:
-            # The parent already includes the v8 migration. Require a no-op plan
-            # against it and still check the full migration from the v7 release.
-            allow_lists[run_name] = []
-            continue
         entries = json.loads(path.read_text())["allowed_changes"]
         for entry in entries:
             missing = {"address", "actions", "reason"} - entry.keys()
