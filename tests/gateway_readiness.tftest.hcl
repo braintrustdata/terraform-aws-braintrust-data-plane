@@ -56,6 +56,14 @@ run "gateway_waits_for_healthy_deployment" {
     error_message = "Gateway keep-alive must be 60 seconds longer than the configured ALB idle timeout."
   }
   assert {
+    condition = tonumber(one([
+      for env in jsondecode(aws_ecs_task_definition.gateway.container_definitions)[0].environment : env.value
+      if env.name == "GATEWAY_KEEP_ALIVE_SECONDS"
+    ])) == var.alb_idle_timeout + 60
+    error_message = "Gateway keep-alive must be 60 seconds longer than the configured ALB idle timeout."
+  }
+
+  assert {
     condition = alltrue([
       for env in jsondecode(aws_ecs_task_definition.gateway.container_definitions)[0].environment :
       env.name != "BRAINTRUST_API_URL"
@@ -96,3 +104,4 @@ run "explicit_keep_alive_override_wins" {
     }
   }
 }
+
