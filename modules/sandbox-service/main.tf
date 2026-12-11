@@ -8,9 +8,14 @@ locals {
   # Firecracker workers refuse prewarm images that aren't digest-pinned, so
   # lock_versions records the guest's digest for the same release.
   versions      = jsondecode(file("${path.module}/VERSIONS.json"))
-  version_tag   = local.versions["sandbox-service"]
-  chart_version = trimprefix(local.version_tag, "v")
-  sandbox_image = "public.ecr.aws/braintrust/codex-runtime@${local.versions["codex-runtime"]}"
+  chart_version = trimprefix(local.versions["sandbox-service"], "v")
+  # version_override moves the worker and guest images, like the other
+  # services' overrides; the chart stays on the pinned release. An override's
+  # guest digest is looked up on ECR Public (guest.tf).
+  version_override = var.version_override == null ? null : (trimspace(var.version_override) == "" ? null : trimspace(var.version_override))
+  version_tag      = coalesce(local.version_override, local.versions["sandbox-service"])
+  guest_digest     = local.version_override == null ? local.versions["codex-runtime"] : data.http.guest_manifest[0].response_headers["Docker-Content-Digest"]
+  sandbox_image    = "public.ecr.aws/braintrust/codex-runtime@${local.guest_digest}"
   # Installer tooling pins, matching the GKE module's VERSIONS.json convention.
   installer_versions = jsondecode(file("${path.module}/installer/VERSIONS.json"))
   # The release installer runs only during applies, so it and its Secrets

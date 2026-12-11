@@ -687,6 +687,7 @@ module "sandbox_service" {
   monitoring_telemetry                  = var.monitoring_telemetry
   internal_observability_enabled        = local.enable_internal_observability
   internal_observability_env_name       = var.internal_observability_env_name
+  version_override                      = var.loop_runtime_version_override
 }
 
 locals {
