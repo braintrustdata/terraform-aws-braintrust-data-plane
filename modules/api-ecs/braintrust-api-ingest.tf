@@ -59,7 +59,7 @@ resource "aws_ecs_service" "braintrust_api_ingest" {
   }
 
   network_configuration {
-    subnets          = concat(var.private_subnet_ids, var.ingest_additional_subnet_ids)
+    subnets          = length(var.ingest_private_subnet_ids) > 0 ? var.ingest_private_subnet_ids : var.private_subnet_ids
     security_groups  = [var.task_security_group_id]
     assign_public_ip = false
   }

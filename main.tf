@@ -931,9 +931,9 @@ module "api_ecs" {
   quarantine_proxy_url                = var.enable_private_dataplane ? null : local.api_ecs_quarantine_proxy_url
 
   # Networking
-  vpc_id                       = local.main_vpc_id
-  private_subnet_ids           = local.main_vpc_private_subnet_ids
-  ingest_additional_subnet_ids = var.create_vpc && length(var.vpc_ingest_secondary_cidrs) > 0 ? module.main_vpc[0].ingest_private_subnet_ids : []
+  vpc_id                    = local.main_vpc_id
+  private_subnet_ids        = local.main_vpc_private_subnet_ids
+  ingest_private_subnet_ids = var.create_vpc && length(var.vpc_ingest_secondary_cidrs) > 0 ? module.main_vpc[0].ingest_private_subnet_ids : []
   authorized_security_groups = merge(
     var.enable_private_dataplane ? {} : {
       "API"        = module.services_common.api_security_group_id

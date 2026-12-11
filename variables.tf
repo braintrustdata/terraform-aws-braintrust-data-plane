@@ -143,7 +143,7 @@ variable "vpc_cidr" {
 variable "vpc_ingest_secondary_cidrs" {
   type        = set(string)
   default     = []
-  description = "Secondary private IPv4 CIDRs for the managed main VPC. Each block adds three private ingest subnets, one per API availability zone."
+  description = "Secondary private IPv4 CIDRs for the managed main VPC. Each block creates three dedicated private subnets, one per API availability zone. When set, ingest ECS tasks use these subnets exclusively."
 
   validation {
     condition = length(var.vpc_ingest_secondary_cidrs) <= 4 && alltrue([

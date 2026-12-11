@@ -234,15 +234,15 @@ run "ingest_subnets_have_private_routes_and_endpoints" {
   module { source = "./modules/vpc" }
 
   variables {
-    ingest_secondary_cidrs              = ["10.176.0.0/20"]
+    ingest_secondary_cidrs              = ["10.176.0.0/19"]
     create_secrets_manager_vpc_endpoint = true
   }
 
   assert {
     condition = toset([for subnet in aws_subnet.ingest : "${subnet.cidr_block}:${subnet.availability_zone}"]) == toset([
-      "10.176.0.0/22:us-east-1a",
-      "10.176.4.0/22:us-east-1b",
-      "10.176.8.0/22:us-east-1c",
+      "10.176.0.0/21:us-east-1a",
+      "10.176.8.0/21:us-east-1b",
+      "10.176.16.0/21:us-east-1c",
     ])
     error_message = "The secondary block must provide a distinct private subnet in each API availability zone."
   }
@@ -253,7 +253,7 @@ run "ingest_subnets_have_private_routes_and_endpoints" {
   }
 
   assert {
-    condition     = contains(one(aws_security_group.vpc_endpoints_tls[0].ingress).cidr_blocks, "10.176.0.0/20")
+    condition     = contains(one(aws_security_group.vpc_endpoints_tls[0].ingress).cidr_blocks, "10.176.0.0/19")
     error_message = "Tasks in the secondary CIDR must reach Secrets Manager through the VPC endpoint."
   }
 }

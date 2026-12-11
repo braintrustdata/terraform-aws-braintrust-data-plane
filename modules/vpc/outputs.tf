@@ -29,7 +29,7 @@ output "private_subnet_3_id" {
 }
 
 output "ingest_private_subnet_ids" {
-  description = "Additional private subnet IDs for the ingest API."
+  description = "Dedicated private subnet IDs for ingest API tasks."
   value       = [for subnet in aws_subnet.ingest : subnet.id]
   depends_on  = [aws_route_table_association.ingest, aws_security_group.vpc_endpoints_tls]
 }

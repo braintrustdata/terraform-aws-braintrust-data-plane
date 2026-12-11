@@ -90,7 +90,7 @@ run "writer_without_fast_reader_plans" {
 run "ingest_secondary_cidr_reaches_managed_vpc" {
   command = plan
   variables {
-    vpc_ingest_secondary_cidrs = ["10.176.0.0/20"]
+    vpc_ingest_secondary_cidrs = ["10.176.0.0/19"]
   }
 
   assert {

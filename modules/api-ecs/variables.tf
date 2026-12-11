@@ -222,10 +222,10 @@ variable "braintrust_api_event_loop_delay_autoscaling" {
   }
 }
 
-variable "ingest_additional_subnet_ids" {
+variable "ingest_private_subnet_ids" {
   type        = list(string)
   default     = []
-  description = "Private subnets to add to the ingest API service's network configuration."
+  description = "Dedicated private subnets for ingest API tasks. When empty, ingest uses the shared private subnets."
 }
 
 variable "braintrust_api_ingest_cpu" {
