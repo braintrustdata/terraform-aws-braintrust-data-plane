@@ -1355,17 +1355,6 @@ variable "braintrust_api_event_loop_delay_autoscaling" {
   default = {}
 }
 
-variable "braintrust_api_ingest_web_concurrency" {
-  type        = number
-  default     = null
-  description = "Node HTTP workers per ingest API task. When unset, use the shared API environment or application default."
-
-  validation {
-    condition     = var.braintrust_api_ingest_web_concurrency == null ? true : var.braintrust_api_ingest_web_concurrency >= 1 && floor(var.braintrust_api_ingest_web_concurrency) == var.braintrust_api_ingest_web_concurrency
-    error_message = "braintrust_api_ingest_web_concurrency must be a positive integer."
-  }
-}
-
 variable "braintrust_api_ingest_cpu" {
   description = "CPU units for the braintrust-api-ingest ECS task definition."
   type        = number
@@ -1589,6 +1578,12 @@ variable "braintrust_api_extra_env_vars" {
     ]))) == 0
     error_message = "Do not set secret-shaped keys in braintrust_api_extra_env_vars. Use braintrust_api_extra_secrets for consumer secrets, or brainstore_license_key / existing_brainstore_license_key_secret for the license."
   }
+}
+
+variable "braintrust_api_ingest_extra_env_vars" {
+  description = "Extra non-secret environment variables for ingest API ECS tasks. Overrides shared API environment variables."
+  type        = map(string)
+  default     = {}
 }
 
 variable "braintrust_api_extra_secrets" {

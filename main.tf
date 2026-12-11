@@ -885,7 +885,6 @@ module "api_ecs" {
   braintrust_api_event_loop_utilization_autoscaling            = var.braintrust_api_event_loop_utilization_autoscaling
   braintrust_api_event_loop_delay_autoscaling                  = var.braintrust_api_event_loop_delay_autoscaling
   braintrust_api_ingest_cpu                                    = var.braintrust_api_ingest_cpu
-  ingest_web_concurrency                                       = var.braintrust_api_ingest_web_concurrency
   braintrust_api_ingest_memory                                 = var.braintrust_api_ingest_memory
   braintrust_api_ingest_min_count                              = var.braintrust_api_ingest_min_count
   braintrust_api_ingest_max_count                              = var.braintrust_api_ingest_max_count
@@ -916,7 +915,8 @@ module "api_ecs" {
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
   } : {})
-  extra_secrets = var.braintrust_api_extra_secrets
+  ingest_extra_env_vars = var.braintrust_api_ingest_extra_env_vars
+  extra_secrets         = var.braintrust_api_extra_secrets
 
   # Quarantine VPC
   use_quarantine_vpc = var.enable_quarantine_vpc

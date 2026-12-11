@@ -186,7 +186,7 @@ run "ingest_capacity_overrides_are_isolated" {
   variables {
     brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
     extra_env_vars                    = { WEB_CONCURRENCY = "2" }
-    ingest_web_concurrency            = 4
+    ingest_extra_env_vars             = { WEB_CONCURRENCY = "4" }
     ingest_additional_subnet_ids      = ["subnet-0123456789abcdef2"]
   }
 
@@ -196,7 +196,7 @@ run "ingest_capacity_overrides_are_isolated" {
       local.api_service_env_vars["braintrust-api"].WEB_CONCURRENCY == "2" &&
       local.api_service_env_vars["braintrust-api-background"].WEB_CONCURRENCY == "2"
     )
-    error_message = "The worker override must take precedence only for ingest."
+    error_message = "Extra ingest environment variables must override the shared setting for ingest only."
   }
 
   assert {
@@ -207,4 +207,15 @@ run "ingest_capacity_overrides_are_isolated" {
     )
     error_message = "Only the ingest service may launch tasks in the additional subnets."
   }
+}
+
+run "rejects_secret_in_ingest_extra_env_vars" {
+  command = plan
+  module { source = "./modules/api-ecs" }
+  variables {
+    brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+    ingest_extra_env_vars             = { PG_URL = "prohibited" }
+  }
+
+  expect_failures = [var.ingest_extra_env_vars]
 }
