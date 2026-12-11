@@ -1,3 +1,5 @@
+mock_provider "http" {}
+
 mock_provider "aws" {
   source = "./tests/mocks/aws"
   mock_data "aws_partition" {
@@ -343,4 +345,71 @@ run "rejects_shared_application_subnet" {
     private_subnet_ids = ["subnet-main-one", "subnet-two", "subnet-three"]
   }
   expect_failures = [var.private_subnet_ids]
+}
+
+run "version_override_moves_worker_and_guest_images" {
+  command = plan
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    version_override = "0123456789abcdef0123456789abcdef01234567"
+  }
+  override_data {
+    target = data.http.guest_token[0]
+    values = { status_code = 200, response_body = "{\"token\":\"test\"}" }
+  }
+  override_data {
+    target = data.http.guest_manifest[0]
+    values = {
+      status_code      = 200
+      response_headers = { "Docker-Content-Digest" = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+    }
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_lambda_invocation.release.input).helm_values.image == "public.ecr.aws/braintrust/sandbox-service:0123456789abcdef0123456789abcdef01234567" &&
+      output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" &&
+      jsondecode(aws_lambda_invocation.release.input).chart_version == trimprefix(jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"], "v")
+    )
+    error_message = "version_override must move the worker image and the digest-pinned guest, and leave the chart on the pinned release."
+  }
+}
+
+run "empty_version_override_uses_the_pinned_release" {
+  command = plan
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    version_override = ""
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_lambda_invocation.release.input).helm_values.image == "public.ecr.aws/braintrust/sandbox-service:${jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"]}" &&
+      output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime@${jsondecode(file("modules/sandbox-service/VERSIONS.json"))["codex-runtime"]}"
+    )
+    error_message = "An empty version_override must use VERSIONS.json."
+  }
+}
+
+run "version_override_requires_a_published_guest" {
+  command = plan
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    version_override = "v0.0.0-missing"
+  }
+  override_data {
+    target = data.http.guest_token[0]
+    values = { status_code = 200, response_body = "{\"token\":\"test\"}" }
+  }
+  override_data {
+    target = data.http.guest_manifest[0]
+    values = { status_code = 404, response_headers = {} }
+  }
+  expect_failures = [data.http.guest_manifest[0]]
 }

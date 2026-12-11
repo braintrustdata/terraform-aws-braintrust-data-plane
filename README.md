@@ -388,8 +388,10 @@ when upgrading an older provider lock.
 
 The Sandbox Service worker image, guest image and chart are pinned together in
 `modules/sandbox-service/VERSIONS.json`. Workers only prewarm a digest-pinned
-guest image, so `lock_versions` also records the `codex-runtime` digest of the release. `loop_runtime_version_override` doesn't
-change them. The installer is part of this module; its Helm and Python dependency
+guest image, so `lock_versions` also records the `codex-runtime` digest of the release.
+`loop_runtime_version_override` also moves the worker and guest images, like the other
+services' overrides. The module looks up that tag's guest digest on ECR Public at plan
+time, and the chart stays on the pinned release. The installer is part of this module; its Helm and Python dependency
 pins live in `modules/sandbox-service/installer/VERSIONS.json`.
 Use compatible API and Loop versions when overriding release versions.
 

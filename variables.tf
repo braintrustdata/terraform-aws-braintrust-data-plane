@@ -958,7 +958,7 @@ variable "sandbox_service_existing_private_subnet_3_id" {
 
 variable "loop_runtime_version_override" {
   type        = string
-  description = "Override the release tag for Loop Runtime and the Lambda MicroVM guest. Sandbox Service artifacts are pinned in modules/sandbox-service/VERSIONS.json and do not follow this override. Restricted sandbox egress requires Loop runtime 2.16.0 or later. Null uses the module's default version."
+  description = "Override the release tag for Loop Runtime, the Lambda MicroVM guest, and the Sandbox Service worker and guest images. Sandbox Service looks up the guest image digest on ECR Public, so the tag must be published there; its chart stays on the release pinned in modules/sandbox-service/VERSIONS.json. Restricted sandbox egress requires Loop runtime 2.16.0 or later. Null uses the module's default version."
   default     = null
 }
 
