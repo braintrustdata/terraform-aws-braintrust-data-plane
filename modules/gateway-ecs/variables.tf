@@ -59,6 +59,17 @@ variable "custom_ca_bundle_secret_arn" {
   default     = null
 }
 
+variable "alb_idle_timeout" {
+  type        = number
+  description = "Idle timeout in seconds for the gateway ALB."
+  default     = 3600
+
+  validation {
+    condition     = var.alb_idle_timeout >= 1 && var.alb_idle_timeout <= 4000
+    error_message = "alb_idle_timeout must be between 1 and 4000 seconds."
+  }
+}
+
 variable "cpu" {
   type        = number
   description = "CPU units for the gateway task definition."

@@ -47,6 +47,14 @@ run "gateway_waits_for_healthy_deployment" {
     error_message = "Gateway API calls must use the supplied private API address."
   }
 
+
+  assert {
+    condition = tonumber(one([
+      for env in jsondecode(aws_ecs_task_definition.gateway.container_definitions)[0].environment : env.value
+      if env.name == "GATEWAY_KEEP_ALIVE_SECONDS"
+    ])) == var.alb_idle_timeout + 60
+    error_message = "Gateway keep-alive must be 60 seconds longer than the configured ALB idle timeout."
+  }
   assert {
     condition = alltrue([
       for env in jsondecode(aws_ecs_task_definition.gateway.container_definitions)[0].environment :
@@ -62,5 +70,29 @@ run "gateway_waits_for_healthy_deployment" {
 
   variables {
     brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+    alb_idle_timeout                  = 3900
+  }
+}
+
+run "explicit_keep_alive_override_wins" {
+  command = plan
+  module {
+    source = "./modules/gateway-ecs"
+  }
+
+  assert {
+    condition = one([
+      for env in jsondecode(aws_ecs_task_definition.gateway.container_definitions)[0].environment : env.value
+      if env.name == "GATEWAY_KEEP_ALIVE_SECONDS"
+    ]) == "4200"
+    error_message = "An explicit GATEWAY_KEEP_ALIVE_SECONDS extra env var must override the derived default."
+  }
+
+  variables {
+    brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+    alb_idle_timeout                  = 3900
+    extra_env_vars = {
+      GATEWAY_KEEP_ALIVE_SECONDS = "4200"
+    }
   }
 }
