@@ -40,6 +40,16 @@ The default configuration is a large production-sized deployment. Please conside
 
 Before the first deployment in a new AWS account, run `./scripts/create-service-linked-roles.sh` with credentials for that account. When creating a KMS key, the module reads `AWSServiceRoleForAutoScaling` during planning and fails if it is missing; the Terraform identity needs `iam:GetRole` for that role. The role remains account-owned and is not created or deleted by this module. Supplying an existing `kms_key_arn` skips this module-managed KMS check; the key owner remains responsible for its Auto Scaling permissions.
 
+## EKS data plane
+
+Use the [EKS example](examples/braintrust-data-plane-eks) to provision a dedicated EKS cluster
+and install the API, AI Gateway, database migration job, and Brainstore with the
+published Braintrust Helm chart. Terraform also provisions the shared RDS,
+ElastiCache, S3, KMS, and networking resources.
+
+For a cluster you already manage, use the
+[external EKS example](examples/braintrust-data-plane-external-eks-quarantine).
+
 ## Who creates the IAM roles?
 
 By default the module creates every IAM role, policy and instance profile through `modules/iam`. If your security team creates IAM separately, set `create_iam = false` on a **new** stack. The module then looks the roles up by name, or by an ARN in `existing_iam`, and creates no IAM, no S3 bucket policy and no Lambda permission. Your security team runs `modules/iam` on its own with `iam_owner = "customer"`, in the same account and region, to create them.

@@ -406,3 +406,50 @@ output "sandbox_service_system_security_group_id" {
   description = "System node and installer security group for caller-managed private endpoint authorizations."
   value       = local.create_sandbox_service ? module.sandbox_service[0].system_security_group_id : null
 }
+
+output "eks_application" {
+  description = "Infrastructure and Secrets Manager references needed by the EKS application module."
+  value = var.eks_cluster == null ? null : {
+    cluster_name               = module.eks_cluster[0].name
+    namespace                  = local.managed_eks_namespace
+    region                     = data.aws_region.current.region
+    deployment_name            = var.deployment_name
+    vpc_id                     = local.main_vpc_id
+    private_subnet_ids         = local.main_vpc_private_subnet_ids
+    node_security_group_id     = module.eks_cluster[0].security_group_id
+    services_autoscaling_group = module.eks_cluster[0].services_autoscaling_group
+    tags                       = local.all_custom_tags
+
+    org_name            = var.braintrust_org_name
+    primary_org_name    = var.primary_org_name
+    allowed_org_ids     = var.allowed_org_ids
+    telemetry           = var.monitoring_telemetry
+    app_url             = var.ai_gateway_braintrust_app_url
+    whitelisted_origins = var.whitelisted_origins
+
+    brainstore_bucket     = module.storage.brainstore_bucket_id
+    response_bucket       = module.storage.lambda_responses_bucket_id
+    code_bundle_bucket    = module.storage.code_bundle_bucket_id
+    locks_s3_path         = var.brainstore_locks_s3_path
+    ephemeral_storage_gib = var.eks_cluster.brainstore.ephemeral_storage_gib
+    brainstore_replicas   = var.eks_cluster.brainstore.replicas
+    wal_footer_version    = var.brainstore_wal_footer_version
+    skip_pg_objects       = var.skip_pg_for_brainstore_objects
+    attachment_bucket     = local.attachment_s3_bucket_name
+
+    postgres_secret_arn        = local.database_url_secret_arn
+    postgres_secret_version_id = local.database_url_secret_version_id
+    redis_secret_arn           = module.redis.redis_url_secret_arn
+    redis_secret_version_id    = module.redis.redis_url_secret_version_id
+    function_secret_arn        = coalesce(local.function_keyring_secret_arn, module.services_common.function_tools_secret_arn)
+    service_token_secret_arn   = coalesce(local.service_token_keyring_secret_arn, module.services_common.function_tools_secret_arn)
+
+    quarantine = var.enable_quarantine_vpc ? {
+      role_arn          = module.iam.quarantine_function_role_arn
+      vpc_id            = local.quarantine_vpc_id
+      subnet_ids        = local.quarantine_vpc_private_subnet_ids
+      security_group_id = module.services_common.quarantine_lambda_security_group_id
+      proxy_url         = var.quarantine_proxy_url
+    } : null
+  }
+}

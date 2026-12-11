@@ -397,6 +397,7 @@ run "iam_managed_external_eks" {
     use_deployment_mode_external_eks           = true
     enable_eks_pod_identity                    = true
     enable_eks_irsa                            = true
+    create_eks_gateway_role                    = true
     eks_cluster_arn                            = "arn:aws-manifest:eks:us-east-1:123456789012:cluster/bt-manifest"
     eks_namespace                              = "manifest-namespace"
     created_resources = {

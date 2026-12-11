@@ -104,6 +104,11 @@ locals {
     : module.database.postgres_database_url_secret_version_id
   )
 
+  managed_eks_namespace = coalesce(var.eks_namespace, "braintrust")
+  managed_eks_authorized_security_groups = var.eks_cluster == null ? {} : {
+    "EKS Nodes" = module.eks_cluster[0].security_group_id
+  }
+
   # API ECS and the private gateway are always created outside external EKS mode.
   create_ecs_api                = !var.use_deployment_mode_external_eks
   create_ai_gateway             = !var.use_deployment_mode_external_eks
@@ -330,6 +335,41 @@ module "quarantine_vpc" {
   manage_s3_public_access_block        = var.manage_s3_public_access_block
 }
 
+module "eks_cluster" {
+  source = "./modules/eks-cluster"
+  count  = var.eks_cluster == null ? 0 : 1
+
+  deployment_name          = var.deployment_name
+  vpc_id                   = local.main_vpc_id
+  private_subnet_ids       = local.main_vpc_private_subnet_ids
+  kms_key_arn              = local.kms_key_arn
+  permissions_boundary_arn = var.permissions_boundary_arn
+  custom_tags              = local.all_custom_tags
+
+  kubernetes_version         = var.eks_cluster.kubernetes_version
+  admin_role_arn             = var.eks_cluster.admin_role_arn
+  public_endpoint_cidrs      = var.eks_cluster.public_endpoint_cidrs
+  authorized_security_groups = var.eks_cluster.api_authorized_security_groups
+  node_groups = {
+    services   = var.eks_cluster.services
+    brainstore = var.eks_cluster.brainstore
+  }
+}
+
+resource "aws_eks_pod_identity_association" "data_plane" {
+  for_each = var.eks_cluster == null ? {} : {
+    braintrust-api        = module.iam.api_handler_role_arn
+    brainstore            = module.iam.brainstore_role_arn
+    braintrust-ai-gateway = module.iam.gateway_task_role_arn
+  }
+
+  cluster_name    = module.eks_cluster[0].pod_identity_cluster_name
+  namespace       = local.managed_eks_namespace
+  service_account = each.key
+  role_arn        = each.value
+  tags            = local.all_custom_tags
+}
+
 module "database" {
   source                              = "./modules/database"
   deployment_name                     = var.deployment_name
@@ -350,6 +390,7 @@ module "database" {
         "Brainstore" = module.services_common.brainstore_instance_security_group_id
       },
       var.database_authorized_security_groups,
+      local.managed_eks_authorized_security_groups,
       # This is a deprecated security group that will be removed in the future
       !var.use_deployment_mode_external_eks ? { "Lambda Services" = module.services[0].lambda_security_group_id } : {}
     ),
@@ -389,6 +430,7 @@ module "redis" {
         "Brainstore" = module.services_common.brainstore_instance_security_group_id
       },
       var.redis_authorized_security_groups,
+      local.managed_eks_authorized_security_groups,
       # This is a deprecated security group that will be removed in the future
       !var.use_deployment_mode_external_eks ? { "Lambda Services" = module.services[0].lambda_security_group_id } : {}
     ),
@@ -1034,9 +1076,10 @@ module "iam" {
   ai_gateway_enable_execute_command = var.ai_gateway_enable_execute_command
 
   # Trust, additional policies and export scope for the shared API and Brainstore roles.
-  eks_cluster_arn                           = var.existing_eks_cluster_arn
-  eks_namespace                             = var.eks_namespace
-  enable_eks_pod_identity                   = var.enable_eks_pod_identity
+  eks_cluster_arn                           = var.eks_cluster == null ? var.existing_eks_cluster_arn : module.eks_cluster[0].arn
+  eks_namespace                             = var.eks_cluster == null ? var.eks_namespace : local.managed_eks_namespace
+  enable_eks_pod_identity                   = var.eks_cluster != null || var.enable_eks_pod_identity
+  create_eks_gateway_role                   = var.eks_cluster != null
   enable_eks_irsa                           = var.enable_eks_irsa
   override_api_iam_role_trust_policy        = var.override_api_iam_role_trust_policy
   override_brainstore_iam_role_trust_policy = var.override_brainstore_iam_role_trust_policy

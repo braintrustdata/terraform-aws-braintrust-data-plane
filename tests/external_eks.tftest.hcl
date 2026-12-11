@@ -4,6 +4,11 @@
 
 mock_provider "aws" {
   source = "./tests/mocks/aws"
+
+  mock_data "aws_eks_addon_version" {
+    defaults = { version = "v1.2.3-eksbuild.1" }
+  }
+
 }
 
 mock_provider "random" {}
@@ -111,5 +116,56 @@ run "accepts_external_eks_with_api_trust_override" {
   assert {
     condition     = length(module.api_ecs) == 0
     error_message = "A trust override must satisfy the external-EKS trust requirement."
+  }
+}
+
+run "managed_eks_uses_existing_dataplane_infrastructure" {
+  command = plan
+
+  variables {
+    enable_eks_pod_identity = false
+    eks_cluster = {
+      admin_role_arn = "arn:aws:iam::123456789012:role/deploy"
+    }
+  }
+
+  override_data {
+    target = module.eks_cluster[0].data.aws_ec2_instance_type.nodes["services"]
+    values = { supported_architectures = ["arm64"], default_vcpus = 16, memory_size = 65536 }
+  }
+
+  override_data {
+    target = module.eks_cluster[0].data.aws_ec2_instance_type.nodes["brainstore"]
+    values = {
+      supported_architectures    = ["arm64"]
+      default_vcpus              = 32
+      memory_size                = 131072
+      instance_storage_supported = true
+      instance_disks             = [{ size = 1900, count = 1, type = "ssd" }]
+    }
+  }
+
+  assert {
+    condition     = length(module.eks_cluster) == 1 && length(module.ecs) == 0 && length(module.brainstore) == 0 && length(module.services) == 0
+    error_message = "Managed EKS should create its own Kubernetes cluster and reuse the external EKS data plane resources."
+  }
+
+  assert {
+    condition     = toset(keys(aws_eks_pod_identity_association.data_plane)) == toset(["brainstore", "braintrust-ai-gateway", "braintrust-api"])
+    error_message = "The gateway, API and Brainstore must get separate workload identities."
+  }
+
+  assert {
+    condition     = output.eks_application.namespace == "braintrust" && output.eks_application.ephemeral_storage_gib == 1400
+    error_message = "The application handoff must match the cluster namespace and disk sizing."
+  }
+}
+
+run "external_eks_keeps_caller_cluster" {
+  command = plan
+
+  assert {
+    condition     = length(module.eks_cluster) == 0 && length(aws_eks_pod_identity_association.data_plane) == 0 && output.eks_application == null
+    error_message = "External EKS must continue to leave its cluster and Pod Identity associations to the caller."
   }
 }

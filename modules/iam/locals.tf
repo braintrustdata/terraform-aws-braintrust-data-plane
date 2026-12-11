@@ -132,6 +132,7 @@ locals {
   # and services modules.
   create_ecs_api                      = !var.use_deployment_mode_external_eks
   create_ai_gateway                   = !var.use_deployment_mode_external_eks
+  create_gateway_workload_role        = local.create_ai_gateway || var.create_eks_gateway_role
   create_brainstore_ec2               = !var.use_deployment_mode_external_eks
   create_brainstore_deployment_waiter = !var.use_deployment_mode_external_eks
   create_lambda_services              = !var.use_deployment_mode_external_eks
