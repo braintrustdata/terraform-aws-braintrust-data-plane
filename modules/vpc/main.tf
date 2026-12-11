@@ -284,11 +284,12 @@ resource "aws_security_group" "vpc_endpoints_tls" {
   vpc_id      = aws_vpc.vpc.id
 
   ingress {
-    description = "TLS from VPC"
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = compact([var.vpc_cidr, var.api_task_secondary_cidr])
+    description     = "TLS from VPC"
+    from_port       = 443
+    to_port         = 443
+    protocol        = "tcp"
+    cidr_blocks     = [var.vpc_cidr]
+    security_groups = var.api_task_security_group_id == null ? null : [var.api_task_security_group_id]
   }
 
   tags = merge({
