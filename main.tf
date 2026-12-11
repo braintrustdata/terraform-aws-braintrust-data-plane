@@ -259,9 +259,13 @@ locals {
   attachment_s3_bucket_kms_key_arn = var.existing_attachment_s3_bucket_kms_key_arn
   attachment_s3_bucket_name        = var.existing_attachment_s3_bucket_arn != null ? split(":::", var.existing_attachment_s3_bucket_arn)[1] : null
   enable_private_ai_gateway_origin = local.create_ai_gateway && !var.enable_private_dataplane
+  api_extra_env_vars = merge({
+    ENABLE_INTEGRATIONS = tostring(var.enable_integrations)
+  }, var.braintrust_api_extra_env_vars)
   service_extra_env_vars = merge(
     var.service_extra_env_vars,
     { for svc in local.loop_runtime_lambda_env_services : svc => merge(
+      { ENABLE_INTEGRATIONS = local.api_extra_env_vars.ENABLE_INTEGRATIONS },
       lookup(var.service_extra_env_vars, svc, {}),
       local.loop_runtime_lambda_env_vars,
     ) },
@@ -909,7 +913,7 @@ module "api_ecs" {
   unsafe_url_request_mode                                      = var.unsafe_url_request_mode
   url_security_dns_servers                                     = var.url_security_dns_servers
   url_security_allow_cidrs                                     = var.url_security_allow_cidrs
-  extra_env_vars = merge(var.braintrust_api_extra_env_vars, local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, var.enable_private_dataplane ? {
+  extra_env_vars = merge(local.api_extra_env_vars, local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, var.enable_private_dataplane ? {
     QUARANTINE_API_ACCESS_ENABLED = tostring(local.create_private_quarantine_api_access)
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
