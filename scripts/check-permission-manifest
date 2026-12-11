@@ -280,6 +280,7 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "create_ssm_vpc_endpoints": "With enable_brainstore_ec2_ssm, adds the SSM endpoints, which have no endpoint policy.",
         "custom_tags": TAGS,
         "enable_brainstore_ec2_ssm": "With create_ssm_vpc_endpoints, adds the SSM endpoints, which have no endpoint policy.",
+        "ingest_secondary_cidrs": NO_POLICY,
         "manage_s3_public_access_block": NO_POLICY,
         "permissions_boundary_arn": BOUNDARY,
     },
