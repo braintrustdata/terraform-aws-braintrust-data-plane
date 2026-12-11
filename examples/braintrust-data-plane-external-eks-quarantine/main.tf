@@ -10,6 +10,9 @@
 # - Deploys all IAM permissions needed for the Quarantine VPC
 
 module "braintrust-data-plane" {
+  # vpc_ingest_secondary_cidrs = ["10.176.0.0/20"]
+  # braintrust_api_ingest_web_concurrency = 4
+
   # Optional existing bootstrap-owned SSM/ECS transcript destination.
   # Does not enable sessions by itself. See docs/diagnostics-transcripts.md.
   # diagnostics_transcript_log_group_name = "/braintrust-byoc/example/diagnostics"

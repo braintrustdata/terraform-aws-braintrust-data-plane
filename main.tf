@@ -286,6 +286,7 @@ module "main_vpc" {
   vpc_name               = "main"
   create_sandbox_subnets = local.create_sandbox_service
   vpc_cidr               = var.vpc_cidr
+  ingest_secondary_cidrs = var.vpc_ingest_secondary_cidrs
 
   public_subnet_1_cidr                 = cidrsubnet(var.vpc_cidr, 3, 0)
   public_subnet_1_az                   = local.public_subnet_1_az
@@ -884,6 +885,7 @@ module "api_ecs" {
   braintrust_api_event_loop_utilization_autoscaling            = var.braintrust_api_event_loop_utilization_autoscaling
   braintrust_api_event_loop_delay_autoscaling                  = var.braintrust_api_event_loop_delay_autoscaling
   braintrust_api_ingest_cpu                                    = var.braintrust_api_ingest_cpu
+  ingest_web_concurrency                                       = var.braintrust_api_ingest_web_concurrency
   braintrust_api_ingest_memory                                 = var.braintrust_api_ingest_memory
   braintrust_api_ingest_min_count                              = var.braintrust_api_ingest_min_count
   braintrust_api_ingest_max_count                              = var.braintrust_api_ingest_max_count
@@ -929,8 +931,9 @@ module "api_ecs" {
   quarantine_proxy_url                = var.enable_private_dataplane ? null : local.api_ecs_quarantine_proxy_url
 
   # Networking
-  vpc_id             = local.main_vpc_id
-  private_subnet_ids = local.main_vpc_private_subnet_ids
+  vpc_id                       = local.main_vpc_id
+  private_subnet_ids           = local.main_vpc_private_subnet_ids
+  ingest_additional_subnet_ids = var.create_vpc ? module.main_vpc[0].ingest_private_subnet_ids : []
   authorized_security_groups = merge(
     var.enable_private_dataplane ? {} : {
       "API"        = module.services_common.api_security_group_id

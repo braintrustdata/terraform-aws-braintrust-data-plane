@@ -8,6 +8,12 @@ variable "vpc_name" {
   type        = string
 }
 
+variable "ingest_secondary_cidrs" {
+  type        = set(string)
+  default     = []
+  description = "Secondary IPv4 CIDRs for the dedicated ingest API subnets."
+}
+
 variable "vpc_cidr" {
   description = "CIDR block for the VPC"
   type        = string

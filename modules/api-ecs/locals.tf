@@ -161,6 +161,8 @@ locals {
       CLOUDWATCH_METRICS_DEPLOYMENT_NAME = var.deployment_name
       }, service_name == "braintrust-api-background" && var.enable_voice_sessions ? {
       VOICE_SESSION_WS_BASE_URL = var.voice_session_ws_base_url
+      } : {}, service_name == "braintrust-api-ingest" && var.ingest_web_concurrency != null ? {
+      WEB_CONCURRENCY = tostring(var.ingest_web_concurrency)
     } : {})
   }
 

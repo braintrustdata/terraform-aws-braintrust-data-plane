@@ -49,6 +49,11 @@ run "default_plans" {
   }
 
   assert {
+    condition     = length(module.main_vpc[0].ingest_private_subnet_ids) == 0
+    error_message = "The default main VPC must not provision additional ingest subnets."
+  }
+
+  assert {
     condition     = module.main_vpc[0].flow_log_id == null
     error_message = "VPC Flow Logs should be disabled by default"
   }
@@ -79,5 +84,17 @@ run "writer_without_fast_reader_plans" {
   assert {
     condition     = length(module.brainstore[0].deployment_fleets) == 1 && module.brainstore[0].deployment_fleets[0].role == "reader"
     error_message = "An enabled writer without fast readers must not be included in the rollout gate."
+  }
+}
+
+run "ingest_secondary_cidr_reaches_managed_vpc" {
+  command = plan
+  variables {
+    vpc_ingest_secondary_cidrs = ["10.176.0.0/20"]
+  }
+
+  assert {
+    condition     = length(module.main_vpc[0].ingest_private_subnet_ids) == 3
+    error_message = "Configuring a secondary CIDR must create three additional ingest subnets."
   }
 }

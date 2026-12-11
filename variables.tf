@@ -140,6 +140,26 @@ variable "vpc_cidr" {
   description = "CIDR block for the VPC (only used when create_vpc is true)"
 }
 
+variable "vpc_ingest_secondary_cidrs" {
+  type        = set(string)
+  default     = []
+  description = "Secondary private IPv4 CIDRs for the managed main VPC. Each block adds three private ingest subnets, one per API availability zone."
+
+  validation {
+    condition = length(var.vpc_ingest_secondary_cidrs) <= 4 && alltrue([
+      for cidr in var.vpc_ingest_secondary_cidrs :
+      can(regex("^(10[.]|172[.](1[6-9]|2[0-9]|3[01])[.]|192[.]168[.])", cidr)) &&
+      try(cidrsubnet(cidr, 0, 0) == cidr && tonumber(split("/", cidr)[1]) >= 16 && tonumber(split("/", cidr)[1]) <= 26, false)
+    ])
+    error_message = "Provide up to four canonical RFC 1918 IPv4 CIDRs with prefix lengths from /16 through /26."
+  }
+
+  validation {
+    condition     = var.create_vpc || length(var.vpc_ingest_secondary_cidrs) == 0
+    error_message = "vpc_ingest_secondary_cidrs requires a module-managed VPC (create_vpc = true)."
+  }
+}
+
 # Existing VPC variables (only used when create_vpc is false)
 variable "existing_vpc_id" {
   type        = string
@@ -1333,6 +1353,17 @@ variable "braintrust_api_event_loop_delay_autoscaling" {
   })
 
   default = {}
+}
+
+variable "braintrust_api_ingest_web_concurrency" {
+  type        = number
+  default     = null
+  description = "Node HTTP workers per ingest API task. When unset, use the shared API environment or application default."
+
+  validation {
+    condition     = var.braintrust_api_ingest_web_concurrency == null ? true : var.braintrust_api_ingest_web_concurrency >= 1 && floor(var.braintrust_api_ingest_web_concurrency) == var.braintrust_api_ingest_web_concurrency
+    error_message = "braintrust_api_ingest_web_concurrency must be a positive integer."
+  }
 }
 
 variable "braintrust_api_ingest_cpu" {

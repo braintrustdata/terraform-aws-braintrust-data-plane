@@ -8,6 +8,8 @@
 # can't change in either direction. See MIGRATION_V8.md and this example's README.
 
 module "braintrust-data-plane" {
+  # braintrust_api_ingest_web_concurrency = 4
+
   # Using local source for testing - change to GitHub source for production
   source = "../../"
   # source = "github.com/braintrustdata/terraform-braintrust-data-plane"

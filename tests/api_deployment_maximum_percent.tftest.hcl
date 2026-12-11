@@ -179,3 +179,32 @@ run "rejects_deployment_maximum_percent_without_extra_task" {
 
   expect_failures = [var.braintrust_api_background_deployment_maximum_percent]
 }
+
+run "ingest_capacity_overrides_are_isolated" {
+  command = plan
+  module { source = "./modules/api-ecs" }
+  variables {
+    brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+    extra_env_vars                    = { WEB_CONCURRENCY = "2" }
+    ingest_web_concurrency            = 4
+    ingest_additional_subnet_ids      = ["subnet-0123456789abcdef2"]
+  }
+
+  assert {
+    condition = (
+      local.api_service_env_vars["braintrust-api-ingest"].WEB_CONCURRENCY == "4" &&
+      local.api_service_env_vars["braintrust-api"].WEB_CONCURRENCY == "2" &&
+      local.api_service_env_vars["braintrust-api-background"].WEB_CONCURRENCY == "2"
+    )
+    error_message = "The worker override must take precedence only for ingest."
+  }
+
+  assert {
+    condition = (
+      one(aws_ecs_service.braintrust_api_ingest.network_configuration).subnets == toset(concat(var.private_subnet_ids, var.ingest_additional_subnet_ids)) &&
+      one(aws_ecs_service.braintrust_api.network_configuration).subnets == toset(var.private_subnet_ids) &&
+      one(aws_ecs_service.braintrust_api_background.network_configuration).subnets == toset(var.private_subnet_ids)
+    )
+    error_message = "Only the ingest service may launch tasks in the additional subnets."
+  }
+}
