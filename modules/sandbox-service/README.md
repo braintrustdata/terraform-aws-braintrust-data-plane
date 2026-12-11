@@ -78,6 +78,10 @@ resumes the wait. Launch-template and Kubernetes-version changes also replace th
 single system node; the controller, external-dns and node autoscaler move to the
 new node when the old one is deleted. Image-only changes update the chart without
 touching nodes.
+Changing `brainstore_license_key_secret_version` rewrites the worker telemetry
+Secret and changes the worker pod template. Workers read the license at startup,
+so the worker controller drains and replaces every worker, as for an image
+change.
 The node autoscaler finds its node groups through the
 `k8s.io/cluster-autoscaler/enabled` and `k8s.io/cluster-autoscaler/<cluster>`
 tags that EKS puts on every managed node group's Auto Scaling group. It adds a
