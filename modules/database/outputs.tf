@@ -53,6 +53,11 @@ output "postgres_database_url_secret_arn" {
   description = "The ARN of the secret containing the main Postgres database URL"
 }
 
+output "postgres_database_url_secret_version_id" {
+  value       = aws_secretsmanager_secret_version.database_url.version_id
+  description = "Secrets Manager version id for the Postgres URL secret. Pin ECS secrets valueFrom to this so tasks wait for the value and URL changes force rollouts."
+}
+
 output "rds_security_group_id" {
   value       = local.rds_security_group_ids[0]
   description = "The ID of the first security group for the RDS instance"

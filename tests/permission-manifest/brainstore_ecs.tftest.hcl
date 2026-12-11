@@ -85,6 +85,7 @@ run "brainstore_ecs_reader" {
     code_bundle_s3_bucket_arn                     = "arn:aws-manifest:s3:::bt-manifest-code-bundles-0"
     locks_s3_path                                 = "/brainstore/locks"
     database_url_secret_arn                       = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:bt-manifest/DatabaseUrl-AbCdEf"
+    database_url_secret_version_id                = "dddddddd-bbbb-cccc-dddd-eeeeeeeeeeee"
     redis_url_secret_arn                          = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:bt-manifest/RedisUrl-AbCdEf"
     redis_url_secret_version_id                   = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     function_secret_arn                           = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf"
