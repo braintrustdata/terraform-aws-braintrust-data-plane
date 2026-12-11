@@ -282,11 +282,11 @@ module "main_vpc" {
   source = "./modules/vpc"
   count  = var.create_vpc ? 1 : 0
 
-  deployment_name        = var.deployment_name
-  vpc_name               = "main"
-  create_sandbox_subnets = local.create_sandbox_service
-  vpc_cidr               = var.vpc_cidr
-  ingest_secondary_cidrs = var.vpc_ingest_secondary_cidrs
+  deployment_name         = var.deployment_name
+  vpc_name                = "main"
+  create_sandbox_subnets  = local.create_sandbox_service
+  vpc_cidr                = var.vpc_cidr
+  api_task_secondary_cidr = var.vpc_api_task_secondary_cidr
 
   public_subnet_1_cidr                 = cidrsubnet(var.vpc_cidr, 3, 0)
   public_subnet_1_az                   = local.public_subnet_1_az
@@ -931,9 +931,9 @@ module "api_ecs" {
   quarantine_proxy_url                = var.enable_private_dataplane ? null : local.api_ecs_quarantine_proxy_url
 
   # Networking
-  vpc_id                    = local.main_vpc_id
-  private_subnet_ids        = local.main_vpc_private_subnet_ids
-  ingest_private_subnet_ids = var.create_vpc && length(var.vpc_ingest_secondary_cidrs) > 0 ? module.main_vpc[0].ingest_private_subnet_ids : []
+  vpc_id                  = local.main_vpc_id
+  private_subnet_ids      = local.main_vpc_private_subnet_ids
+  task_private_subnet_ids = var.create_vpc && var.vpc_api_task_secondary_cidr != null ? module.main_vpc[0].api_task_private_subnet_ids : []
   authorized_security_groups = merge(
     var.enable_private_dataplane ? {} : {
       "API"        = module.services_common.api_security_group_id

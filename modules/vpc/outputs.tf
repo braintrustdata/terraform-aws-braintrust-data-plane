@@ -28,10 +28,10 @@ output "private_subnet_3_id" {
   value       = aws_subnet.private_subnet_3.id
 }
 
-output "ingest_private_subnet_ids" {
-  description = "Dedicated private subnet IDs for ingest API tasks."
-  value       = [for subnet in aws_subnet.ingest : subnet.id]
-  depends_on  = [aws_route_table_association.ingest, aws_security_group.vpc_endpoints_tls]
+output "api_task_private_subnet_ids" {
+  description = "Dedicated private subnet IDs for the ECS API task pools."
+  value       = [for subnet in aws_subnet.api_task : subnet.id]
+  depends_on  = [aws_route_table_association.api_task, aws_security_group.vpc_endpoints_tls]
 }
 
 output "private_route_table_id" {

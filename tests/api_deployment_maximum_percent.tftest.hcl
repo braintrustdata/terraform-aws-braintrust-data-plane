@@ -115,8 +115,13 @@ run "api_services_default_deployment_maximum_percent" {
   }
 
   assert {
-    condition     = one(aws_ecs_service.braintrust_api_ingest.network_configuration).subnets == toset(var.private_subnet_ids)
-    error_message = "Ingest must use the shared private subnets when no dedicated subnets are configured."
+    condition = (
+      one(aws_ecs_service.braintrust_api_ingest.network_configuration).subnets == toset(var.private_subnet_ids) &&
+      one(aws_ecs_service.braintrust_api.network_configuration).subnets == toset(var.private_subnet_ids) &&
+      one(aws_ecs_service.braintrust_api_background.network_configuration).subnets == toset(var.private_subnet_ids) &&
+      aws_lb.api_ecs.subnets == toset(var.private_subnet_ids)
+    )
+    error_message = "All API services and the ALB must use the shared private subnets by default."
   }
 }
 
@@ -185,14 +190,14 @@ run "rejects_deployment_maximum_percent_without_extra_task" {
   expect_failures = [var.braintrust_api_background_deployment_maximum_percent]
 }
 
-run "ingest_capacity_overrides_are_isolated" {
+run "api_task_subnets_and_ingest_environment_are_scoped" {
   command = plan
   module { source = "./modules/api-ecs" }
   variables {
     brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
     extra_env_vars                    = { WEB_CONCURRENCY = "2" }
     ingest_extra_env_vars             = { WEB_CONCURRENCY = "4" }
-    ingest_private_subnet_ids         = ["subnet-0123456789abcdef2", "subnet-0123456789abcdef3", "subnet-0123456789abcdef4"]
+    task_private_subnet_ids           = ["subnet-0123456789abcdef2", "subnet-0123456789abcdef3", "subnet-0123456789abcdef4"]
   }
 
   assert {
@@ -206,12 +211,12 @@ run "ingest_capacity_overrides_are_isolated" {
 
   assert {
     condition = (
-      one(aws_ecs_service.braintrust_api_ingest.network_configuration).subnets == toset(var.ingest_private_subnet_ids) &&
-      one(aws_ecs_service.braintrust_api.network_configuration).subnets == toset(var.private_subnet_ids) &&
-      one(aws_ecs_service.braintrust_api_background.network_configuration).subnets == toset(var.private_subnet_ids) &&
+      one(aws_ecs_service.braintrust_api_ingest.network_configuration).subnets == toset(var.task_private_subnet_ids) &&
+      one(aws_ecs_service.braintrust_api.network_configuration).subnets == toset(var.task_private_subnet_ids) &&
+      one(aws_ecs_service.braintrust_api_background.network_configuration).subnets == toset(var.task_private_subnet_ids) &&
       aws_lb.api_ecs.subnets == toset(var.private_subnet_ids)
     )
-    error_message = "Ingest must use only its dedicated subnets. The API ALB and the other API services must use the shared subnets."
+    error_message = "All API services must use the dedicated task subnets, and the ALB must use the shared private subnets."
   }
 }
 

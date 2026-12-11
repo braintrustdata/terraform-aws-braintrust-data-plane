@@ -288,7 +288,7 @@ resource "aws_security_group" "vpc_endpoints_tls" {
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
-    cidr_blocks = concat([var.vpc_cidr], sort(tolist(var.ingest_secondary_cidrs)))
+    cidr_blocks = compact([var.vpc_cidr, var.api_task_secondary_cidr])
   }
 
   tags = merge({

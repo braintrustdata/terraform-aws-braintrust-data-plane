@@ -8,10 +8,10 @@ variable "vpc_name" {
   type        = string
 }
 
-variable "ingest_secondary_cidrs" {
-  type        = set(string)
-  default     = []
-  description = "Secondary IPv4 CIDRs for the dedicated ingest API subnets."
+variable "api_task_secondary_cidr" {
+  type        = string
+  default     = null
+  description = "Optional private /19 IPv4 CIDR to split into three ECS API task subnets."
 }
 
 variable "vpc_cidr" {

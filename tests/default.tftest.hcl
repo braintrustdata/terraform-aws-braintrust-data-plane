@@ -49,8 +49,8 @@ run "default_plans" {
   }
 
   assert {
-    condition     = length(module.main_vpc[0].ingest_private_subnet_ids) == 0
-    error_message = "The default main VPC must not provision additional ingest subnets."
+    condition     = length(module.main_vpc[0].api_task_private_subnet_ids) == 0
+    error_message = "The default main VPC must not provision dedicated API task subnets."
   }
 
   assert {
@@ -87,14 +87,14 @@ run "writer_without_fast_reader_plans" {
   }
 }
 
-run "ingest_secondary_cidr_reaches_managed_vpc" {
+run "api_task_secondary_cidr_reaches_managed_vpc" {
   command = plan
   variables {
-    vpc_ingest_secondary_cidrs = ["10.176.0.0/19"]
+    vpc_api_task_secondary_cidr = "10.176.0.0/19"
   }
 
   assert {
-    condition     = length(module.main_vpc[0].ingest_private_subnet_ids) == 3
-    error_message = "Configuring a secondary CIDR must create three additional ingest subnets."
+    condition     = length(module.main_vpc[0].api_task_private_subnet_ids) == 3
+    error_message = "Configuring a secondary CIDR must create three dedicated API task subnets."
   }
 }

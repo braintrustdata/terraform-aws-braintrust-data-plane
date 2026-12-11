@@ -229,17 +229,17 @@ run "both_endpoint_families_enabled" {
 }
 
 
-run "ingest_subnets_have_private_routes_and_endpoints" {
+run "api_task_subnets_have_private_routes_and_endpoints" {
   command = plan
   module { source = "./modules/vpc" }
 
   variables {
-    ingest_secondary_cidrs              = ["10.176.0.0/19"]
+    api_task_secondary_cidr             = "10.176.0.0/19"
     create_secrets_manager_vpc_endpoint = true
   }
 
   assert {
-    condition = toset([for subnet in aws_subnet.ingest : "${subnet.cidr_block}:${subnet.availability_zone}"]) == toset([
+    condition = toset([for subnet in aws_subnet.api_task : "${subnet.cidr_block}:${subnet.availability_zone}"]) == toset([
       "10.176.0.0/21:us-east-1a",
       "10.176.8.0/21:us-east-1b",
       "10.176.16.0/21:us-east-1c",
@@ -248,8 +248,8 @@ run "ingest_subnets_have_private_routes_and_endpoints" {
   }
 
   assert {
-    condition     = keys(aws_route_table_association.ingest) == keys(aws_subnet.ingest)
-    error_message = "Every ingest subnet must receive the private route table."
+    condition     = keys(aws_route_table_association.api_task) == keys(aws_subnet.api_task)
+    error_message = "Every dedicated API task subnet must receive the private route table."
   }
 
   assert {
