@@ -186,6 +186,9 @@ module "braintrust-data-plane" {
   # custom_ca_bundle_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:braintrust-custom-ca-AbCdEf"
 
   # Non-secret env only. Put Secrets Manager ARNs in *_extra_secrets.
+  # braintrust_api_extra_env_vars_by_service = {
+  #   ingest = { WEB_CONCURRENCY = "4" }
+  # }
   # ai_gateway_extra_secrets = [
   #   {
   #     name      = "NATIVE_INFERENCE_SECRET_KEY"
