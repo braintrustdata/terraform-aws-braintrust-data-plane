@@ -1,3 +1,10 @@
 {
-  "allowed_changes": []
+  "allowed_changes": [
+    {
+      "address": "module\\.gateway_ecs\\[0\\]\\.aws_ecs_task_definition\\.gateway",
+      "actions": ["update"],
+      "changed_attributes": ["container_definitions"],
+      "reason": "The gateway task definition adds GATEWAY_KEEP_ALIVE_SECONDS, 60 seconds above the configured ALB idle timeout."
+    }
+  ]
 }
