@@ -20,7 +20,7 @@ mock_provider "http" {
   source = "./tests/mocks/http"
 }
 
-run "api_ecs_extra_secret" {
+run "api_ecs_extra_env_and_secrets" {
   command = plan
 
   module {
@@ -120,6 +120,15 @@ run "api_ecs_extra_secret" {
 
     brainstore_license_key_secret_arn     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
     brainstore_license_key_secret_version = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    extra_env_vars = {
+      TEST_SHARED = "shared"
+      TEST_ROLE   = "shared"
+    }
+    extra_env_vars_by_service = {
+      foreground = { TEST_ROLE = "foreground" }
+      ingest     = { TEST_ROLE = "ingest", WEB_CONCURRENCY = "4" }
+      background = { TEST_ROLE = "background" }
+    }
     extra_secrets = [
       {
         name      = "LAUNCHDARKLY_SDK_KEY"
@@ -135,6 +144,23 @@ run "api_ecs_extra_secret" {
       one([for c in jsondecode(task.container_definitions) : one([for secret in c.secrets : secret.valueFrom if secret.name == "BRAINSTORE_LICENSE_KEY"]) if c.name == "api"]) == "arn:aws:secretsmanager:us-east-1:123456789012:secret:license:::aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     ])
     error_message = "API extra secrets must be injected beside the license secret."
+  }
+
+  assert {
+    condition = alltrue([
+      for role, task in {
+        foreground = aws_ecs_task_definition.braintrust_api
+        ingest     = aws_ecs_task_definition.braintrust_api_ingest
+        background = aws_ecs_task_definition.braintrust_api_background
+        } : tomap({
+          for entry in one([for c in jsondecode(task.container_definitions) : c.environment if c.name == "api"]) :
+          entry.name => entry.value if contains(["TEST_SHARED", "TEST_ROLE", "WEB_CONCURRENCY"], entry.name)
+          }) == tomap(merge(
+          { TEST_SHARED = "shared", TEST_ROLE = role },
+          role == "ingest" ? { WEB_CONCURRENCY = "4" } : {},
+      ))
+    ])
+    error_message = "Each API container must keep shared variables, apply its own overrides, and only ingest may receive WEB_CONCURRENCY."
   }
 }
 

@@ -145,7 +145,12 @@ locals {
 
   merged_env_vars = merge(local.base_env_vars, var.extra_env_vars)
 
-  api_service_names = ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"]
+  api_env_overrides = {
+    "braintrust-api"            = var.extra_env_vars_by_service.foreground
+    "braintrust-api-ingest"     = var.extra_env_vars_by_service.ingest
+    "braintrust-api-background" = var.extra_env_vars_by_service.background
+  }
+  api_service_names = keys(local.api_env_overrides)
 
   api_log_group_names = {
     "braintrust-api"            = aws_cloudwatch_log_group.braintrust_api.name
@@ -154,8 +159,8 @@ locals {
   }
 
   api_service_env_vars = {
-    for service_name in local.api_service_names :
-    service_name => merge(local.merged_env_vars, {
+    for service_name, overrides in local.api_env_overrides :
+    service_name => merge(local.merged_env_vars, overrides, var.managed_env_vars, {
       OTEL_SERVICE_NAME                  = service_name
       CLOUDWATCH_METRICS_SERVICE_NAME    = service_name
       CLOUDWATCH_METRICS_DEPLOYMENT_NAME = var.deployment_name

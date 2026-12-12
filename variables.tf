@@ -1540,12 +1540,17 @@ variable "braintrust_api_background_event_loop_delay_autoscaling" {
 }
 
 variable "braintrust_api_extra_env_vars" {
-  description = "Extra non-secret environment variables for the API ECS container. Do not put secret values here. Use braintrust_api_extra_secrets with Secrets Manager ARNs."
+  description = "Extra non-secret environment variables shared by foreground, ingest, and background API ECS containers. Use braintrust_api_extra_secrets for Secrets Manager ARNs."
   type        = map(string)
   default     = {}
 
   validation {
-    condition = length(setintersection(keys(var.braintrust_api_extra_env_vars), toset([
+    condition = length(setintersection(keys(merge(
+      var.braintrust_api_extra_env_vars,
+      var.braintrust_api_extra_env_vars_by_service.foreground,
+      var.braintrust_api_extra_env_vars_by_service.ingest,
+      var.braintrust_api_extra_env_vars_by_service.background,
+      )), toset([
       "BRAINSTORE_LICENSE_KEY",
       "NATIVE_INFERENCE_SECRET_KEY",
       "LAUNCHDARKLY_SDK_KEY",
@@ -1556,8 +1561,19 @@ variable "braintrust_api_extra_env_vars" {
       "REDIS_URL",
       "CRON_OVERRIDE_SECRET_KEY",
     ]))) == 0
-    error_message = "Do not set secret-shaped keys in braintrust_api_extra_env_vars. Use braintrust_api_extra_secrets for consumer secrets, or brainstore_license_key / existing_brainstore_license_key_secret for the license."
+    error_message = "Do not set secret-shaped keys in braintrust_api_extra_env_vars or braintrust_api_extra_env_vars_by_service. Use braintrust_api_extra_secrets for consumer secrets, or brainstore_license_key / existing_brainstore_license_key_secret for the license."
   }
+}
+
+variable "braintrust_api_extra_env_vars_by_service" {
+  description = "Extra non-secret environment variables for each API ECS service. Service-specific values override shared extra variables. Use braintrust_api_extra_secrets for Secrets Manager ARNs."
+  type = object({
+    foreground = optional(map(string), {})
+    ingest     = optional(map(string), {})
+    background = optional(map(string), {})
+  })
+  default  = {}
+  nullable = false
 }
 
 variable "braintrust_api_extra_secrets" {
