@@ -2,6 +2,16 @@
   "base_ref": "v7.3.0",
   "allowed_changes": [
     {
+      "address": "module\\.main_vpc\\[0\\]\\.aws_security_group\\.vpc_endpoints_tls\\[0\\]",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "ingress"
+      ],
+      "reason": "Allow API tasks to reach the existing private endpoints through their security group during subnet rotation."
+    },
+    {
       "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],

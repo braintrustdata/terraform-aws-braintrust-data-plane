@@ -143,7 +143,21 @@ locals {
     } : {},
   )
 
+  secret_env_var_keys = toset([
+    "BRAINSTORE_LICENSE_KEY",
+    "NATIVE_INFERENCE_SECRET_KEY",
+    "LAUNCHDARKLY_SDK_KEY",
+    "DD_API_KEY",
+    "FUNCTION_SECRET_KEY",
+    "SERVICE_TOKEN_SECRET_KEY",
+    "PG_URL",
+    "REDIS_URL",
+    "CRON_OVERRIDE_SECRET_KEY",
+  ])
+
   merged_env_vars = merge(local.base_env_vars, var.extra_env_vars)
+
+  task_private_subnet_ids = length(var.task_private_subnet_ids) > 0 ? var.task_private_subnet_ids : var.private_subnet_ids
 
   api_service_names = ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"]
 
@@ -155,7 +169,7 @@ locals {
 
   api_service_env_vars = {
     for service_name in local.api_service_names :
-    service_name => merge(local.merged_env_vars, {
+    service_name => merge(local.merged_env_vars, service_name == "braintrust-api-ingest" ? var.ingest_extra_env_vars : {}, {
       OTEL_SERVICE_NAME                  = service_name
       CLOUDWATCH_METRICS_SERVICE_NAME    = service_name
       CLOUDWATCH_METRICS_DEPLOYMENT_NAME = var.deployment_name

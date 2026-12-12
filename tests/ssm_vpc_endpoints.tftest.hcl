@@ -228,3 +228,58 @@ run "both_endpoint_families_enabled" {
   }
 }
 
+
+run "api_task_subnets_have_private_routes_and_endpoints" {
+  command = apply
+  module { source = "./modules/vpc" }
+
+  variables {
+    api_task_secondary_cidr             = "10.176.0.0/19"
+    endpoint_authorized_security_groups = { API = "sg-0123456789abcdef0" }
+    create_secrets_manager_vpc_endpoint = true
+  }
+
+  assert {
+    condition = toset([for subnet in aws_subnet.api_task : "${subnet.cidr_block}:${subnet.availability_zone}"]) == toset([
+      "10.176.0.0/21:us-east-1a",
+      "10.176.8.0/21:us-east-1b",
+      "10.176.16.0/21:us-east-1c",
+    ])
+    error_message = "The secondary block must provide a distinct private subnet in each API availability zone."
+  }
+
+  assert {
+    condition     = keys(aws_route_table_association.api_task) == keys(aws_subnet.api_task)
+    error_message = "Every dedicated API task subnet must receive the private route table."
+  }
+
+  assert {
+    condition     = one(aws_security_group.vpc_endpoints_tls[0].ingress).security_groups == toset(values(var.endpoint_authorized_security_groups))
+    error_message = "The API task security group must retain access to Secrets Manager regardless of task CIDR."
+  }
+}
+
+run "replace_api_task_secondary_cidr" {
+  command = plan
+  module { source = "./modules/vpc" }
+
+  variables {
+    api_task_secondary_cidr             = "10.177.0.0/19"
+    endpoint_authorized_security_groups = { API = "sg-0123456789abcdef0" }
+    create_secrets_manager_vpc_endpoint = true
+  }
+
+  assert {
+    condition = (
+      toset(keys(aws_subnet.api_task)) == toset(["10.177.0.0/21", "10.177.8.0/21", "10.177.16.0/21"]) &&
+      keys(aws_route_table_association.api_task) == keys(aws_subnet.api_task) &&
+      alltrue([for cidr, subnet in aws_subnet.api_task : subnet.cidr_block == cidr])
+    )
+    error_message = "Changing the CIDR must plan all three replacement subnets and route associations keyed by their new CIDRs."
+  }
+
+  assert {
+    condition     = one(aws_security_group.vpc_endpoints_tls[0].ingress).security_groups == toset(values(var.endpoint_authorized_security_groups))
+    error_message = "The existing and replacement tasks must use the same endpoint access rule during rotation."
+  }
+}

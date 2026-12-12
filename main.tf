@@ -282,10 +282,14 @@ module "main_vpc" {
   source = "./modules/vpc"
   count  = var.create_vpc ? 1 : 0
 
-  deployment_name        = var.deployment_name
-  vpc_name               = "main"
-  create_sandbox_subnets = local.create_sandbox_service
-  vpc_cidr               = var.vpc_cidr
+  deployment_name         = var.deployment_name
+  vpc_name                = "main"
+  create_sandbox_subnets  = local.create_sandbox_service
+  vpc_cidr                = var.vpc_cidr
+  api_task_secondary_cidr = var.vpc_api_task_secondary_cidr
+  endpoint_authorized_security_groups = local.create_ecs_api ? {
+    API = module.services_common.api_security_group_id
+  } : {}
 
   public_subnet_1_cidr                 = cidrsubnet(var.vpc_cidr, 3, 0)
   public_subnet_1_az                   = local.public_subnet_1_az
@@ -915,7 +919,8 @@ module "api_ecs" {
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
   } : {})
-  extra_secrets = var.braintrust_api_extra_secrets
+  ingest_extra_env_vars = var.braintrust_api_ingest_extra_env_vars
+  extra_secrets         = var.braintrust_api_extra_secrets
 
   # Quarantine VPC
   use_quarantine_vpc = var.enable_quarantine_vpc
@@ -930,8 +935,9 @@ module "api_ecs" {
   quarantine_proxy_url                = var.enable_private_dataplane ? null : local.api_ecs_quarantine_proxy_url
 
   # Networking
-  vpc_id             = local.main_vpc_id
-  private_subnet_ids = local.main_vpc_private_subnet_ids
+  vpc_id                  = local.main_vpc_id
+  private_subnet_ids      = local.main_vpc_private_subnet_ids
+  task_private_subnet_ids = var.create_vpc && var.vpc_api_task_secondary_cidr != null ? module.main_vpc[0].api_task_private_subnet_ids : []
   authorized_security_groups = merge(
     var.enable_private_dataplane ? {} : {
       "API"        = module.services_common.api_security_group_id
