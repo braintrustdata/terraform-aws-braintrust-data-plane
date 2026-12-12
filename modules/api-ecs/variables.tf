@@ -791,23 +791,44 @@ variable "url_security_allow_cidrs" {
 }
 
 variable "extra_env_vars" {
-  type        = map(string)
-  description = "Extra non-secret environment variables to inject into the API ECS container. Use extra_secrets for Secrets Manager ARNs."
+  type        = any
+  description = "Extra non-secret environment variables. Flat key/value entries apply to every API ECS service. Entries keyed by braintrust-api, braintrust-api-ingest, or braintrust-api-background are service-specific overrides."
   default     = {}
 
   validation {
-    condition = length(setintersection(keys(var.extra_env_vars), toset([
-      "BRAINSTORE_LICENSE_KEY",
-      "NATIVE_INFERENCE_SECRET_KEY",
-      "LAUNCHDARKLY_SDK_KEY",
-      "DD_API_KEY",
-      "FUNCTION_SECRET_KEY",
-      "SERVICE_TOKEN_SECRET_KEY",
-      "PG_URL",
-      "REDIS_URL",
-      "CRON_OVERRIDE_SECRET_KEY",
-    ]))) == 0
-    error_message = "Do not set secret-shaped keys in extra_env_vars. Use extra_secrets for consumer secrets, or brainstore_license_key_secret_arn for the license."
+    condition = try(alltrue([
+      for name, value in var.extra_env_vars :
+      contains(["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"], name) ? try(
+        can(keys(value)) && alltrue([
+          for env_name, env_value in value :
+          env_value != null && can(tostring(env_value)) && !contains(toset([
+            "BRAINSTORE_LICENSE_KEY",
+            "NATIVE_INFERENCE_SECRET_KEY",
+            "LAUNCHDARKLY_SDK_KEY",
+            "DD_API_KEY",
+            "FUNCTION_SECRET_KEY",
+            "SERVICE_TOKEN_SECRET_KEY",
+            "PG_URL",
+            "REDIS_URL",
+            "CRON_OVERRIDE_SECRET_KEY",
+          ]), env_name)
+        ]),
+        false
+        ) : (
+        value != null && can(tostring(value)) && !contains(toset([
+          "BRAINSTORE_LICENSE_KEY",
+          "NATIVE_INFERENCE_SECRET_KEY",
+          "LAUNCHDARKLY_SDK_KEY",
+          "DD_API_KEY",
+          "FUNCTION_SECRET_KEY",
+          "SERVICE_TOKEN_SECRET_KEY",
+          "PG_URL",
+          "REDIS_URL",
+          "CRON_OVERRIDE_SECRET_KEY",
+        ]), name)
+      )
+    ]), false)
+    error_message = "Use string environment values, optionally nested under a known API ECS service name. Do not set secret-shaped keys; use extra_secrets or the dedicated license input."
   }
 }
 

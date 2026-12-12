@@ -118,6 +118,23 @@ External EKS creates no license secret because Helm owns license delivery.
 
 All module input variables and outputs are documented inline in the module's Terraform files (see `variables.tf`, `outputs.tf`, and the submodules for details).
 
+### API ECS environment overrides
+
+`braintrust_api_extra_env_vars` accepts flat key/value entries shared by all API ECS services, plus optional service-name maps for service-specific values. Service-specific values override shared values with the same key.
+
+```hcl
+braintrust_api_extra_env_vars = {
+  LOG_LEVEL       = "info"
+  FOO = "bar"
+
+  "braintrust-api-ingest" = {
+    FOO = "baz"
+  }
+}
+```
+
+The recognized service names are `braintrust-api`, `braintrust-api-ingest`, and `braintrust-api-background`. Use `braintrust_api_extra_secrets` for secrets.
+
 ### Private data plane
 
 Private mode serves the data plane through an internal API ALB instead of CloudFront which is public.

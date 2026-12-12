@@ -143,7 +143,20 @@ locals {
     } : {},
   )
 
-  merged_env_vars = merge(local.base_env_vars, var.extra_env_vars)
+  shared_extra_env_vars = {
+    for name, value in var.extra_env_vars :
+    name => tostring(value) if !contains(local.api_service_names, name)
+  }
+
+  service_extra_env_vars = {
+    for service_name in local.api_service_names :
+    service_name => {
+      for name, value in try(var.extra_env_vars[service_name], {}) :
+      name => tostring(value)
+    }
+  }
+
+  merged_env_vars = merge(local.base_env_vars, local.shared_extra_env_vars)
 
   api_service_names = ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"]
 
@@ -155,7 +168,7 @@ locals {
 
   api_service_env_vars = {
     for service_name in local.api_service_names :
-    service_name => merge(local.merged_env_vars, {
+    service_name => merge(local.merged_env_vars, local.service_extra_env_vars[service_name], {
       OTEL_SERVICE_NAME                  = service_name
       CLOUDWATCH_METRICS_SERVICE_NAME    = service_name
       CLOUDWATCH_METRICS_DEPLOYMENT_NAME = var.deployment_name

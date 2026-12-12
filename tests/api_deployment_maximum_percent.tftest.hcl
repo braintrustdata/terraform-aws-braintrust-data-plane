@@ -179,3 +179,46 @@ run "rejects_deployment_maximum_percent_without_extra_task" {
 
   expect_failures = [var.braintrust_api_background_deployment_maximum_percent]
 }
+
+run "api_service_scoped_extra_env_vars" {
+  command = plan
+  module { source = "./modules/api-ecs" }
+  variables {
+    brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+    extra_env_vars = {
+      FOO = "bar"
+      "braintrust-api-ingest" = {
+        FOO = "baz"
+      }
+      "braintrust-api-background" = {
+        LOG_LEVEL = "background-only"
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      local.api_service_env_vars["braintrust-api-ingest"].FOO == "baz" &&
+      local.api_service_env_vars["braintrust-api"].FOO == "bar" &&
+      local.api_service_env_vars["braintrust-api-background"].FOO == "bar" &&
+      local.api_service_env_vars["braintrust-api-background"].LOG_LEVEL == "background-only" &&
+      !contains(keys(local.api_service_env_vars["braintrust-api"]), "LOG_LEVEL")
+    )
+    error_message = "Shared API variables must be inherited, and service-scoped variables must override or apply only to their named service."
+  }
+}
+
+run "rejects_secret_in_service_scoped_extra_env_vars" {
+  command = plan
+  module { source = "./modules/api-ecs" }
+  variables {
+    brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+    extra_env_vars = {
+      "braintrust-api-ingest" = {
+        PG_URL = "prohibited"
+      }
+    }
+  }
+
+  expect_failures = [var.extra_env_vars]
+}

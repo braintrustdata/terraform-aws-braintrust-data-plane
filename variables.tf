@@ -1540,23 +1540,44 @@ variable "braintrust_api_background_event_loop_delay_autoscaling" {
 }
 
 variable "braintrust_api_extra_env_vars" {
-  description = "Extra non-secret environment variables for the API ECS container. Do not put secret values here. Use braintrust_api_extra_secrets with Secrets Manager ARNs."
-  type        = map(string)
+  description = "Extra non-secret environment variables for API ECS. Flat key/value entries apply to all API services. Entries keyed by braintrust-api, braintrust-api-ingest, or braintrust-api-background are service-specific overrides."
+  type        = any
   default     = {}
 
   validation {
-    condition = length(setintersection(keys(var.braintrust_api_extra_env_vars), toset([
-      "BRAINSTORE_LICENSE_KEY",
-      "NATIVE_INFERENCE_SECRET_KEY",
-      "LAUNCHDARKLY_SDK_KEY",
-      "DD_API_KEY",
-      "FUNCTION_SECRET_KEY",
-      "SERVICE_TOKEN_SECRET_KEY",
-      "PG_URL",
-      "REDIS_URL",
-      "CRON_OVERRIDE_SECRET_KEY",
-    ]))) == 0
-    error_message = "Do not set secret-shaped keys in braintrust_api_extra_env_vars. Use braintrust_api_extra_secrets for consumer secrets, or brainstore_license_key / existing_brainstore_license_key_secret for the license."
+    condition = try(alltrue([
+      for name, value in var.braintrust_api_extra_env_vars :
+      contains(["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"], name) ? try(
+        can(keys(value)) && alltrue([
+          for env_name, env_value in value :
+          env_value != null && can(tostring(env_value)) && !contains(toset([
+            "BRAINSTORE_LICENSE_KEY",
+            "NATIVE_INFERENCE_SECRET_KEY",
+            "LAUNCHDARKLY_SDK_KEY",
+            "DD_API_KEY",
+            "FUNCTION_SECRET_KEY",
+            "SERVICE_TOKEN_SECRET_KEY",
+            "PG_URL",
+            "REDIS_URL",
+            "CRON_OVERRIDE_SECRET_KEY",
+          ]), env_name)
+        ]),
+        false
+        ) : (
+        value != null && can(tostring(value)) && !contains(toset([
+          "BRAINSTORE_LICENSE_KEY",
+          "NATIVE_INFERENCE_SECRET_KEY",
+          "LAUNCHDARKLY_SDK_KEY",
+          "DD_API_KEY",
+          "FUNCTION_SECRET_KEY",
+          "SERVICE_TOKEN_SECRET_KEY",
+          "PG_URL",
+          "REDIS_URL",
+          "CRON_OVERRIDE_SECRET_KEY",
+        ]), name)
+      )
+    ]), false)
+    error_message = "Use string environment values, optionally nested under a known API ECS service name. Do not set secret-shaped keys; use braintrust_api_extra_secrets or the dedicated license input."
   }
 }
 
