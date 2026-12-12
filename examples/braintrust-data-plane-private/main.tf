@@ -1,9 +1,6 @@
 # tflint-ignore-file: terraform_module_pinned_source
 
 module "braintrust-data-plane" {
-  vpc_api_task_secondary_cidr          = null
-  braintrust_api_ingest_extra_env_vars = {}
-
   # Optional existing bootstrap-owned SSM/ECS transcript destination.
   # Does not enable sessions by itself. See docs/diagnostics-transcripts.md.
   # diagnostics_transcript_log_group_name = "/braintrust-byoc/example/diagnostics"

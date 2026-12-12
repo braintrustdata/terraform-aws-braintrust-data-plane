@@ -8,8 +8,6 @@
 # can't change in either direction. See MIGRATION_V8.md and this example's README.
 
 module "braintrust-data-plane" {
-  braintrust_api_ingest_extra_env_vars = {}
-
   # Using local source for testing - change to GitHub source for production
   source = "../../"
   # source = "github.com/braintrustdata/terraform-braintrust-data-plane"
