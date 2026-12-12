@@ -829,13 +829,8 @@ variable "url_security_allow_cidrs" {
 
 variable "enable_loop_runtime" {
   type        = bool
-  description = "Deploy the dedicated Loop runtime ECS/Fargate service and its MicroVM sandbox. Requires the ECS API data plane and Brainstore."
+  description = "Deploy the Loop runtime on ECS/Fargate with its sandbox backend. Supports the ECS API and a managed EKS data plane."
   default     = false
-
-  validation {
-    condition     = !var.enable_loop_runtime || !var.use_deployment_mode_external_eks
-    error_message = "enable_loop_runtime is not supported with use_deployment_mode_external_eks = true. The Loop runtime requires the in-VPC ECS API data plane."
-  }
 }
 
 variable "create_loop_runtime_sandbox_ca_key" {
@@ -2075,10 +2070,10 @@ variable "brainstore_license_key" {
   sensitive   = true
 
   validation {
-    condition = var.use_deployment_mode_external_eks || var.existing_brainstore_license_key_secret != null || (
+    condition = (var.use_deployment_mode_external_eks && !var.enable_loop_runtime) || var.existing_brainstore_license_key_secret != null || (
       try(trimspace(var.brainstore_license_key), "") != ""
     )
-    error_message = "Provide a nonempty brainstore_license_key or existing_brainstore_license_key_secret. External EKS uses Helm for license delivery."
+    error_message = "Provide a nonempty brainstore_license_key or existing_brainstore_license_key_secret when deploying the ECS API or Loop Runtime."
   }
 }
 
@@ -2570,7 +2565,7 @@ variable "existing_iam" {
 }
 
 variable "use_deployment_mode_external_eks" {
-  description = "Enable EKS deployment mode. When true, disables the Lambda, EC2, ECS, and ingress submodules. It assumes an EKS deployment is being done outside of terraform."
+  description = "Enable the Kubernetes data plane topology and omit the ECS, Brainstore EC2, service Lambda, and CloudFront modules. Set eks_cluster to provision EKS with Terraform."
   type        = bool
   default     = false
 }
@@ -2643,5 +2638,68 @@ variable "diagnostics_transcript_log_group_name" {
   validation {
     condition     = var.diagnostics_transcript_log_group_name == null ? true : can(regex("^[A-Za-z0-9_./#-]{1,512}$", var.diagnostics_transcript_log_group_name))
     error_message = "diagnostics_transcript_log_group_name must be a nonempty exact CloudWatch log group name, without wildcards."
+  }
+}
+
+variable "eks_cluster" {
+  description = "Provision a managed EKS cluster for the Kubernetes data plane. Set use_deployment_mode_external_eks to omit the ECS and EC2 application resources, then install the application with modules/eks-app."
+  type = object({
+    admin_role_arn                 = string
+    kubernetes_version             = optional(string, "1.37")
+    public_endpoint_cidrs          = optional(set(string), [])
+    api_authorized_security_groups = optional(map(string), {})
+    services = optional(object({
+      instance_type      = optional(string, "m8g.4xlarge")
+      node_count         = optional(number, 3)
+      root_disk_size_gib = optional(number, 100)
+    }), {})
+    brainstore = optional(object({
+      instance_type         = optional(string, "m8gd.8xlarge")
+      node_count            = optional(number, 6)
+      root_disk_size_gib    = optional(number, 50)
+      ephemeral_storage_gib = optional(number, 1400)
+      replicas = optional(object({
+        reader           = optional(number, 2)
+        fastreader       = optional(number, 2)
+        writer           = optional(number, 1)
+        automationwriter = optional(number, 0)
+      }), {})
+    }), {})
+  })
+  default = null
+
+  validation {
+    condition     = !var.enable_loop_runtime || !var.use_deployment_mode_external_eks || var.eks_cluster != null
+    error_message = "Loop Runtime requires either the ECS API or a managed EKS cluster configured through eks_cluster."
+  }
+
+  validation {
+    condition = var.eks_cluster == null || (
+      var.use_deployment_mode_external_eks && var.create_iam && var.existing_eks_cluster_arn == null && !var.enable_eks_irsa
+    )
+    error_message = "eks_cluster requires external EKS deployment mode and managed IAM, and uses Pod Identity on the new cluster."
+  }
+
+  validation {
+    condition = var.eks_cluster == null ? true : (
+      can(regex("^arn:[^:]+:iam::[0-9]{12}:role/.+$", var.eks_cluster.admin_role_arn)) &&
+      can(regex("^1\\.[0-9]+$", var.eks_cluster.kubernetes_version)) &&
+      (var.eks_namespace == null ? true : can(regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.eks_namespace))) &&
+      var.eks_cluster.services.node_count >= 2 &&
+      var.eks_cluster.brainstore.node_count >= sum(values(var.eks_cluster.brainstore.replicas)) + 1 &&
+      alltrue([
+        for role, replicas in var.eks_cluster.brainstore.replicas :
+        replicas >= (role == "automationwriter" ? 0 : 1) && replicas == floor(replicas)
+      ]) &&
+      var.eks_cluster.brainstore.ephemeral_storage_gib >= 1200 &&
+      alltrue([for value in [
+        var.eks_cluster.services.node_count,
+        var.eks_cluster.brainstore.node_count,
+        var.eks_cluster.services.root_disk_size_gib,
+        var.eks_cluster.brainstore.root_disk_size_gib,
+        var.eks_cluster.brainstore.ephemeral_storage_gib,
+      ] : value >= 1 && value == floor(value)])
+    )
+    error_message = "eks_cluster requires an IAM administrator role, a Kubernetes minor version, at least two service nodes, one Brainstore node per replica plus one spare, and a Brainstore storage budget of at least 1200 GiB. Counts and disk sizes must be whole numbers and all roles except automationwriter need at least one replica."
   }
 }

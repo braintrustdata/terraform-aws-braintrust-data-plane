@@ -83,7 +83,7 @@ resource "aws_secretsmanager_secret_version" "brainstore_license_key" {
 
 # Read version metadata only. The existing license value stays outside Terraform state.
 data "aws_secretsmanager_secret_versions" "brainstore_license_key" {
-  count = !var.use_deployment_mode_external_eks && local.use_existing_brainstore_license_secret ? 1 : 0
+  count = local.use_aws_brainstore_license && local.use_existing_brainstore_license_secret ? 1 : 0
 
   secret_id = var.existing_brainstore_license_key_secret.arn
 
