@@ -2196,6 +2196,13 @@ variable "ai_gateway_bedrock_assume_role_arns" {
   }
 }
 
+variable "ai_gateway_bedrock_inference_profiles" {
+  type        = map(set(string))
+  default     = {}
+  nullable    = false
+  description = "Exact Bedrock inference profile ARNs mapped to their source and destination foundation model ARNs. The gateway task role can invoke the listed profiles, and invoke the listed models only through their corresponding profile."
+}
+
 variable "s3_vpc_endpoint_resource_org_ids" {
   type        = list(string)
   description = <<-EOT
@@ -2530,6 +2537,11 @@ variable "create_iam" {
   validation {
     condition     = var.create_iam || (length(var.s3_export_assume_role_arns) == 0 && length(var.ai_gateway_bedrock_assume_role_arns) == 0)
     error_message = "create_iam = false doesn't support s3_export_assume_role_arns or ai_gateway_bedrock_assume_role_arns, because they only set permission scopes that this module doesn't write. Your security team passes them to modules/iam on its standalone call."
+  }
+
+  validation {
+    condition     = var.create_iam || length(var.ai_gateway_bedrock_inference_profiles) == 0
+    error_message = "With create_iam = false, set ai_gateway_bedrock_inference_profiles in the standalone modules/iam call."
   }
 
   # These only shape the trust that the module generates, which it doesn't render in external mode.

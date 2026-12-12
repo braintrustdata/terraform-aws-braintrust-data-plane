@@ -357,6 +357,61 @@ run "gateway_task_assumes_any_role_when_no_allowlist_is_set" {
   }
 }
 
+run "gateway_task_has_no_direct_bedrock_grant_by_default" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  assert {
+    condition     = length(aws_iam_role_policy.gateway_task_bedrock_inference) == 0
+    error_message = "Direct Bedrock access requires an explicit profile."
+  }
+}
+
+run "gateway_task_invokes_models_only_through_their_bedrock_profiles" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    ai_gateway_bedrock_inference_profiles = {
+      "arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.anthropic.claude-opus-5-5" = [
+        "arn:aws:bedrock:eu-west-1::foundation-model/anthropic.claude-opus-5-5",
+        "arn:aws:bedrock:eu-west-3::foundation-model/anthropic.claude-opus-5-5",
+      ]
+    }
+  }
+
+  assert {
+    condition = (
+      length(aws_iam_role_policy.gateway_task_bedrock_inference) == 1
+      && toset(data.aws_iam_policy_document.gateway_task_bedrock_inference[0].statement[0].resources) == toset(keys(var.ai_gateway_bedrock_inference_profiles))
+      && alltrue([
+        for statement in data.aws_iam_policy_document.gateway_task_bedrock_inference[0].statement :
+        toset(statement.actions) == toset(["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"])
+      ])
+      && toset(data.aws_iam_policy_document.gateway_task_bedrock_inference[0].statement[1].resources) == one(values(var.ai_gateway_bedrock_inference_profiles))
+      && one(data.aws_iam_policy_document.gateway_task_bedrock_inference[0].statement[1].condition).test == "StringEquals"
+      && one(data.aws_iam_policy_document.gateway_task_bedrock_inference[0].statement[1].condition).variable == "bedrock:InferenceProfileArn"
+      && toset(one(data.aws_iam_policy_document.gateway_task_bedrock_inference[0].statement[1].condition).values) == toset(keys(var.ai_gateway_bedrock_inference_profiles))
+    )
+    error_message = "The gateway may invoke only the configured profile and use the listed foundation models through that profile."
+  }
+}
+
+run "rejects_wildcard_bedrock_foundation_models" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    ai_gateway_bedrock_inference_profiles = {
+      "arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.anthropic.claude-opus-5-5" = [
+        "arn:aws:bedrock:eu-west-1::foundation-model/*",
+      ]
+    }
+  }
+
+  expect_failures = [var.ai_gateway_bedrock_inference_profiles]
+}
+
 run "gateway_task_assumes_only_listed_bedrock_roles" {
   command = plan
   module { source = "./modules/iam" }
