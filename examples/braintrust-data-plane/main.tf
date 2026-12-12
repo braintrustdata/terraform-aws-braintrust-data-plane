@@ -132,6 +132,8 @@ module "braintrust-data-plane" {
   brainstore_writer_instance_count = 1
   brainstore_writer_instance_type  = "m8gd.8xlarge"
 
+  # enable_brainstore_writer_permit_autoscaling = true
+
   # Automation writers are optional. Enable only when instructed by Braintrust.
   brainstore_automation_writer_instance_count = 0
   # Set both bounds to enable autoscaling:
