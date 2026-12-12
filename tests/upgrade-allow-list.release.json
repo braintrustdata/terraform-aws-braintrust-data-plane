@@ -21,7 +21,7 @@
       "address": "module\\.gateway_ecs\\[0\\]\\.aws_ecs_task_definition\\.gateway",
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],
-      "reason": "v8 pins Braintrust services v2.27.0, so the gateway image tag changes from v7.3.0's v2.23.0."
+      "reason": "v8 pins Braintrust services v2.27.0, updating the gateway image tag from v7.3.0's v2.23.0, and adds GATEWAY_KEEP_ALIVE_SECONDS 60 seconds above the ALB idle timeout."
     },
     {
       "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",

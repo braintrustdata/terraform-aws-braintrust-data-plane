@@ -570,6 +570,7 @@ module "gateway_ecs" {
     var.ai_gateway_version_override != null ? var.ai_gateway_version_override : jsondecode(file("${path.module}/modules/gateway-ecs/VERSIONS.json"))["gateway"]
   )
   cpu                         = var.ai_gateway_cpu
+  alb_idle_timeout            = var.ai_gateway_alb_idle_timeout
   memory                      = var.ai_gateway_memory
   cpu_architecture            = var.ai_gateway_cpu_architecture
   min_capacity                = var.ai_gateway_min_capacity
