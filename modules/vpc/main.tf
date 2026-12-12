@@ -289,7 +289,7 @@ resource "aws_security_group" "vpc_endpoints_tls" {
     to_port         = 443
     protocol        = "tcp"
     cidr_blocks     = [var.vpc_cidr]
-    security_groups = var.api_task_security_group_id == null ? null : [var.api_task_security_group_id]
+    security_groups = length(var.endpoint_authorized_security_groups) == 0 ? null : values(var.endpoint_authorized_security_groups)
   }
 
   tags = merge({

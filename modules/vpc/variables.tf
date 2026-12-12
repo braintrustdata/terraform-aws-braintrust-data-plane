@@ -8,10 +8,10 @@ variable "vpc_name" {
   type        = string
 }
 
-variable "api_task_security_group_id" {
-  type        = string
-  default     = null
-  description = "Security group of ECS API tasks that need access to the private interface endpoints."
+variable "endpoint_authorized_security_groups" {
+  type        = map(string)
+  default     = {}
+  description = "Named caller security groups authorized to connect to the private interface endpoints."
 }
 
 variable "api_task_secondary_cidr" {

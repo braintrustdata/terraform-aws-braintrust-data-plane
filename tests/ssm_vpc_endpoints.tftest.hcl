@@ -235,7 +235,7 @@ run "api_task_subnets_have_private_routes_and_endpoints" {
 
   variables {
     api_task_secondary_cidr             = "10.176.0.0/19"
-    api_task_security_group_id          = "sg-0123456789abcdef0"
+    endpoint_authorized_security_groups = { API = "sg-0123456789abcdef0" }
     create_secrets_manager_vpc_endpoint = true
   }
 
@@ -254,7 +254,7 @@ run "api_task_subnets_have_private_routes_and_endpoints" {
   }
 
   assert {
-    condition     = contains(one(aws_security_group.vpc_endpoints_tls[0].ingress).security_groups, var.api_task_security_group_id)
+    condition     = one(aws_security_group.vpc_endpoints_tls[0].ingress).security_groups == toset(values(var.endpoint_authorized_security_groups))
     error_message = "The API task security group must retain access to Secrets Manager regardless of task CIDR."
   }
 }
@@ -265,21 +265,21 @@ run "replace_api_task_secondary_cidr" {
 
   variables {
     api_task_secondary_cidr             = "10.177.0.0/19"
-    api_task_security_group_id          = "sg-0123456789abcdef0"
+    endpoint_authorized_security_groups = { API = "sg-0123456789abcdef0" }
     create_secrets_manager_vpc_endpoint = true
   }
 
   assert {
     condition = (
-      toset(keys(aws_subnet.api_task)) == toset(["1", "2", "3"]) &&
+      toset(keys(aws_subnet.api_task)) == toset(["10.177.0.0/21", "10.177.8.0/21", "10.177.16.0/21"]) &&
       keys(aws_route_table_association.api_task) == keys(aws_subnet.api_task) &&
-      [for subnet in aws_subnet.api_task : subnet.cidr_block] == ["10.177.0.0/21", "10.177.8.0/21", "10.177.16.0/21"]
+      alltrue([for cidr, subnet in aws_subnet.api_task : subnet.cidr_block == cidr])
     )
-    error_message = "Changing CIDR must replace all three subnets and their route associations at the same resource addresses."
+    error_message = "Changing the CIDR must plan all three replacement subnets and route associations keyed by their new CIDRs."
   }
 
   assert {
-    condition     = one(aws_security_group.vpc_endpoints_tls[0].ingress).security_groups == toset([var.api_task_security_group_id])
+    condition     = one(aws_security_group.vpc_endpoints_tls[0].ingress).security_groups == toset(values(var.endpoint_authorized_security_groups))
     error_message = "The existing and replacement tasks must use the same endpoint access rule during rotation."
   }
 }

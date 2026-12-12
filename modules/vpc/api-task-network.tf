@@ -1,9 +1,9 @@
 locals {
   api_task_subnets = var.api_task_secondary_cidr == null ? {} : {
     for index, az in [var.private_subnet_1_az, var.private_subnet_2_az, var.private_subnet_3_az] :
-    tostring(index + 1) => {
-      cidr_block        = cidrsubnet(var.api_task_secondary_cidr, 2, index)
+    cidrsubnet(var.api_task_secondary_cidr, 2, index) => {
       availability_zone = az
+      number            = index + 1
     }
   }
 }
@@ -21,12 +21,12 @@ resource "aws_vpc_ipv4_cidr_block_association" "api_task" {
 resource "aws_subnet" "api_task" {
   for_each                = local.api_task_subnets
   vpc_id                  = aws_vpc_ipv4_cidr_block_association.api_task[0].vpc_id
-  cidr_block              = each.value.cidr_block
+  cidr_block              = each.key
   availability_zone       = each.value.availability_zone
   map_public_ip_on_launch = false
 
   tags = merge({
-    Name = "${var.deployment_name}-ecs-api-private-${each.key}"
+    Name = "${var.deployment_name}-ecs-api-private-${each.value.number}"
   }, local.common_tags)
 
   lifecycle {
