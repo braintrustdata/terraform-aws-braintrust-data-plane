@@ -14,6 +14,9 @@ module "braintrust-data-plane" {
     api_authorized_security_groups = var.kubernetes_api_authorized_security_groups
   }
 
+  enable_loop_runtime                    = var.enable_loop_runtime
+  existing_brainstore_license_key_secret = var.existing_brainstore_license_key_secret
+
   # Enable quarantine with a proxy URL reachable from the Quarantine VPC.
   enable_quarantine_vpc = var.quarantine_proxy_url != null
   quarantine_proxy_url  = var.quarantine_proxy_url

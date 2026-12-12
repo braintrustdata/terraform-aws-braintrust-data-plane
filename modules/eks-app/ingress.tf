@@ -3,6 +3,21 @@ locals {
     api     = { service = local.api_name, port = local.api_port, node_port = 30800, health_path = "/" }
     gateway = { service = local.gateway_name, port = local.gateway_port, node_port = 30808, health_path = "/health" }
   }
+
+  loop_backends = {
+    api        = { service = local.api_name, port = local.api_port }
+    gateway    = { service = local.gateway_name, port = local.gateway_port }
+    brainstore = { service = "brainstore-fastreader", port = 4000 }
+  }
+  node_port_services = merge(
+    { for name, backend in local.backends : name => merge(backend, { suffix = "ingress" }) },
+    var.infrastructure.loop_runtime == null ? {} : {
+      for name, backend in local.loop_backends : "loop_${name}" => merge(backend, {
+        node_port = var.infrastructure.loop_runtime.node_ports[name]
+        suffix    = "loop"
+      })
+    }
+  )
 }
 
 resource "aws_security_group" "ingress" {
@@ -121,10 +136,10 @@ resource "aws_route53_record" "api" {
 }
 
 resource "kubernetes_service_v1" "ingress" {
-  for_each = local.backends
+  for_each = local.node_port_services
 
   metadata {
-    name      = "${each.value.service}-ingress"
+    name      = "${each.value.service}-${each.value.suffix}"
     namespace = kubernetes_namespace_v1.braintrust.metadata[0].name
   }
   spec {

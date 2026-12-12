@@ -829,13 +829,8 @@ variable "url_security_allow_cidrs" {
 
 variable "enable_loop_runtime" {
   type        = bool
-  description = "Deploy the dedicated Loop runtime ECS/Fargate service and its MicroVM sandbox. Requires the ECS API data plane and Brainstore."
+  description = "Deploy the Loop runtime on ECS/Fargate with its sandbox backend. Supports the ECS API and a managed EKS data plane."
   default     = false
-
-  validation {
-    condition     = !var.enable_loop_runtime || !var.use_deployment_mode_external_eks
-    error_message = "enable_loop_runtime is not supported with use_deployment_mode_external_eks = true. The Loop runtime requires the in-VPC ECS API data plane."
-  }
 }
 
 variable "create_loop_runtime_sandbox_ca_key" {
@@ -2075,10 +2070,10 @@ variable "brainstore_license_key" {
   sensitive   = true
 
   validation {
-    condition = var.use_deployment_mode_external_eks || var.existing_brainstore_license_key_secret != null || (
+    condition = (var.use_deployment_mode_external_eks && !var.enable_loop_runtime) || var.existing_brainstore_license_key_secret != null || (
       try(trimspace(var.brainstore_license_key), "") != ""
     )
-    error_message = "Provide a nonempty brainstore_license_key or existing_brainstore_license_key_secret. External EKS uses Helm for license delivery."
+    error_message = "Provide a nonempty brainstore_license_key or existing_brainstore_license_key_secret when deploying the ECS API or Loop Runtime."
   }
 }
 
@@ -2672,6 +2667,11 @@ variable "eks_cluster" {
     }), {})
   })
   default = null
+
+  validation {
+    condition     = !var.enable_loop_runtime || !var.use_deployment_mode_external_eks || var.eks_cluster != null
+    error_message = "Loop Runtime requires either the ECS API or a managed EKS cluster configured through eks_cluster."
+  }
 
   validation {
     condition = var.eks_cluster == null || (

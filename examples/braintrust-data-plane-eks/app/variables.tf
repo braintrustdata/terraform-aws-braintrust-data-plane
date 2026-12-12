@@ -1,6 +1,7 @@
 variable "brainstore_license_secret_arn" {
   type        = string
-  description = "ARN of the AWS Secrets Manager secret containing the Brainstore license."
+  description = "ARN of the AWS Secrets Manager secret containing the Brainstore license. Omit when the Loop Runtime infrastructure output supplies it."
+  default     = null
 }
 
 variable "domain_name" {

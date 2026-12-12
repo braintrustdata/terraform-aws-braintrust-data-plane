@@ -116,11 +116,12 @@ locals {
   enable_internal_observability = trimspace(nonsensitive(var.internal_observability_api_key)) != ""
   # Secret is shared by API ECS, gateway ECS, and Brainstore EC2 (Datadog agent).
   create_internal_observability_secret = local.enable_internal_observability && (
-    local.create_ecs_api || local.create_ai_gateway || local.create_brainstore_ec2
+    local.create_ecs_api || local.create_ai_gateway || local.create_brainstore_ec2 || local.create_loop_runtime
   )
   use_existing_brainstore_license_secret = var.existing_brainstore_license_key_secret != null
-  brainstore_license_key_kms_key_arn     = !var.use_deployment_mode_external_eks && local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.kms_key_arn : null
-  create_brainstore_license_secret       = !var.use_deployment_mode_external_eks && !local.use_existing_brainstore_license_secret
+  use_aws_brainstore_license             = local.create_ecs_api || local.create_loop_runtime
+  brainstore_license_key_kms_key_arn     = local.use_aws_brainstore_license && local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.kms_key_arn : null
+  create_brainstore_license_secret       = local.use_aws_brainstore_license && !local.use_existing_brainstore_license_secret
   # Sandbox Service reads the license itself, so it needs the key that encrypts
   # it: the caller's key for an existing secret, the deployment key otherwise.
   sandbox_service_license_kms_key_arn = local.use_existing_brainstore_license_secret ? local.brainstore_license_key_kms_key_arn : local.kms_key_arn
@@ -129,10 +130,10 @@ locals {
   create_sandbox_service      = local.create_loop_runtime && var.create_sandbox_service
   create_loop_runtime_microvm = local.create_loop_runtime && var.create_loop_runtime_microvm
   use_sandbox_service         = local.create_sandbox_service && var.enable_sandbox_service
-  brainstore_license_key_secret_arn = !var.use_deployment_mode_external_eks ? (
+  brainstore_license_key_secret_arn = local.use_aws_brainstore_license ? (
     local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.arn : aws_secretsmanager_secret.brainstore_license_key[0].arn
   ) : ""
-  brainstore_license_key_secret_version = !var.use_deployment_mode_external_eks ? (
+  brainstore_license_key_secret_version = local.use_aws_brainstore_license ? (
     local.use_existing_brainstore_license_secret ? one([
       for version in data.aws_secretsmanager_secret_versions.brainstore_license_key[0].versions : version.version_id
       if contains(version.version_stages, "AWSCURRENT")
@@ -221,9 +222,8 @@ locals {
   # The burst readers run on EC2 hosts in the deployment's ECS cluster.
   ecs_capacity_providers = local.enable_brainstore_burst_readers ? [module.brainstore_burst_readers[0].capacity_provider_name] : []
 
-  # Loop requires API ECS and Brainstore. Public mode routes CloudFront traffic
-  # directly to Loop. Private mode routes the API ALB directly to Loop tasks.
-  create_loop_runtime = local.create_ecs_api && var.enable_loop_runtime
+  create_loop_runtime     = var.enable_loop_runtime && (local.create_ecs_api || var.eks_cluster != null)
+  create_eks_loop_ingress = local.create_loop_runtime && var.eks_cluster != null
   loop_runtime_authorized_security_groups = local.create_loop_runtime ? {
     "Loop Runtime" = module.loop_runtime_ecs[0].task_security_group_id
   } : {}
@@ -234,13 +234,19 @@ locals {
     : jsondecode(file("${path.module}/modules/loop-runtime-ecs/VERSIONS.json"))["loop-runtime"]
   )
 
-  loop_runtime_brainstore_reader_url = local.create_loop_runtime ? format(
-    "http://%s:%s",
-    var.brainstore_fast_reader_instance_count > 0 ? module.brainstore[0].fast_reader_dns_name : module.brainstore[0].dns_name,
-    module.brainstore[0].port,
-  ) : ""
-
-  loop_runtime_ai_proxy_url = local.create_ai_gateway ? "${module.gateway_ecs[0].gateway_url}/v1/proxy" : null
+  loop_runtime_brainstore_reader_url = local.create_eks_loop_ingress ? module.eks_loop_ingress[0].brainstore_reader_url : (
+    local.create_loop_runtime ? format(
+      "http://%s:%s",
+      var.brainstore_fast_reader_instance_count > 0 ? module.brainstore[0].fast_reader_dns_name : module.brainstore[0].dns_name,
+      module.brainstore[0].port,
+    ) : ""
+  )
+  loop_runtime_ai_proxy_url = local.create_eks_loop_ingress ? module.eks_loop_ingress[0].ai_proxy_url : (
+    local.create_ai_gateway ? "${module.gateway_ecs[0].gateway_url}/v1/proxy" : null
+  )
+  loop_runtime_api_url = local.create_eks_loop_ingress ? module.eks_loop_ingress[0].api_url : (
+    var.enable_private_dataplane ? local.internal_api_url : local.api_url
+  )
 
   # Only wire per-deployment backend URLs into Lambdas that call them. Do not
   # merge GATEWAY_URL into MigrateDatabaseFunction or crons — that changes their
@@ -558,7 +564,7 @@ module "services" {
 
 module "ecs" {
   source = "./modules/ecs"
-  count  = local.create_ecs_api ? 1 : 0
+  count  = local.create_ecs_api || local.create_loop_runtime ? 1 : 0
 
   deployment_name                       = var.deployment_name
   diagnostics_transcript_log_group_name = var.diagnostics_transcript_log_group_name
@@ -663,12 +669,25 @@ module "loop_runtime_alb" {
   deployment_name                      = var.deployment_name
   vpc_id                               = local.main_vpc_id
   private_subnet_ids                   = local.main_vpc_private_subnet_ids
-  enable_cloudfront_vpc_origin_ingress = !var.enable_private_dataplane
-  authorized_security_groups = {
+  enable_cloudfront_vpc_origin_ingress = local.create_ingress
+  authorized_security_groups = local.create_eks_loop_ingress ? local.managed_eks_authorized_security_groups : {
     "API" = module.services_common.api_security_group_id
   }
   alb_deregistration_delay = var.loop_runtime_alb_deregistration_delay
   custom_tags              = local.all_custom_tags
+}
+
+module "eks_loop_ingress" {
+  source = "./modules/eks-loop-ingress"
+  count  = local.create_eks_loop_ingress ? 1 : 0
+
+  deployment_name                = var.deployment_name
+  vpc_id                         = local.main_vpc_id
+  private_subnet_ids             = local.main_vpc_private_subnet_ids
+  node_security_group_id         = module.eks_cluster[0].security_group_id
+  services_autoscaling_group     = module.eks_cluster[0].services_autoscaling_group
+  loop_runtime_security_group_id = module.loop_runtime_ecs[0].task_security_group_id
+  custom_tags                    = local.all_custom_tags
 }
 
 module "loop_runtime_sandbox_aws_microvm" {
@@ -819,7 +838,7 @@ module "loop_runtime_ecs" {
 
   brainstore_reader_url = local.loop_runtime_brainstore_reader_url
   ai_proxy_url          = local.loop_runtime_ai_proxy_url
-  braintrust_api_url    = var.enable_private_dataplane ? local.internal_api_url : local.api_url
+  braintrust_api_url    = local.loop_runtime_api_url
 
   brainstore_locks_s3_path       = var.brainstore_locks_s3_path
   brainstore_wal_footer_version  = var.brainstore_wal_footer_version
@@ -833,7 +852,7 @@ module "loop_runtime_ecs" {
   org_name        = var.braintrust_org_name
   allowed_org_ids = var.allowed_org_ids
   extra_env_vars = merge(var.loop_runtime_extra_env_vars, var.enable_private_dataplane ? {
-    BRAINTRUST_API_URL        = local.internal_api_url
+    BRAINTRUST_API_URL        = local.loop_runtime_api_url
     LOOP_RUNTIME_AI_PROXY_URL = local.loop_runtime_ai_proxy_url
   } : {})
 

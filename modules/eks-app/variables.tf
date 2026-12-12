@@ -40,6 +40,12 @@ variable "infrastructure" {
     function_secret_arn        = string
     service_token_secret_arn   = string
 
+    loop_runtime = optional(object({
+      url                = string
+      node_ports         = object({ api = number, gateway = number, brainstore = number })
+      license_secret_arn = string
+    }))
+
     quarantine = object({
       role_arn          = string
       vpc_id            = string
@@ -52,7 +58,15 @@ variable "infrastructure" {
 
 variable "brainstore_license_secret_arn" {
   type        = string
-  description = "Secrets Manager ARN containing the Brainstore license key as a string."
+  description = "Secrets Manager ARN containing the Brainstore license. The infrastructure output supplies the ARN when Loop Runtime is enabled."
+  default     = null
+
+  validation {
+    condition = var.infrastructure.loop_runtime == null ? try(trimspace(var.brainstore_license_secret_arn) != "", false) : (
+      var.brainstore_license_secret_arn == null || var.brainstore_license_secret_arn == var.infrastructure.loop_runtime.license_secret_arn
+    )
+    error_message = "Supply a Brainstore license secret ARN. When Loop Runtime is enabled, use the license from the infrastructure output."
+  }
 }
 
 variable "ingress" {

@@ -169,3 +169,57 @@ run "external_eks_keeps_caller_cluster" {
     error_message = "External EKS must continue to leave its cluster and Pod Identity associations to the caller."
   }
 }
+
+run "managed_eks_provisions_loop_and_firecracker" {
+  command = plan
+
+  variables {
+    enable_eks_pod_identity = false
+    enable_loop_runtime     = true
+    eks_cluster = {
+      admin_role_arn = "arn:aws:iam::123456789012:role/deploy"
+    }
+  }
+
+  override_data {
+    target = module.eks_cluster[0].data.aws_ec2_instance_type.nodes["services"]
+    values = { supported_architectures = ["arm64"], default_vcpus = 16, memory_size = 65536 }
+  }
+
+  override_data {
+    target = module.eks_cluster[0].data.aws_ec2_instance_type.nodes["brainstore"]
+    values = {
+      supported_architectures    = ["arm64"]
+      default_vcpus              = 32
+      memory_size                = 131072
+      instance_storage_supported = true
+      instance_disks             = [{ size = 1900, count = 1, type = "ssd" }]
+    }
+  }
+
+  assert {
+    condition = (
+      length(module.ecs) == 1 &&
+      length(module.api_ecs) == 0 &&
+      length(module.loop_runtime_ecs) == 1 &&
+      length(module.sandbox_service) == 1 &&
+      length(module.eks_loop_ingress) == 1
+    )
+    error_message = "Managed EKS should provision the AWS Loop and Firecracker runtime next to its Kubernetes API."
+  }
+
+  assert {
+    condition     = toset(keys(output.eks_application.loop_runtime.node_ports)) == toset(["api", "gateway", "brainstore"])
+    error_message = "The app needs the exact ports for Loop Runtime's three private backends."
+  }
+}
+
+run "caller_managed_eks_has_no_loop_network_wiring" {
+  command = plan
+
+  variables {
+    enable_loop_runtime = true
+  }
+
+  expect_failures = [var.eks_cluster]
+}

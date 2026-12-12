@@ -9,7 +9,10 @@ locals {
     REDIS_URL                = { arn = var.infrastructure.redis_secret_arn, version_id = var.infrastructure.redis_secret_version_id }
     FUNCTION_SECRET_KEY      = { arn = var.infrastructure.function_secret_arn, version_id = null }
     SERVICE_TOKEN_SECRET_KEY = { arn = var.infrastructure.service_token_secret_arn, version_id = null }
-    BRAINSTORE_LICENSE_KEY   = { arn = var.brainstore_license_secret_arn, version_id = null }
+    BRAINSTORE_LICENSE_KEY = {
+      arn        = var.infrastructure.loop_runtime == null ? var.brainstore_license_secret_arn : var.infrastructure.loop_runtime.license_secret_arn
+      version_id = null
+    }
   }
 
   secret_annotations = {
@@ -27,6 +30,9 @@ locals {
       WHITELISTED_ORIGINS        = join(",", var.infrastructure.whitelisted_origins)
       AWS_REGION                 = var.infrastructure.region
       AI_PROXY_FN_URL            = "http://${local.api_name}:${local.api_port}"
+    },
+    var.infrastructure.loop_runtime == null ? {} : {
+      LOOP_RUNTIME_URL = var.infrastructure.loop_runtime.url
     },
     var.infrastructure.attachment_bucket == null ? {} : {
       ATTACHMENT_BUCKET = var.infrastructure.attachment_bucket

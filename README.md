@@ -47,6 +47,18 @@ and install the API, AI Gateway, database migration job, and Brainstore with the
 published Braintrust Helm chart. Terraform also provisions the shared RDS,
 ElastiCache, S3, KMS, and networking resources.
 
+To enable Loop in the managed EKS example, set `enable_loop_runtime = true`
+in the infrastructure stack and supply `existing_brainstore_license_key_secret`.
+Apply the application stack using the updated `eks_application` output.
+
+Loop Runtime runs on Fargate and uses the dedicated EKS Firecracker worker fleet
+by default. The EKS API proxies Loop requests to the internal Runtime load
+balancer. A private Network Load Balancer allows the Runtime's task security
+group to reach the API, Gateway, and Brainstore on the Kubernetes cluster.
+
+The default Loop limit is 100 Fargate vCPUs (50 tasks at 2 vCPUs each). Allow up
+to 200 vCPUs for overlapping tasks during deployments.
+
 For a cluster you already manage, use the
 [external EKS example](examples/braintrust-data-plane-external-eks-quarantine).
 
@@ -122,7 +134,7 @@ A Terraform apply after a license rotation updates the pinned version in each co
 The version change triggers ECS deployments and Brainstore instance refreshes.
 A secret rotation alone does not update tasks or instances before that apply.
 
-External EKS creates no license secret because Helm owns license delivery.
+External EKS without Loop Runtime supplies the Brainstore license to Helm. Managed EKS with Loop Runtime uses the same Terraform-managed or caller-provided secret for Helm, the runtime, and the Sandbox Service.
 
 ## Module Configuration
 

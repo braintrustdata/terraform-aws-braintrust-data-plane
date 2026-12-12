@@ -444,6 +444,12 @@ output "eks_application" {
     function_secret_arn        = coalesce(local.function_keyring_secret_arn, module.services_common.function_tools_secret_arn)
     service_token_secret_arn   = coalesce(local.service_token_keyring_secret_arn, module.services_common.function_tools_secret_arn)
 
+    loop_runtime = local.create_eks_loop_ingress ? {
+      url                = module.loop_runtime_alb[0].loop_runtime_url
+      node_ports         = module.eks_loop_ingress[0].node_ports
+      license_secret_arn = local.brainstore_license_key_secret_arn
+    } : null
+
     quarantine = var.enable_quarantine_vpc ? {
       role_arn          = module.iam.quarantine_function_role_arn
       vpc_id            = local.quarantine_vpc_id

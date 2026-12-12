@@ -35,3 +35,19 @@ variable "kubernetes_api_public_cidrs" {
   description = "Optional IPv4 CIDRs for running Terraform against the public Kubernetes API endpoint."
   default     = []
 }
+
+
+variable "enable_loop_runtime" {
+  type        = bool
+  description = "Deploy the AWS Loop runtime and Firecracker Sandbox Service."
+  default     = false
+}
+
+variable "existing_brainstore_license_key_secret" {
+  type = object({
+    arn         = string
+    kms_key_arn = optional(string)
+  })
+  description = "Deployment license secret and optional KMS key. Required to use Loop Runtime in this example."
+  default     = null
+}
