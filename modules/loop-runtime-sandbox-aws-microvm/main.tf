@@ -498,7 +498,7 @@ resource "aws_cloudformation_stack" "microvm_image" {
         Properties:
           Name: ${local.image_name}
           BaseImageArn: ${local.base_image_arn}
-          BaseImageVersion: "0"
+          BaseImageVersion: "4"
           BuildRoleArn: ${aws_iam_role.microvm_image_build.arn}
           Description: "Braintrust Loop runtime sandbox MicroVM image for ${var.deployment_name}."
           CodeArtifact:
