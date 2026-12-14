@@ -16,20 +16,18 @@ variable "kms_key_arn" {
 
 variable "permissions_boundary_arn" {
   type        = string
-  description = "ARN of the IAM permissions boundary to apply to the pool IAM roles."
+  description = "ARN of the IAM permissions boundary to apply to the pool task execution role."
   default     = null
 }
 
-variable "additional_policy_arns" {
-  type        = list(string)
-  description = "Additional IAM policy ARNs to attach to the pool instance and task roles, the same ones the Brainstore EC2 role gets."
-  default     = []
+variable "brainstore_iam_role_name" {
+  type        = string
+  description = "Name of the Brainstore IAM role, shared with the Brainstore EC2 instances. Used for the pool hosts' instance profile and as the reader task role. It must trust ecs-tasks.amazonaws.com and have AmazonEC2ContainerServiceforEC2Role."
 }
 
-variable "enable_ssm" {
-  type        = bool
-  description = "Attach AmazonSSMManagedInstanceCore to the pool instance role, as for Brainstore EC2 instances."
-  default     = false
+variable "brainstore_iam_role_arn" {
+  type        = string
+  description = "ARN of the Brainstore IAM role (see brainstore_iam_role_name)."
 }
 
 variable "vpc_id" {
@@ -129,12 +127,6 @@ variable "brainstore_s3_bucket_arn" {
   description = "ARN of the Brainstore S3 bucket."
 }
 
-variable "brainstore_s3_bucket_kms_key_arn" {
-  type        = string
-  description = "KMS key ARN for a caller-provided SSE-KMS Brainstore bucket. Null when the module owns the bucket."
-  default     = null
-}
-
 variable "lambda_responses_s3_bucket_arn" {
   type        = string
   description = "ARN of the Lambda responses S3 bucket (Brainstore response cache)."
@@ -150,21 +142,14 @@ variable "locks_s3_path" {
   description = "S3 path prefix for Brainstore locks in the Brainstore bucket."
 }
 
-variable "brainstore_enable_export" {
-  type        = bool
-  description = "Allow pool readers to assume export roles, as for Brainstore EC2 instances."
-  default     = false
-}
-
-variable "s3_export_assume_role_arns" {
-  type        = list(string)
-  description = "Roles pool readers may assume for export. Empty means any role, with the bt:* external ID."
-  default     = []
-}
-
 variable "database_url_secret_arn" {
   type        = string
   description = "Secrets Manager ARN of the full Postgres URL, for BRAINSTORE_METADATA_URI and BRAINSTORE_WAL_URI."
+}
+
+variable "database_url_secret_version_id" {
+  type        = string
+  description = "Version ID of the Postgres URL secret. Pinned in the task definitions."
 }
 
 variable "redis_url_secret_arn" {
@@ -177,9 +162,14 @@ variable "redis_url_secret_version_id" {
   description = "Version ID of the Redis URL secret. Pinned in the task definitions."
 }
 
-variable "function_tools_secret_arn" {
+variable "function_secret_arn" {
   type        = string
-  description = "Secrets Manager ARN of the function tools secret, for SERVICE_TOKEN_SECRET_KEY."
+  description = "Secrets Manager ARN for FUNCTION_SECRET_KEY: the function keyring, else the function tools secret."
+}
+
+variable "service_token_secret_arn" {
+  type        = string
+  description = "Secrets Manager ARN for SERVICE_TOKEN_SECRET_KEY: the service token keyring, else the function tools secret."
 }
 
 variable "license_key_secret_arn" {

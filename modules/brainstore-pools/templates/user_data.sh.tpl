@@ -1,6 +1,6 @@
 #!/bin/bash
-# Ported from the US CloudFormation pool hosts
-# (EcsBrainstoreDedicatedPoolContainerLaunchTemplate). Keep the two in sync.
+# Same as modules/brainstore-ecs/templates/user_data.sh.tpl, without the fleet
+# instance attribute (pools have their own cluster). Keep the two in sync.
 set -euxo pipefail
 
 dnf install -y nvme-cli mdadm xfsprogs
@@ -68,6 +68,7 @@ fi
 cat <<EOF >> /etc/ecs/ecs.config
 ECS_CLUSTER=${cluster_name}
 ECS_RESERVED_MEMORY=$ECS_RESERVED_MEMORY_MIB
+ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=true
 EOF
 
 systemctl enable ecs

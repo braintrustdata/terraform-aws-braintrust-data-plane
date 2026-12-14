@@ -1031,7 +1031,7 @@ module "iam" {
   enable_quarantine_vpc             = var.enable_quarantine_vpc
   enable_quarantine_pruner          = var.enable_quarantine_pruner
   enable_brainstore_ec2_ssm         = var.enable_brainstore_ec2_ssm
-  enable_brainstore_ecs             = local.enable_brainstore_burst_readers
+  enable_brainstore_ecs             = local.enable_brainstore_burst_readers || local.enable_brainstore_dedicated_compute
   brainstore_enable_export          = var.brainstore_enable_export
   api_ecs_enable_execute_command    = var.api_ecs_enable_execute_command
   internal_observability_enabled    = local.create_internal_observability_secret
@@ -1188,6 +1188,10 @@ resource "terraform_data" "external_iam_requirements" {
     precondition {
       condition     = !var.enable_brainstore_burst_readers
       error_message = "create_iam = false doesn't support enable_brainstore_burst_readers. Brainstore on ECS creates its own IAM and needs ECS trust on the Brainstore role."
+    }
+    precondition {
+      condition     = !var.enable_brainstore_dedicated_compute
+      error_message = "create_iam = false doesn't support enable_brainstore_dedicated_compute. Brainstore on ECS creates its own IAM and needs ECS trust on the Brainstore role."
     }
   }
 }
@@ -1370,9 +1374,12 @@ module "brainstore_pools" {
   deployment_name          = var.deployment_name
   kms_key_arn              = local.kms_key_arn
   permissions_boundary_arn = var.permissions_boundary_arn
-  additional_policy_arns   = var.brainstore_additional_policy_arns
-  enable_ssm               = var.enable_brainstore_ec2_ssm
   max_instances_per_size   = var.brainstore_dedicated_compute_max_instances_per_size
+  # The name comes from the ARN output so that the host instance profile waits for
+  # the role's policies, including the ECS container instance attachment. The
+  # role_names output carries no readiness edge.
+  brainstore_iam_role_name = regex("[^/]+$", module.iam.brainstore_role_arn)
+  brainstore_iam_role_arn  = module.iam.brainstore_role_arn
 
   vpc_id             = local.main_vpc_id
   private_subnet_ids = local.main_vpc_private_subnet_ids
@@ -1387,23 +1394,22 @@ module "brainstore_pools" {
   skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
   extra_env_vars                 = var.brainstore_extra_env_vars
 
-  brainstore_s3_bucket_arn         = module.storage.brainstore_bucket_arn
-  brainstore_s3_bucket_kms_key_arn = var.existing_brainstore_s3_bucket_kms_key_arn
-  lambda_responses_s3_bucket_arn   = module.storage.lambda_responses_bucket_arn
-  code_bundle_s3_bucket_arn        = module.storage.code_bundle_bucket_arn
-  locks_s3_path                    = var.brainstore_locks_s3_path
-  brainstore_enable_export         = var.brainstore_enable_export
-  s3_export_assume_role_arns       = var.s3_export_assume_role_arns
+  brainstore_s3_bucket_arn       = module.storage.brainstore_bucket_arn
+  lambda_responses_s3_bucket_arn = module.storage.lambda_responses_bucket_arn
+  code_bundle_s3_bucket_arn      = module.storage.code_bundle_bucket_arn
+  locks_s3_path                  = var.brainstore_locks_s3_path
 
-  database_url_secret_arn      = local.database_url_secret_arn
-  redis_url_secret_arn         = module.redis.redis_url_secret_arn
-  redis_url_secret_version_id  = module.redis.redis_url_secret_version_id
-  function_tools_secret_arn    = module.services_common.function_tools_secret_arn
-  license_key_secret_arn       = local.brainstore_license_key_secret_arn
-  license_key_secret_version   = local.brainstore_license_key_secret_version
-  license_key_kms_key_arn      = local.brainstore_license_key_kms_key_arn
-  custom_ca_bundle_secret_arn  = var.custom_ca_bundle_secret_arn
-  custom_ca_bundle_kms_key_arn = var.custom_ca_bundle_kms_key_arn
+  database_url_secret_arn        = local.database_url_secret_arn
+  database_url_secret_version_id = local.database_url_secret_version_id
+  redis_url_secret_arn           = module.redis.redis_url_secret_arn
+  redis_url_secret_version_id    = module.redis.redis_url_secret_version_id
+  function_secret_arn            = local.function_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.function_keyring_secret_arn
+  service_token_secret_arn       = local.service_token_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.service_token_keyring_secret_arn
+  license_key_secret_arn         = local.brainstore_license_key_secret_arn
+  license_key_secret_version     = local.brainstore_license_key_secret_version
+  license_key_kms_key_arn        = local.brainstore_license_key_kms_key_arn
+  custom_ca_bundle_secret_arn    = var.custom_ca_bundle_secret_arn
+  custom_ca_bundle_kms_key_arn   = var.custom_ca_bundle_kms_key_arn
 
   custom_tags = local.all_custom_tags
 }

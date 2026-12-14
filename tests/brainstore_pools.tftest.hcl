@@ -16,10 +16,14 @@ variables {
   lambda_responses_s3_bucket_arn        = "arn:aws:s3:::bt-test-lambda-responses"
   code_bundle_s3_bucket_arn             = "arn:aws:s3:::bt-test-code-bundles"
   locks_s3_path                         = "/brainstore/locks"
+  brainstore_iam_role_name              = "bt-test-brainstore"
+  brainstore_iam_role_arn               = "arn:aws:iam::123456789012:role/bt-test-brainstore"
   database_url_secret_arn               = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-url"
+  database_url_secret_version_id        = "99999999-8888-7777-6666-555555555555"
   redis_url_secret_arn                  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:redis"
   redis_url_secret_version_id           = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-  function_tools_secret_arn             = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-tools"
+  function_secret_arn                   = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-keyring"
+  service_token_secret_arn              = "arn:aws:secretsmanager:us-east-1:123456789012:secret:service-token-keyring"
   license_key_secret_arn                = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
   license_key_secret_version            = "11111111-2222-3333-4444-555555555555"
 }
@@ -69,11 +73,11 @@ run "task_definitions_use_container_port_4000_and_no_plaintext_secrets" {
   assert {
     condition = alltrue([
       for task_definition in aws_ecs_task_definition.brainstore_reader :
-      task_definition.network_mode == "bridge"
+      task_definition.network_mode == "host"
       && jsondecode(task_definition.container_definitions)[0].name == "brainstore"
       && jsondecode(task_definition.container_definitions)[0].portMappings == [{ containerPort = 4000, hostPort = 4000, protocol = "tcp" }]
     ])
-    error_message = "api-ts wires pool services to container brainstore on port 4000 in bridge mode."
+    error_message = "api-ts wires pool services to container brainstore on port 4000, on host networking like modules/brainstore-ecs."
   }
 
   assert {
@@ -81,11 +85,30 @@ run "task_definitions_use_container_port_4000_and_no_plaintext_secrets" {
       for task_definition in aws_ecs_task_definition.brainstore_reader :
       length(setintersection(
         toset([for env in jsondecode(task_definition.container_definitions)[0].environment : env.name]),
-        toset(["BRAINSTORE_LICENSE_KEY", "BRAINSTORE_METADATA_URI", "BRAINSTORE_WAL_URI", "BRAINSTORE_REDIS_URI", "BRAINSTORE_XACT_MANAGER_URI", "SERVICE_TOKEN_SECRET_KEY"]),
+        toset(["BRAINSTORE_LICENSE_KEY", "BRAINSTORE_METADATA_URI", "BRAINSTORE_WAL_URI", "BRAINSTORE_REDIS_URI", "BRAINSTORE_XACT_MANAGER_URI", "FUNCTION_SECRET_KEY", "SERVICE_TOKEN_SECRET_KEY"]),
       )) == 0
-      && toset([for secret in jsondecode(task_definition.container_definitions)[0].secrets : secret.name]) == toset(["BRAINSTORE_LICENSE_KEY", "BRAINSTORE_METADATA_URI", "BRAINSTORE_WAL_URI", "BRAINSTORE_REDIS_URI", "BRAINSTORE_XACT_MANAGER_URI", "SERVICE_TOKEN_SECRET_KEY"])
+      && toset([for secret in jsondecode(task_definition.container_definitions)[0].secrets : secret.name]) == toset(["BRAINSTORE_LICENSE_KEY", "BRAINSTORE_METADATA_URI", "BRAINSTORE_WAL_URI", "BRAINSTORE_REDIS_URI", "BRAINSTORE_XACT_MANAGER_URI", "FUNCTION_SECRET_KEY", "SERVICE_TOKEN_SECRET_KEY"])
     ])
     error_message = "Secrets must come from Secrets Manager through valueFrom, never from the plain environment."
+  }
+
+  assert {
+    condition = alltrue([
+      for task_definition in aws_ecs_task_definition.brainstore_reader : alltrue([
+        { for secret in jsondecode(task_definition.container_definitions)[0].secrets : secret.name => secret.valueFrom }["BRAINSTORE_METADATA_URI"] == "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-url:::99999999-8888-7777-6666-555555555555",
+        { for secret in jsondecode(task_definition.container_definitions)[0].secrets : secret.name => secret.valueFrom }["FUNCTION_SECRET_KEY"] == "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-keyring",
+        { for secret in jsondecode(task_definition.container_definitions)[0].secrets : secret.name => secret.valueFrom }["SERVICE_TOKEN_SECRET_KEY"] == "arn:aws:secretsmanager:us-east-1:123456789012:secret:service-token-keyring",
+      ])
+    ])
+    error_message = "The Postgres URL must be pinned to its version, and the function and service token secrets must come from their own inputs."
+  }
+
+  assert {
+    condition = alltrue([
+      for task_definition in aws_ecs_task_definition.brainstore_reader :
+      task_definition.task_role_arn == "arn:aws:iam::123456789012:role/bt-test-brainstore"
+    ])
+    error_message = "Pool readers must run as the Brainstore role, as the CloudFormation pools do."
   }
 
   assert {
@@ -116,6 +139,19 @@ run "hosts_scale_from_zero_with_ecs_managed_capacity" {
   }
 
   assert {
+    condition = alltrue([
+      for asg in aws_autoscaling_group.pool_host :
+      asg.force_delete && asg.instance_refresh[0].preferences[0].scale_in_protected_instances == "Refresh"
+    ])
+    error_message = "Pool ASGs must refresh protected hosts on a new launch template and delete without waiting on protected hosts."
+  }
+
+  assert {
+    condition     = aws_iam_instance_profile.pool_host.role == "bt-test-brainstore"
+    error_message = "Pool hosts must use the Brainstore role."
+  }
+
+  assert {
     condition = {
       for size, asg in aws_autoscaling_group.pool_host :
       size => asg.mixed_instances_policy[0].launch_template[0].override[0].instance_type
@@ -124,8 +160,8 @@ run "hosts_scale_from_zero_with_ecs_managed_capacity" {
   }
 
   assert {
-    condition     = aws_launch_template.pool_host.metadata_options[0].http_put_response_hop_limit == 2
-    error_message = "Pool hosts need IMDS hop limit 2 for bridge-mode containers."
+    condition     = aws_launch_template.pool_host.metadata_options[0].http_put_response_hop_limit == 1
+    error_message = "Pool hosts use IMDS hop limit 1: Brainstore runs on host networking."
   }
 
   assert {

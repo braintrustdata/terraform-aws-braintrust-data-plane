@@ -829,12 +829,17 @@ variable "url_security_allow_cidrs" {
 
 variable "enable_brainstore_dedicated_compute" {
   type        = bool
-  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Not supported with external EKS."
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Not supported with external EKS or create_iam = false."
   default     = false
 
   validation {
     condition     = !var.enable_brainstore_dedicated_compute || !var.use_deployment_mode_external_eks
     error_message = "enable_brainstore_dedicated_compute is not supported with use_deployment_mode_external_eks = true."
+  }
+
+  validation {
+    condition     = !var.enable_brainstore_dedicated_compute || var.override_brainstore_iam_role_trust_policy == null
+    error_message = "enable_brainstore_dedicated_compute is not supported with override_brainstore_iam_role_trust_policy: the pool reader ECS tasks must be able to assume the Brainstore role."
   }
 }
 
