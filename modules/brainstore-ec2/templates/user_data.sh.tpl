@@ -93,7 +93,15 @@ export AWS_DEFAULT_REGION=${aws_region}
 (
   set -e
   apt-get install -y ca-certificates curl unzip gnupg libc6 less
-  apt-get install -y --no-install-recommends groff
+  off_cpu_packages=(bpfcc-tools zstd)
+  kernel=$(uname -r)
+  if ! test -e "/lib/modules/$kernel/build/Makefile"; then
+    off_cpu_packages+=("linux-headers-$kernel")
+  fi
+  if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends groff "$${off_cpu_packages[@]}"; then
+    echo "Brainstore off-CPU dependency installation failed" >&2
+    apt-get install -y --no-install-recommends groff
+  fi
   aws_cli_install_dir=$(mktemp -d)
   trap 'rm -rf "$aws_cli_install_dir"' EXIT
   curl --fail --silent --show-error --location --retry 5 \
@@ -431,14 +439,6 @@ configure_swap() {
 %{ if lookup(extra_env_vars, "BRAINSTORE_ENABLE_SWAP", "") != "false" ~}
 configure_swap || echo "swap setup failed" >&2
 %{ endif ~}
-
-off_cpu_packages=(bpfcc-tools zstd)
-kernel=$(uname -r)
-if ! test -e "/lib/modules/$kernel/build/Makefile"; then
-  off_cpu_packages+=("linux-headers-$kernel")
-fi
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$${off_cpu_packages[@]}" ||
-  echo "Brainstore off-CPU dependency installation failed" >&2
 
 %{ if custom_post_install_script != "" ~}
 echo "Running custom post-install script..."
