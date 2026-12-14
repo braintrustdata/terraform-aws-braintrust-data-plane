@@ -83,6 +83,8 @@ data "aws_region" "current" {}
 resource "aws_ecs_cluster" "pools" {
   name = local.cluster_name
 
+  # Always enhanced, regardless of the root container_insights: pool billing
+  # reads per-service usage from ECS/ContainerInsights.
   setting {
     name  = "containerInsights"
     value = "enhanced"
