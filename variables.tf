@@ -854,6 +854,17 @@ variable "brainstore_dedicated_compute_max_instances_per_size" {
   }
 }
 
+variable "brainstore_dedicated_compute_alb_count" {
+  type        = number
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Number of internal pool ALBs, each holding about 99 pools. Lowering it deletes the highest-numbered ALBs and the pool routes on them."
+  default     = 1
+
+  validation {
+    condition     = var.brainstore_dedicated_compute_alb_count >= 1 && var.brainstore_dedicated_compute_alb_count <= 99 && floor(var.brainstore_dedicated_compute_alb_count) == var.brainstore_dedicated_compute_alb_count
+    error_message = "brainstore_dedicated_compute_alb_count must be a whole number from 1 to 99."
+  }
+}
+
 variable "enable_loop_runtime" {
   type        = bool
   description = "Deploy the dedicated Loop runtime ECS/Fargate service and its MicroVM sandbox. Requires the ECS API data plane and Brainstore."

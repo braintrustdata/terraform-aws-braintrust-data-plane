@@ -75,6 +75,7 @@ run "brainstore_pools" {
     authorized_security_groups            = { "API" = "sg-0123456789abcdef0" }
     brainstore_instance_security_group_id = "sg-0123456789abcdef1"
     max_instances_per_size                = 16
+    alb_count                             = 2
     alb_idle_timeout                      = 600
     alb_client_keep_alive                 = 1800
     log_retention_days                    = 30
@@ -117,6 +118,14 @@ run "brainstore_pools" {
       arn = "arn:aws-manifest:iam::123456789012:role/manifest-brainstore_pools.task_execution"
       id  = "manifest-brainstore_pools.task_execution"
     }
+  }
+  override_resource {
+    target = aws_lb_listener.pools["01"]
+    values = { arn = "arn:aws-manifest:elasticloadbalancing:us-east-1:123456789012:listener/app/bt-manifest-pools-01/1111111111111111/3333333333333333" }
+  }
+  override_resource {
+    target = aws_lb_listener.pools["02"]
+    values = { arn = "arn:aws-manifest:elasticloadbalancing:us-east-1:123456789012:listener/app/bt-manifest-pools-02/2222222222222222/4444444444444444" }
   }
   override_resource {
     target = aws_autoscaling_group.pool_host["s"]
