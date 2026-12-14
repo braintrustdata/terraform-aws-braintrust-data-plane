@@ -53,43 +53,30 @@ resource "aws_iam_role_policy" "automation_cron_topic_map_report_read" {
 
   policy = local.is_standalone_call ? local.customer_automation_cron_topic_map_report_read_policy : jsonencode({ # nosemgrep
     Version = "2012-10-17"
-    Statement = concat(
-      [
-        {
-          Sid      = "AllowReadTopicMapReports"
-          Action   = ["s3:GetObject"]
-          Effect   = "Allow"
-          Resource = "${var.created_resources.code_bundle_s3_bucket_arn}/bundles/topic_maps/*/*.report.json"
-        },
-        # The code bundle bucket uses SSE-KMS with this key.
-        {
-          Sid      = "AllowKMSDecryptTopicMapReports"
-          Action   = ["kms:Decrypt"]
-          Effect   = "Allow"
-          Resource = local.kms_key_arn
-          Condition = {
-            StringEquals = {
-              "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
-            }
-          }
-        },
-      ],
-      # A caller-provided bucket may use its own key. The bucket can be in
-      # another region, and S3 calls KMS from the key's (= bucket's) region.
-      local.existing_code_bundle_s3_bucket_kms_key_arn != null ? [
-        {
-          Sid      = "AllowKMSDecryptExternalCodeBundleKey"
-          Action   = ["kms:Decrypt"]
-          Effect   = "Allow"
-          Resource = local.existing_code_bundle_s3_bucket_kms_key_arn
-          Condition = {
-            StringEquals = {
-              "kms:ViaService" = "s3.${split(":", local.existing_code_bundle_s3_bucket_kms_key_arn)[3]}.amazonaws.com"
-            }
+    Statement = [
+      {
+        Sid      = "AllowReadTopicMapReports"
+        Action   = ["s3:GetObject"]
+        Effect   = "Allow"
+        Resource = "${var.created_resources.code_bundle_s3_bucket_arn}/bundles/topic_maps/*/*.report.json"
+      },
+      # The code bundle bucket uses SSE-KMS with the deployment key, and with
+      # existing_code_bundle_s3_bucket_kms_key_arn when the caller sets one.
+      # That key is in the deployment region.
+      {
+        Sid    = "AllowKMSDecryptTopicMapReports"
+        Action = ["kms:Decrypt"]
+        Effect = "Allow"
+        # A string when the caller key is unset, so the default policy JSON stays
+        # the same. A list only when that key is set. Both shapes are valid IAM.
+        Resource = jsondecode(local.existing_code_bundle_s3_bucket_kms_key_arn != null ? jsonencode([local.kms_key_arn, local.existing_code_bundle_s3_bucket_kms_key_arn]) : jsonencode(local.kms_key_arn))
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
           }
         }
-      ] : []
-    )
+      },
+    ]
   })
 }
 

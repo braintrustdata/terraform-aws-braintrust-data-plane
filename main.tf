@@ -1060,6 +1060,7 @@ module "iam" {
   existing_brainstore_license_key_secret     = var.existing_brainstore_license_key_secret
   existing_brainstore_s3_bucket_arn          = var.existing_brainstore_s3_bucket_arn
   existing_brainstore_s3_bucket_kms_key_arn  = var.existing_brainstore_s3_bucket_kms_key_arn
+  existing_code_bundle_s3_bucket_arn         = var.existing_code_bundle_s3_bucket_arn
   existing_code_bundle_s3_bucket_kms_key_arn = var.existing_code_bundle_s3_bucket_kms_key_arn
   existing_attachment_s3_bucket_arn          = local.attachment_s3_bucket_arn
   existing_attachment_s3_bucket_kms_key_arn  = local.attachment_s3_bucket_kms_key_arn

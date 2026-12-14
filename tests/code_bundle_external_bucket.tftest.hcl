@@ -118,9 +118,42 @@ run "rejects_malformed_kms_key_arn" {
   expect_failures = [var.existing_code_bundle_s3_bucket_kms_key_arn]
 }
 
+run "rejects_empty_kms_key" {
+  command = plan
+
+  variables {
+    create_code_bundle_s3_bucket               = false
+    existing_code_bundle_s3_bucket_arn         = "arn:aws:s3:::external-code-bundle-bucket"
+    existing_code_bundle_s3_bucket_kms_key_arn = ""
+  }
+
+  expect_failures = [var.existing_code_bundle_s3_bucket_kms_key_arn]
+}
+
+run "rejects_code_bundle_cors_origins_for_external_bucket" {
+  command = plan
+
+  variables {
+    create_code_bundle_s3_bucket              = false
+    existing_code_bundle_s3_bucket_arn        = "arn:aws:s3:::external-code-bundle-bucket"
+    s3_code_bundle_additional_allowed_origins = ["https://example.com"]
+  }
+
+  expect_failures = [var.s3_code_bundle_additional_allowed_origins]
+}
+
+run "allows_shared_cors_origins_for_external_bucket" {
+  command = plan
+
+  variables {
+    create_code_bundle_s3_bucket       = false
+    existing_code_bundle_s3_bucket_arn = "arn:aws:s3:::external-code-bundle-bucket"
+    s3_additional_allowed_origins      = ["https://example.com"]
+  }
+}
+
 # A root plan can't see child resources, so the runs below plan each module
-# directly. The external key is in us-west-2 and the deployment in us-east-1,
-# to cover a bucket in another region.
+# directly. The code bundle bucket and its KMS key must be in the deployment region.
 
 run "storage_leaves_external_bucket_alone" {
   command = plan
@@ -172,7 +205,7 @@ run "iam_grants_external_key" {
     }
     brainstore_deployment_log_group_arn        = "arn:aws:logs:us-east-1:123456789012:log-group:/braintrust/bt-test/bt-test-BrainstoreDeployment"
     brainstore_asg_names                       = ["bt-test-brainstore-reader-123"]
-    existing_code_bundle_s3_bucket_kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/22222222-2222-2222-2222-222222222222"
+    existing_code_bundle_s3_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222"
   }
 
   assert {
@@ -187,13 +220,13 @@ run "iam_grants_external_key" {
   }
 }
 
-run "loop_runtime_grants_external_key_in_its_region" {
+run "loop_runtime_grants_external_key_in_deployment_region" {
   command = plan
   module { source = "./modules/loop-runtime-ecs" }
 
   variables {
     kms_key_arn                       = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
-    code_bundle_s3_bucket_kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/22222222-2222-2222-2222-222222222222"
+    code_bundle_s3_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222"
     brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
     vpc_id                            = "vpc-11111111111111111"
     private_subnet_ids                = ["subnet-11111111111111111", "subnet-22222222222222222"]
@@ -226,22 +259,90 @@ run "loop_runtime_grants_external_key_in_its_region" {
         Sid       = "AllowKMSUseForS3"
         Effect    = "Allow"
         Action    = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
-        Resource  = [var.kms_key_arn]
+        Resource  = [var.kms_key_arn, var.code_bundle_s3_bucket_kms_key_arn]
         Condition = { StringEquals = { "kms:ViaService" = "s3.us-east-1.amazonaws.com" } }
       },
-      {
-        Sid       = "AllowUseExternalCodeBundleKMSKey"
-        Effect    = "Allow"
-        Action    = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
-        Resource  = var.code_bundle_s3_bucket_kms_key_arn
-        Condition = { StringEquals = { "kms:ViaService" = "s3.us-west-2.amazonaws.com" } }
-      },
     ]
-    error_message = "Loop must keep the managed-key statement unchanged and grant the external key through S3 in the key's region."
+    error_message = "Loop must grant the external key through S3 in the deployment region, beside the managed key."
   }
 }
 
-run "automation_cron_grants_external_key_in_its_region" {
+run "loop_runtime_rejects_key_in_another_region" {
+  command = plan
+  module { source = "./modules/loop-runtime-ecs" }
+
+  variables {
+    kms_key_arn                       = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
+    code_bundle_s3_bucket_kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/22222222-2222-2222-2222-222222222222"
+    brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+    vpc_id                            = "vpc-11111111111111111"
+    private_subnet_ids                = ["subnet-11111111111111111", "subnet-22222222222222222"]
+    ecs_cluster_arn                   = "arn:aws:ecs:us-east-1:123456789012:cluster/bt-test"
+    ecs_cluster_name                  = "bt-test"
+    container_image                   = "public.ecr.aws/braintrust/loop-runtime:test"
+    target_group_arn                  = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bt-test-loop/1111111111111111"
+    alb_security_group_id             = "sg-11111111111111111"
+    loop_runtime_http_listener_arn    = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/bt-test-loop/1111111111111111/1111111111111111"
+    database_url_secret_arn           = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database"
+    redis_url_secret_arn              = "arn:aws:secretsmanager:us-east-1:123456789012:secret:redis"
+    redis_url_secret_version_id       = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    function_tools_secret_arn         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-tools"
+    brainstore_s3_bucket_name         = "bt-test-brainstore"
+    brainstore_s3_bucket_arn          = "arn:aws:s3:::bt-test-brainstore"
+    code_bundle_bucket                = "external-code-bundle-bucket"
+    code_bundle_bucket_arn            = "arn:aws:s3:::external-code-bundle-bucket"
+    brainstore_reader_url             = "http://brainstore.internal:4000"
+    ai_proxy_url                      = "https://api.example.com/v1/proxy"
+    braintrust_api_url                = "https://api.example.com"
+    sandbox_egress_gateway_target_group_arns = {
+      microvm = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bt-test-loop-egress/2222222222222222"
+    }
+  }
+
+  expect_failures = [aws_iam_role_policy.kms_access]
+}
+
+run "automation_cron_grants_external_key_in_deployment_region" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    region     = "us-east-1"
+    account_id = "123456789012"
+    created_resources = {
+      kms_key_arn                       = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000"
+      database_secret_arn               = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test-database"
+      database_url_secret_arn           = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test-database-url"
+      function_tools_secret_arn         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-tools"
+      redis_url_secret_arn              = "arn:aws:secretsmanager:us-east-1:123456789012:secret:redis"
+      brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+      brainstore_s3_bucket_arn          = "arn:aws:s3:::bt-test-brainstore"
+      code_bundle_s3_bucket_arn         = "arn:aws:s3:::external-code-bundle-bucket"
+      lambda_responses_s3_bucket_arn    = "arn:aws:s3:::bt-test-lambda-responses"
+    }
+    brainstore_deployment_log_group_arn        = "arn:aws:logs:us-east-1:123456789012:log-group:/braintrust/bt-test/bt-test-BrainstoreDeployment"
+    brainstore_asg_names                       = ["bt-test-brainstore-reader-123"]
+    existing_code_bundle_s3_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222"
+  }
+
+  assert {
+    condition = [
+      for s in jsondecode(aws_iam_role_policy.automation_cron_topic_map_report_read[0].policy).Statement : s
+      if startswith(s.Sid, "AllowKMSDecrypt")
+      ] == [
+      {
+        Sid       = "AllowKMSDecryptTopicMapReports"
+        Action    = ["kms:Decrypt"]
+        Effect    = "Allow"
+        Resource  = [var.created_resources.kms_key_arn, var.existing_code_bundle_s3_bucket_kms_key_arn]
+        Condition = { StringEquals = { "kms:ViaService" = "s3.us-east-1.amazonaws.com" } }
+      },
+    ]
+    error_message = "AutomationCron must decrypt the external key through S3 in the deployment region."
+  }
+}
+
+run "automation_cron_rejects_key_in_another_region" {
   command = plan
   module { source = "./modules/iam" }
 
@@ -264,26 +365,28 @@ run "automation_cron_grants_external_key_in_its_region" {
     existing_code_bundle_s3_bucket_kms_key_arn = "arn:aws:kms:us-west-2:123456789012:key/22222222-2222-2222-2222-222222222222"
   }
 
+  expect_failures = [var.existing_code_bundle_s3_bucket_kms_key_arn]
+}
+
+run "customer_iam_grants_external_bucket" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                          = "customer"
+    region                             = "us-east-1"
+    account_id                         = "123456789012"
+    deployment_name                    = "bt-test"
+    existing_code_bundle_s3_bucket_arn = "arn:aws:s3:::external-code-bundle-bucket"
+  }
+
   assert {
-    condition = [
-      for s in jsondecode(aws_iam_role_policy.automation_cron_topic_map_report_read[0].policy).Statement : s
-      if startswith(s.Sid, "AllowKMSDecrypt")
-      ] == [
-      {
-        Sid       = "AllowKMSDecryptTopicMapReports"
-        Action    = ["kms:Decrypt"]
-        Effect    = "Allow"
-        Resource  = var.created_resources.kms_key_arn
-        Condition = { StringEquals = { "kms:ViaService" = "s3.us-east-1.amazonaws.com" } }
-      },
-      {
-        Sid       = "AllowKMSDecryptExternalCodeBundleKey"
-        Action    = ["kms:Decrypt"]
-        Effect    = "Allow"
-        Resource  = var.existing_code_bundle_s3_bucket_kms_key_arn
-        Condition = { StringEquals = { "kms:ViaService" = "s3.us-west-2.amazonaws.com" } }
-      },
-    ]
-    error_message = "AutomationCron must keep the managed-key statement unchanged and decrypt with the external key through S3 in the key's region."
+    condition = (
+      contains(flatten([for s in jsondecode(aws_iam_policy.api_handler[0].policy).Statement : try(s.Resource, [])]), "arn:aws:s3:::external-code-bundle-bucket") &&
+      contains(flatten([for s in jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement : try(s.Resource, [])]), "arn:aws:s3:::external-code-bundle-bucket") &&
+      contains(flatten([for s in jsondecode(aws_iam_role_policy.automation_cron_topic_map_report_read[0].policy).Statement : try(s.Resource, [])]), "arn:aws:s3:::external-code-bundle-bucket/bundles/topic_maps/*/*.report.json") &&
+      !strcontains(aws_iam_policy.api_handler[0].policy, "bt-test-code-bundles-")
+    )
+    error_message = "Customer-owned IAM must grant the caller code bundle bucket, not the module bucket prefix."
   }
 }

@@ -73,15 +73,20 @@ variable "existing_code_bundle_s3_bucket_arn" {
 }
 
 variable "s3_additional_allowed_origins" {
-  description = "Additional CORS origins applied to both the code bundle and lambda responses buckets. Merged with any bucket-specific values from s3_code_bundle_additional_allowed_origins and s3_lambda_responses_additional_allowed_origins. Supports wildcards in the domain name."
+  description = "Additional CORS origins applied to the lambda responses bucket and, when this module creates it, the code bundle bucket. An existing code bundle bucket is not modified. Supports wildcards in the domain name."
   type        = list(string)
   default     = []
 }
 
 variable "s3_code_bundle_additional_allowed_origins" {
-  description = "Additional CORS origins for the code bundle bucket. Supports wildcards in the domain name."
+  description = "Additional CORS origins for the code bundle bucket when this module creates it. Rejected when create_code_bundle_s3_bucket is false. Supports wildcards in the domain name."
   type        = list(string)
   default     = []
+
+  validation {
+    condition     = var.create_code_bundle_s3_bucket || length(var.s3_code_bundle_additional_allowed_origins) == 0
+    error_message = "s3_code_bundle_additional_allowed_origins applies only when this module creates the code bundle bucket. Set CORS on the existing bucket directly."
+  }
 }
 
 variable "s3_lambda_responses_additional_allowed_origins" {

@@ -195,44 +195,42 @@ resource "aws_iam_role_policy" "code_bundle_access" {
   })
 }
 
-# The code-bundle bucket is encrypted with kms_key_arn. The Brainstore bucket
-# is encrypted with kms_key_arn when module-owned, or with
-# brainstore_s3_bucket_kms_key_arn when a caller provides an SSE-KMS bucket.
-# SSE-KMS reads/writes need key access in addition to the S3 grants above.
+# The code-bundle bucket is encrypted with kms_key_arn, or with
+# code_bundle_s3_bucket_kms_key_arn when a caller provides an SSE-KMS bucket
+# in this deployment's region. The Brainstore bucket is encrypted with
+# kms_key_arn when module-owned, or with brainstore_s3_bucket_kms_key_arn
+# when a caller provides an SSE-KMS bucket. SSE-KMS reads and writes need
+# key access in addition to the S3 grants above.
 resource "aws_iam_role_policy" "kms_access" {
   name = "LoopRuntimeKmsAccess"
   role = aws_iam_role.task.id
+
+  lifecycle {
+    precondition {
+      condition = var.code_bundle_s3_bucket_kms_key_arn == null || (
+        can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.code_bundle_s3_bucket_kms_key_arn)) &&
+        split(":", var.code_bundle_s3_bucket_kms_key_arn)[3] == data.aws_region.current.region
+      )
+      error_message = "code_bundle_s3_bucket_kms_key_arn must be a KMS key in this deployment's region. The code bundle bucket must be in that region too, because Lambda creates quarantine functions from it."
+    }
+  }
+
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = concat(
-      [{
-        Sid    = "AllowKMSUseForS3"
-        Effect = "Allow"
-        Action = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
-        Resource = var.brainstore_s3_bucket_kms_key_arn != null ? [
-          var.kms_key_arn,
-          var.brainstore_s3_bucket_kms_key_arn,
-        ] : [var.kms_key_arn]
-        Condition = {
-          StringEquals = {
-            "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
-          }
+    Statement = [{
+      Sid    = "AllowKMSUseForS3"
+      Effect = "Allow"
+      Action = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
+      Resource = concat(
+        var.brainstore_s3_bucket_kms_key_arn != null ? [var.kms_key_arn, var.brainstore_s3_bucket_kms_key_arn] : [var.kms_key_arn],
+        var.code_bundle_s3_bucket_kms_key_arn != null ? [var.code_bundle_s3_bucket_kms_key_arn] : [],
+      )
+      Condition = {
+        StringEquals = {
+          "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
         }
-      }],
-      # A caller-provided code bundle bucket can be in another region, and S3
-      # calls KMS from the key's (= bucket's) region.
-      var.code_bundle_s3_bucket_kms_key_arn != null ? [{
-        Sid      = "AllowUseExternalCodeBundleKMSKey"
-        Effect   = "Allow"
-        Action   = ["kms:Decrypt", "kms:GenerateDataKey", "kms:DescribeKey"]
-        Resource = var.code_bundle_s3_bucket_kms_key_arn
-        Condition = {
-          StringEquals = {
-            "kms:ViaService" = "s3.${split(":", var.code_bundle_s3_bucket_kms_key_arn)[3]}.amazonaws.com"
-          }
-        }
-      }] : []
-    )
+      }
+    }]
   })
 }
 

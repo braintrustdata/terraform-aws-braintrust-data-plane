@@ -376,6 +376,7 @@ SENTINELS = [
     (f"{KEY}00000000-0000-0000-0000-000000000003", "${input:existing_brainstore_license_key_kms_key_arn}"),
     (f"arn:{MANIFEST_PARTITION}:s3:::existing-brainstore-bucket", "${input:existing_brainstore_s3_bucket_arn}"),
     (f"{KEY}00000000-0000-0000-0000-000000000004", "${input:existing_brainstore_s3_bucket_kms_key_arn}"),
+    (f"arn:{MANIFEST_PARTITION}:s3:::existing-code-bundle-bucket", "${input:existing_code_bundle_s3_bucket_arn}"),
     (f"arn:{MANIFEST_PARTITION}:s3:::existing-attachment-bucket", "${input:existing_attachment_s3_bucket_arn}"),
     (f"{KEY}00000000-0000-0000-0000-000000000005", "${input:existing_attachment_s3_bucket_kms_key_arn}"),
     (f"arn:{MANIFEST_PARTITION}:s3:::external-attachment-bucket", "${input:external_attachment_s3_bucket_arn}"),

@@ -1713,15 +1713,20 @@ variable "whitelisted_origins" {
 }
 
 variable "s3_additional_allowed_origins" {
-  description = "Additional CORS origins applied to both the code bundle and lambda responses buckets. Merged with any bucket-specific values from s3_code_bundle_additional_allowed_origins and s3_lambda_responses_additional_allowed_origins. Supports wildcards in the domain name."
+  description = "Additional CORS origins applied to the lambda responses bucket and, when this module creates it, the code bundle bucket. An existing code bundle bucket is not modified. Merged with any bucket-specific values from s3_code_bundle_additional_allowed_origins and s3_lambda_responses_additional_allowed_origins. Supports wildcards in the domain name."
   type        = list(string)
   default     = []
 }
 
 variable "s3_code_bundle_additional_allowed_origins" {
-  description = "Additional CORS origins for the code bundle bucket only. Supports wildcards in the domain name."
+  description = "Additional CORS origins for the code bundle bucket when this module creates it. Rejected when create_code_bundle_s3_bucket is false, because the caller owns that bucket's CORS. Supports wildcards in the domain name."
   type        = list(string)
   default     = []
+
+  validation {
+    condition     = var.create_code_bundle_s3_bucket || length(var.s3_code_bundle_additional_allowed_origins) == 0
+    error_message = "s3_code_bundle_additional_allowed_origins applies only when this module creates the code bundle bucket. Set CORS on the existing bucket directly."
+  }
 }
 
 variable "s3_lambda_responses_additional_allowed_origins" {
@@ -2309,7 +2314,7 @@ variable "create_code_bundle_s3_bucket" {
 
 variable "existing_code_bundle_s3_bucket_arn" {
   type        = string
-  description = "ARN of a code bundle S3 bucket this module has never managed, consumed when create_code_bundle_s3_bucket is false on a new stack's first apply. The bucket's lifecycle and CORS are owned by the caller, and it must allow the Braintrust origins. Pointing this at a bucket the module already created does not keep that bucket."
+  description = "ARN of a code bundle S3 bucket this module has never managed, consumed when create_code_bundle_s3_bucket is false on a new stack's first apply. The bucket must be in the deployment region, because Lambda creates quarantine functions from it. An S3 bucket ARN has no region, so this module cannot check that. The bucket's lifecycle and CORS are owned by the caller, and it must allow the Braintrust origins. Pointing this at a bucket the module already created does not keep that bucket."
   default     = null
 
   validation {
@@ -2325,12 +2330,12 @@ variable "existing_code_bundle_s3_bucket_arn" {
 
 variable "existing_code_bundle_s3_bucket_kms_key_arn" {
   type        = string
-  description = "Optional ARN of the KMS key that encrypts the caller-provided code bundle bucket. When set, the Brainstore, API, Loop runtime, and AutomationCron roles are granted permission to use this key. Only valid together with existing_code_bundle_s3_bucket_arn. Leave null when the bucket uses SSE-S3 (AES256)."
+  description = "Optional ARN of the KMS key that encrypts the caller-provided code bundle bucket. The key and the bucket must be in the deployment region. When set, the Brainstore, API, Loop runtime, and AutomationCron roles are granted permission to use this key. Only valid together with existing_code_bundle_s3_bucket_arn. Leave null when the bucket uses SSE-S3 (AES256). An empty string is rejected."
   default     = null
 
   validation {
-    condition     = var.existing_code_bundle_s3_bucket_kms_key_arn == null || can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", coalesce(var.existing_code_bundle_s3_bucket_kms_key_arn, "arn:aws:kms:us-east-1:000000000000:key/placeholder")))
-    error_message = "existing_code_bundle_s3_bucket_kms_key_arn must be a complete KMS key ARN of the form arn:aws:kms:<region>:<account-id>:key/<key-id>."
+    condition     = var.existing_code_bundle_s3_bucket_kms_key_arn == null || can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.existing_code_bundle_s3_bucket_kms_key_arn))
+    error_message = "existing_code_bundle_s3_bucket_kms_key_arn must be a complete KMS key ARN in the deployment region, of the form arn:aws:kms:<region>:<account-id>:key/<key-id>. An empty string is not allowed."
   }
 
   validation {

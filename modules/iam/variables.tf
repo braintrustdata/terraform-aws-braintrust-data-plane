@@ -370,10 +370,29 @@ variable "existing_brainstore_s3_bucket_kms_key_arn" {
   default     = null
 }
 
+variable "existing_code_bundle_s3_bucket_arn" {
+  type        = string
+  description = "ARN of an existing code bundle S3 bucket in the deployment region. Leave null when the root module created the bucket and passes it in created_resources. Lambda creates quarantine functions from this bucket, so it must be in the deployment region."
+  default     = null
+
+  validation {
+    condition     = var.existing_code_bundle_s3_bucket_arn == null || can(regex("^arn:aws[a-zA-Z-]*:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.existing_code_bundle_s3_bucket_arn))
+    error_message = "existing_code_bundle_s3_bucket_arn must be a valid S3 bucket ARN of the form arn:aws:s3:::<bucket-name>."
+  }
+}
+
 variable "existing_code_bundle_s3_bucket_kms_key_arn" {
   type        = string
-  description = "Optional ARN of the KMS key that encrypts a caller-provided code bundle bucket. The shared API and Brainstore roles may use it. AutomationCron may decrypt with it through S3 in the key's region. Leave null when the bucket uses SSE-S3."
+  description = "Optional ARN of the KMS key that encrypts a caller-provided code bundle bucket. The key must be in the deployment region. The shared API and Brainstore roles may use it, and AutomationCron may decrypt with it through S3 in that region. Leave null when the bucket uses SSE-S3."
   default     = null
+
+  validation {
+    condition = var.existing_code_bundle_s3_bucket_kms_key_arn == null || (
+      can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.existing_code_bundle_s3_bucket_kms_key_arn)) &&
+      split(":", var.existing_code_bundle_s3_bucket_kms_key_arn)[3] == var.region
+    )
+    error_message = "existing_code_bundle_s3_bucket_kms_key_arn must be a KMS key ARN in the deployment region. The code bundle bucket must be in that region too, because Lambda creates quarantine functions from it."
+  }
 }
 
 variable "existing_attachment_s3_bucket_arn" {

@@ -99,11 +99,6 @@ moved {
   to   = module.storage.aws_s3_bucket_lifecycle_configuration.code_bundle_bucket[0]
 }
 
-moved {
-  from = module.storage.aws_s3_bucket_policy.code_bundle_bucket
-  to   = module.storage.aws_s3_bucket_policy.code_bundle_bucket[0]
-}
-
 # Code Bundle/Lambda Responses S3 buckets moved from services -> storage
 moved {
   from = module.services.aws_s3_bucket.code_bundle_bucket
