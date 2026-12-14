@@ -8,7 +8,7 @@ resource "aws_iam_role_policy" "api_pool_management" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid    = "ManagePoolServices"
+        Sid    = "AllowManagePoolServices"
         Effect = "Allow"
         Action = [
           "ecs:CreateService",
@@ -20,7 +20,7 @@ resource "aws_iam_role_policy" "api_pool_management" {
         Resource = local.pool_service_arn_pattern
       },
       {
-        Sid      = "DescribeSharedReaderService"
+        Sid      = "AllowDescribeSharedReaderService"
         Effect   = "Allow"
         Action   = "ecs:DescribeServices"
         Resource = local.shared_reader_service_arn
@@ -28,19 +28,19 @@ resource "aws_iam_role_policy" "api_pool_management" {
       {
         # RegisterTaskDefinition and DescribeTaskDefinition don't support
         # resource-level permissions.
-        Sid      = "RegisterPoolTaskDefinitions"
+        Sid      = "AllowRegisterPoolTaskDefinitions"
         Effect   = "Allow"
         Action   = ["ecs:RegisterTaskDefinition", "ecs:DescribeTaskDefinition"]
         Resource = "*"
       },
       {
-        Sid      = "TagPoolTaskDefinitions"
+        Sid      = "AllowTagPoolTaskDefinitions"
         Effect   = "Allow"
         Action   = "ecs:TagResource"
         Resource = local.pool_task_definition_pattern
       },
       {
-        Sid      = "PassReaderRoles"
+        Sid      = "AllowPassReaderRoles"
         Effect   = "Allow"
         Action   = "iam:PassRole"
         Resource = [aws_iam_role.task_execution.arn, var.brainstore_iam_role_arn]
@@ -49,7 +49,7 @@ resource "aws_iam_role_policy" "api_pool_management" {
         }
       },
       {
-        Sid    = "DescribePoolLoadBalancerResources"
+        Sid    = "AllowDescribePoolLoadBalancerResources"
         Effect = "Allow"
         Action = [
           "elasticloadbalancing:DescribeListeners",
@@ -60,7 +60,7 @@ resource "aws_iam_role_policy" "api_pool_management" {
         Resource = "*"
       },
       {
-        Sid    = "ManagePoolTargetGroups"
+        Sid    = "AllowManagePoolTargetGroups"
         Effect = "Allow"
         Action = [
           "elasticloadbalancing:AddTags",
@@ -71,13 +71,13 @@ resource "aws_iam_role_policy" "api_pool_management" {
         Resource = local.pool_target_group_arn_pattern
       },
       {
-        Sid      = "CreatePoolListenerRules"
+        Sid      = "AllowCreatePoolListenerRules"
         Effect   = "Allow"
         Action   = "elasticloadbalancing:CreateRule"
         Resource = [for listener in aws_lb_listener.pools : listener.arn]
       },
       {
-        Sid      = "ManagePoolListenerRules"
+        Sid      = "AllowManagePoolListenerRules"
         Effect   = "Allow"
         Action   = ["elasticloadbalancing:ModifyRule", "elasticloadbalancing:DeleteRule"]
         Resource = local.pool_listener_rule_arns

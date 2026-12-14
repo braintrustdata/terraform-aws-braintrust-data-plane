@@ -70,6 +70,7 @@ data "http" "pool_deployment_artifact" {
 
 data "aws_iam_policy_document" "lambda_assume_role" {
   statement {
+    sid     = "AllowLambdaAssumeRole"
     actions = ["sts:AssumeRole"]
     principals {
       type        = "Service"
@@ -99,7 +100,7 @@ resource "aws_iam_role_policy" "pool_sync" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid    = "DescribeReaderServices"
+        Sid    = "AllowDescribeReaderServices"
         Effect = "Allow"
         Action = "ecs:DescribeServices"
         Resource = [
@@ -108,7 +109,7 @@ resource "aws_iam_role_policy" "pool_sync" {
         ]
       },
       {
-        Sid      = "UpdateReaderPools"
+        Sid      = "AllowUpdateReaderPools"
         Effect   = "Allow"
         Action   = "ecs:UpdateService"
         Resource = local.pool_service_arn_pattern
@@ -119,7 +120,7 @@ resource "aws_iam_role_policy" "pool_sync" {
         }
       },
       {
-        Sid    = "DescribePoolConfiguration"
+        Sid    = "AllowDescribePoolConfiguration"
         Effect = "Allow"
         Action = [
           "ecs:DescribeTaskDefinition",
@@ -130,13 +131,13 @@ resource "aws_iam_role_policy" "pool_sync" {
         Resource = "*"
       },
       {
-        Sid      = "PreparePoolHostCapacity"
+        Sid      = "AllowPreparePoolHostCapacity"
         Effect   = "Allow"
         Action   = "autoscaling:SetDesiredCapacity"
         Resource = [for asg in aws_autoscaling_group.pool_host : asg.arn]
       },
       {
-        Sid      = "PassReaderRoles"
+        Sid      = "AllowPassReaderRoles"
         Effect   = "Allow"
         Action   = "iam:PassRole"
         Resource = [aws_iam_role.task_execution.arn, var.brainstore_iam_role_arn]
@@ -250,31 +251,31 @@ resource "aws_iam_role_policy" "pool_cron" {
     Version = "2012-10-17"
     Statement = [
       {
-        Sid      = "DestroyPoolServices"
+        Sid      = "AllowDestroyPoolServices"
         Effect   = "Allow"
         Action   = ["ecs:DescribeServices", "ecs:DeleteService"]
         Resource = local.pool_service_arn_pattern
       },
       {
-        Sid      = "DescribePoolLoadBalancerResources"
+        Sid      = "AllowDescribePoolLoadBalancerResources"
         Effect   = "Allow"
         Action   = ["elasticloadbalancing:DescribeRules", "elasticloadbalancing:DescribeTargetGroups"]
         Resource = "*"
       },
       {
-        Sid      = "CreatePoolListenerRules"
+        Sid      = "AllowCreatePoolListenerRules"
         Effect   = "Allow"
         Action   = "elasticloadbalancing:CreateRule"
         Resource = [for listener in aws_lb_listener.pools : listener.arn]
       },
       {
-        Sid      = "ManagePoolListenerRules"
+        Sid      = "AllowManagePoolListenerRules"
         Effect   = "Allow"
         Action   = ["elasticloadbalancing:ModifyRule", "elasticloadbalancing:DeleteRule"]
         Resource = local.pool_listener_rule_arns
       },
       {
-        Sid      = "DeletePoolTargetGroups"
+        Sid      = "AllowDeletePoolTargetGroups"
         Effect   = "Allow"
         Action   = "elasticloadbalancing:DeleteTargetGroup"
         Resource = local.pool_target_group_arn_pattern

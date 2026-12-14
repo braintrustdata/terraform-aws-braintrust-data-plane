@@ -151,7 +151,7 @@ run "api_pool_permissions_are_scoped_to_the_pools_cluster" {
   assert {
     condition = one([
       for statement in jsondecode(aws_iam_role_policy.api_pool_management.policy).Statement :
-      statement.Resource if statement.Sid == "ManagePoolServices"
+      statement.Resource if statement.Sid == "AllowManagePoolServices"
     ]) == "arn:aws:ecs:us-east-1:123456789012:service/bt-test-dedicated-pools/brainstore-reader-*"
     error_message = "The API may only manage pool services in the pools cluster."
   }
@@ -159,7 +159,7 @@ run "api_pool_permissions_are_scoped_to_the_pools_cluster" {
   assert {
     condition = one([
       for statement in jsondecode(aws_iam_role_policy.api_pool_management.policy).Statement :
-      statement.Resource if statement.Sid == "ManagePoolTargetGroups"
+      statement.Resource if statement.Sid == "AllowManagePoolTargetGroups"
     ]) == "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bstr-*/*"
     error_message = "The API may only manage bstr-* target groups."
   }

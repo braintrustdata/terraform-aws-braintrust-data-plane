@@ -27,6 +27,20 @@ mock_provider "aws" {
   mock_resource "aws_autoscaling_group" {
     defaults = { arn = "arn:aws-manifest:autoscaling:us-east-1:123456789012:autoScalingGroup:11111111-1111-1111-1111-111111111111:autoScalingGroupName/bt-manifest-brainstore-pool" }
   }
+  mock_resource "aws_ecs_task_definition" {
+    defaults = { revision = 3 }
+  }
+  mock_resource "aws_lambda_function" {
+    defaults = { arn = "arn:aws-manifest:lambda:us-east-1:123456789012:function:bt-manifest-pools" }
+  }
+  mock_resource "aws_cloudwatch_event_rule" {
+    defaults = { arn = "arn:aws-manifest:events:us-east-1:123456789012:rule/bt-manifest-brainstore-pool-cron" }
+  }
+  mock_resource "aws_lambda_invocation" {
+    defaults = {
+      result = "{\"synced_pools\":[],\"skipped_pools\":[],\"pending_pools\":[]}"
+    }
+  }
 
   # Apply mode materializes concrete values, and the provider validates many of
   # them as ARNs. These defaults only keep that validation happy. The role and
@@ -84,6 +98,17 @@ run "brainstore_pools" {
     license_key_kms_key_arn               = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000003"
     custom_ca_bundle_secret_arn           = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:custom-ca-bundle-AbCdEf"
     custom_ca_bundle_kms_key_arn          = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000002"
+
+    # Pool Lambdas
+    version_tag              = "v2.27.0"
+    lambda_security_group_id = "sg-0123456789abcdef0"
+    api_role_name            = "manifest-iam.api_handler"
+    database_migration_id    = "migration-1"
+    postgres_username        = "postgres"
+    postgres_password        = "manifest-password"
+    postgres_host            = "db.internal"
+    postgres_port            = 5433
+    service_token_secret_key = "manifest-service-token"
   }
 
   override_resource {
@@ -114,6 +139,40 @@ run "brainstore_pools" {
     values = { arn = "arn:aws-manifest:iam::123456789012:instance-profile/manifest-brainstore_pools.pool_host" }
   }
 
+  override_resource {
+    target = aws_lambda_function.pool_sync
+    values = { arn = "arn:aws-manifest:lambda:us-east-1:123456789012:function:bt-manifest-BrainstorePoolDeployment" }
+  }
+  override_resource {
+    target = aws_lambda_function.pool_cron
+    values = { arn = "arn:aws-manifest:lambda:us-east-1:123456789012:function:bt-manifest-BrainstorePoolCron" }
+  }
+  override_resource {
+    target = aws_iam_role.pool_sync
+    values = {
+      arn = "arn:aws-manifest:iam::123456789012:role/manifest-brainstore_pools.pool_sync"
+      id  = "manifest-brainstore_pools.pool_sync"
+    }
+  }
+  override_resource {
+    target = aws_iam_role.pool_cron
+    values = {
+      arn = "arn:aws-manifest:iam::123456789012:role/manifest-brainstore_pools.pool_cron"
+      id  = "manifest-brainstore_pools.pool_cron"
+    }
+  }
+
+  override_data {
+    target = data.http.pool_deployment_artifact
+    values = {
+      status_code   = 200
+      response_body = "lambda/BrainstorePoolDeployment/versions/a1b2c3d4e5f6.zip"
+    }
+  }
+  override_data {
+    target = data.aws_iam_policy_document.lambda_assume_role
+    values = { json = "{\"ManifestDocument\":\"data.aws_iam_policy_document.lambda_assume_role\"}" }
+  }
   override_data {
     target = data.aws_iam_policy_document.ecs_task_assume_role
     values = { json = "{\"ManifestDocument\":\"data.aws_iam_policy_document.ecs_task_assume_role\"}" }
