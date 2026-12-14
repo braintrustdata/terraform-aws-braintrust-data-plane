@@ -37,6 +37,15 @@ run "module_owned_database_is_default" {
     condition     = length(module.database) == 1
     error_message = "the default plan must create the database module"
   }
+
+  assert {
+    condition = (
+      !contains(keys(module.iam.policy_inputs), "use_postgres_connection_override")
+      && !contains(keys(module.iam.policy_inputs), "postgres_connection_override_credentials_secret_arn")
+      && !contains(keys(module.iam.policy_inputs), "database_credentials_kms_key_arn")
+    )
+    error_message = "A module-created database must leave the assembled-secret inputs out of the IAM hash."
+  }
 }
 
 run "null_storage_iops_does_not_fail_plan" {
@@ -98,6 +107,15 @@ run "existing_database_plans_without_creating_one" {
     condition     = length(aws_secretsmanager_secret.database_url_override) == 1
     error_message = "the module must store its own connection URL secret"
   }
+
+  assert {
+    condition = (
+      module.iam.policy_inputs.use_postgres_connection_override == true
+      && module.iam.policy_inputs.postgres_connection_override_credentials_secret_arn == "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-test"
+      && module.iam.policy_inputs.database_credentials_kms_key_arn == "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+    )
+    error_message = "External IAM must hash the assembled URL secret, the caller credentials secret, and its KMS key."
+  }
 }
 
 run "existing_database_custom_port" {
@@ -115,6 +133,15 @@ run "existing_database_custom_port" {
   assert {
     condition     = local.postgres_port == 5433
     error_message = "services must use the caller-provided port"
+  }
+
+  assert {
+    condition = (
+      module.iam.policy_inputs.use_postgres_connection_override == true
+      && module.iam.policy_inputs.postgres_connection_override_credentials_secret_arn == "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-test"
+      && !contains(keys(module.iam.policy_inputs), "database_credentials_kms_key_arn")
+    )
+    error_message = "An existing database without a customer-managed key must still hash the assembled URL secret and the caller credentials secret."
   }
 }
 

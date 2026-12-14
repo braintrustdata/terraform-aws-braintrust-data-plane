@@ -1103,16 +1103,21 @@ module "iam" {
   service_token_secret_keys                  = var.service_token_secret_keys
   ai_gateway_usage_signing_key               = var.ai_gateway_usage_signing_key
 
-  # A standalone run has no created_resources, so the child needs to know whether
-  # the override is set and which credentials secret it names.
-  use_postgres_connection_override                    = local.use_postgres_connection_override
-  postgres_connection_override_credentials_secret_arn = try(var.postgres_connection_override.credentials_secret_arn, null)
+  # A standalone run has no created_resources, so the child needs to know when the
+  # URL secret is the assembled one and which caller credentials secret to read.
+  # That is postgres_connection_override, and also an existing database.
+  use_postgres_connection_override = local.use_assembled_database_url
+  postgres_connection_override_credentials_secret_arn = (
+    var.create_database
+    ? try(var.postgres_connection_override.credentials_secret_arn, null)
+    : try(var.existing_postgres_connection.credentials_secret_arn, null)
+  )
 
   # Exact ARNs of the KMS key, secrets, buckets and quarantine VPC this module
   # creates. Terraform tracks this object as one value, so every policy that
   # reads it waits for all of them. Keep fleet values out of it, as explained
-  # below. database_secret_arn is the credentials secret from
-  # postgres_connection_override when that is set.
+  # below. database_secret_arn is the caller secret when postgres_connection_override
+  # or an existing database sets one, and the module secret otherwise.
   created_resources = {
     kms_key_arn                               = var.kms_key_arn == "" ? module.kms[0].key_arn : null
     database_secret_arn                       = local.postgres_credentials_secret_arn

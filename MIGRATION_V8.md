@@ -741,9 +741,13 @@ module "braintrust_iam" {
   # kms_key_arn                = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
   # custom_ca_bundle_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:braintrust-ca-bundle-AbCdEf"
 
-  # Set both when this stack sets postgres_connection_override.
+  # Set these when this stack sets postgres_connection_override or create_database = false.
+  # The credentials ARN is the override secret, or the existing database secret.
+  # database_credentials_kms_key_arn is existing_postgres_connection.credentials_kms_key_arn.
+  # An override secret's key is kms_key_arn, not this one.
   # use_postgres_connection_override                    = true
   # postgres_connection_override_credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-AbCdEf"
+  # database_credentials_kms_key_arn                    = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
 
   # Set these to the same values as this stack's inputs of the same name.
   # braintrust_api_extra_secrets          = []
@@ -776,7 +780,7 @@ Both calls must match on these inputs. A mismatch gives roles that don't fit the
 | `kms_key_arn`, `existing_quarantine_vpc_id` | The same inputs on this module. | The inputs hash |
 | `custom_ca_bundle_secret_arn` and `custom_ca_bundle_kms_key_arn`, `existing_brainstore_license_key_secret`, `existing_brainstore_s3_bucket_arn` and `existing_brainstore_s3_bucket_kms_key_arn` | The same inputs on this module. | The inputs hash |
 | `existing_attachment_s3_bucket_arn` and its key, `external_attachment_s3_bucket_arns` and `external_attachment_s3_bucket_kms_key_arns` | The same inputs on this module. | The inputs hash |
-| `use_postgres_connection_override`, `postgres_connection_override_credentials_secret_arn` | Whether this module's `postgres_connection_override` is set, and its `credentials_secret_arn`. | The inputs hash |
+| `use_postgres_connection_override`, `postgres_connection_override_credentials_secret_arn`, `database_credentials_kms_key_arn` | Whether the Postgres URL secret is the assembled secret (`postgres_connection_override` or an existing database), the caller's credentials secret ARN, and the KMS key on an existing-database secret. Unset values stay out of the hash. | The inputs hash |
 | Module version | Pin both `source` lines to the same tag. | Nothing |
 
 Use the same module version on both sides. Pin both `source` lines to the same tag. A hash only compares inputs, so two versions that render different policies from the same inputs pass.
