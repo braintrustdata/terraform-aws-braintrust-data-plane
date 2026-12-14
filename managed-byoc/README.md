@@ -1,8 +1,9 @@
 # AWS managed BYOC access model
 
 This package describes Braintrust's standard AWS roles and customer controls
-for managed BYOC. It is a security and architecture reference. Installation uses
-the customer-specific CloudFormation package supplied by Braintrust.
+for managed BYOC. The [bootstrap package](bootstrap/README.md) publishes the
+CloudFormation blueprint with regular repository releases. Installation uses
+the customer-specific package supplied by Braintrust.
 
 Braintrust operates the data plane; the customer owns the AWS account,
 bootstrap, state, and audit destinations. The account must be dedicated to
@@ -14,6 +15,7 @@ plane may serve multiple teams. Unrelated workloads belong in other accounts.
 | To review | Read |
 | --- | --- |
 | Role capabilities and trust limits | This page |
+| Released bootstrap template and offline rendering | [Bootstrap package](bootstrap/README.md) |
 | Policy attachments, IAM delegation, names, and inputs | [Policy guide](policies/README.md) |
 | Principals, session attribution, and trust | [Trust guide](trust-policies/README.md) |
 | Organization controls | [Guardrail guide](guardrails/README.md) |
