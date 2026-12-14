@@ -380,21 +380,6 @@ BRAINSTORE_RELEASE_VERSION=${brainstore_release_version}
 BRAINSTORE_VERSION_OVERRIDE=${brainstore_version_override}
 BRAINSTORE_VERSION=$${BRAINSTORE_VERSION_OVERRIDE:-$${BRAINSTORE_RELEASE_VERSION}}
 
-docker run -d \
-  --init \
-  --network host \
-  --name brainstore \
-  --env-file /etc/brainstore.env \
-%{ if custom_ca_bundle_secret_arn != "" ~}
-  --env BRAINTRUST_CUSTOM_CA_BUNDLE \
-%{ endif ~}
-  --restart always \
-  --ulimit nofile=65535:65535 \
-  --ulimit memlock=-1:-1 \
-  -v /mnt/tmp/brainstore:/mnt/tmp/brainstore \
-  public.ecr.aws/braintrust/brainstore:$${BRAINSTORE_VERSION} \
-  web
-
 # Add an 8 GiB swap file on the root volume to absorb short memory spikes
 # before earlyoom or the kernel OOM killer stops Brainstore. swappiness=1
 # keeps swap for memory pressure only. A swap failure does not fail the boot.
@@ -431,6 +416,21 @@ configure_swap() {
 %{ if lookup(extra_env_vars, "BRAINSTORE_ENABLE_SWAP", "") != "false" ~}
 configure_swap || echo "swap setup failed" >&2
 %{ endif ~}
+
+docker run -d \
+  --init \
+  --network host \
+  --name brainstore \
+  --env-file /etc/brainstore.env \
+%{ if custom_ca_bundle_secret_arn != "" ~}
+  --env BRAINTRUST_CUSTOM_CA_BUNDLE \
+%{ endif ~}
+  --restart always \
+  --ulimit nofile=65535:65535 \
+  --ulimit memlock=-1:-1 \
+  -v /mnt/tmp/brainstore:/mnt/tmp/brainstore \
+  public.ecr.aws/braintrust/brainstore:$${BRAINSTORE_VERSION} \
+  web
 
 %{ if custom_post_install_script != "" ~}
 echo "Running custom post-install script..."
