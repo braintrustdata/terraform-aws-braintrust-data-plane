@@ -119,6 +119,9 @@ locals {
     local.use_object_store_locks ? [] : [
       { name = "BRAINSTORE_LOCKS_URI", valueFrom = local.redis_url_secret_value_from },
     ],
+    var.buildbuddy_cache_secret_arn == null ? [] : [
+      { name = "LOOP_BUILDBUDDY_CACHE_API_KEY", valueFrom = var.buildbuddy_cache_secret_arn },
+    ],
   )
 
   app_log_configuration = jsondecode(local.datadog_firelens_logs ? jsonencode({
@@ -396,6 +399,7 @@ resource "aws_iam_role_policy" "task_execution_secrets" {
           compact([var.function_secret_keys_secret_arn, var.service_token_secret_arn]),
           local.observability_enabled ? [var.internal_observability_api_key_secret_arn] : [],
           [var.brainstore_license_key_secret_arn],
+          compact([var.buildbuddy_cache_secret_arn]),
         )
       },
       {

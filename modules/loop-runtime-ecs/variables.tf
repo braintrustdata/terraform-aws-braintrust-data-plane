@@ -363,6 +363,11 @@ variable "extra_env_vars" {
   }
 
   validation {
+    condition     = !contains(keys(var.extra_env_vars), "LOOP_BUILDBUDDY_CACHE_API_KEY")
+    error_message = "Use buildbuddy_cache_secret_arn to configure the BuildBuddy cache credential."
+  }
+
+  validation {
     condition = alltrue([
       for key in [
         "LOOP_RUNTIME_CAPACITY_METRIC_NAMESPACE",
@@ -372,6 +377,17 @@ variable "extra_env_vars" {
       ] : !contains(keys(var.extra_env_vars), key)
     ])
     error_message = "Do not set LOOP_RUNTIME_CAPACITY_METRIC_* or LOOP_RUNTIME_DRAIN_TIMEOUT_SECONDS in extra_env_vars; these values are managed by the module."
+  }
+}
+
+variable "buildbuddy_cache_secret_arn" {
+  type        = string
+  description = "Secrets Manager ARN containing the optional read-only BuildBuddy API key."
+  default     = null
+
+  validation {
+    condition     = var.buildbuddy_cache_secret_arn == null || can(regex("^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:[^:]+$", var.buildbuddy_cache_secret_arn))
+    error_message = "Provide a complete Secrets Manager secret ARN without a selector or version."
   }
 }
 
