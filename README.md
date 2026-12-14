@@ -21,6 +21,7 @@ Each major version may include required configuration changes or a multi-step ap
 - [Migrating from v5 to v6](MIGRATION_V6.md)
 - [Migrating from v6 to v7](MIGRATION_V7.md)
 - [Migrating from v7 to v8](MIGRATION_V8.md)
+- [Migrating from v8 to v9](MIGRATION_V9.md)
 
 ### Brainstore and API upgrades
 
@@ -146,7 +147,7 @@ The caller opens the port set by `existing_postgres_connection.port` (default 54
 
 The [CloudWatch module](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane-cloudwatch) still requires `monitoring_contract` version 2 and builds RDS alarms from the module-owned instance id and storage size. Leave its RDS alarms off when `create_database` is false. Those fields are null in that mode, and the CloudWatch module does not skip them.
 
-Upgrading to v8 moves `module.database` to `module.database[0]` in place. See [Migrating from v7 to v8](MIGRATION_V8.md). Downgrading after that apply recreates the RDS instance.
+Upgrading from v8 to v9 moves `module.database` to `module.database[0]` in place. See [Migrating from v8 to v9](MIGRATION_V9.md). Downgrading to v8 after that apply recreates the RDS instance.
 
 ## Module Configuration
 
