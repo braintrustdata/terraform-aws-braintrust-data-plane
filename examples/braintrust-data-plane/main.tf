@@ -173,11 +173,15 @@ module "braintrust-data-plane" {
 
   ### Network configuration
   # WARNING: You should choose these values carefully after discussing with your networking team.
-  # Changing them after the fact is not possible and will require a complete rebuild of your Braintrust deployment.
+  # Changing a primary VPC CIDR after deployment requires a rebuild.
 
   # CIDR block for the VPC. The core Braintrust services will be deployed in this VPC.
   # You might need to adjust this so it does not conflict with any other VPC CIDR blocks you intend to peer with Braintrust.
-  # vpc_cidr                             = "10.175.0.0/21"
+  # vpc_cidr = "10.175.0.0/21"
+
+  # Optional example for a module-managed VPC. Keep your deployed vpc_cidr and
+  # pick a private /19 that does not overlap existing VPC CIDRs or conflict with routes.
+  # vpc_api_task_secondary_cidr = "10.175.32.0/19"
 
   # CIDR block for the Quarantined VPC. This is used to run user defined functions in an isolated environment.
   # You might need to adjust this so it does not conflict with any other VPC CIDR blocks you intend to peer with Braintrust
@@ -226,6 +230,11 @@ module "braintrust-data-plane" {
 
 
   ### Advanced configuration
+
+  # Optional non-secret override for the ingest API ECS tasks.
+  # braintrust_api_ingest_extra_env_vars = {
+  #   WEB_CONCURRENCY = "4"
+  # }
 
   # Opt in to quarantine → module-managed Gateway PrivateLink. Default false.
   # Creating the path requires enable_quarantine_vpc; VPCs
