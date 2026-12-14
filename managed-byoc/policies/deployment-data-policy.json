@@ -111,7 +111,6 @@
         "s3:PutBucketWebsite",
         "s3:PutEncryptionConfiguration",
         "s3:PutLifecycleConfiguration",
-        "s3:PutReplicationConfiguration",
         "s3:GetBucketAbac",
         "s3:PutBucketAbac",
         "s3:TagResource",
@@ -132,7 +131,6 @@
         "secretsmanager:GetResourcePolicy",
         "secretsmanager:GetSecretValue",
         "secretsmanager:ListSecretVersionIds",
-        "secretsmanager:PutResourcePolicy",
         "secretsmanager:PutSecretValue",
         "secretsmanager:RestoreSecret",
         "secretsmanager:RotateSecret",
@@ -195,6 +193,39 @@
           "kms:ViaService": "secretsmanager.<AWS_REGION>.amazonaws.com"
         }
       }
+    },
+    {
+      "Action": [
+        "s3express:CreateBucket",
+        "s3express:CreateSession",
+        "s3express:GetLifecycleConfiguration",
+        "s3express:PutLifecycleConfiguration",
+        "s3express:GetBucketPolicy",
+        "s3express:PutBucketPolicy",
+        "s3express:DeleteBucketPolicy",
+        "s3express:TagResource",
+        "s3express:UntagResource",
+        "s3express:ListTagsForResource"
+      ],
+      "Effect": "Allow",
+      "Resource": "arn:<AWS_PARTITION>:s3express:<AWS_REGION>:<AWS_ACCOUNT_ID>:bucket/<MANAGED_RESOURCE_PREFIX>*-brainstore-<AWS_ACCOUNT_ID>--*--x-s3",
+      "Sid": "ManageBrainstoreExpressBucket"
+    },
+    {
+      "Action": [
+        "s3express:CreateAccessPoint",
+        "s3express:GetAccessPoint",
+        "s3express:DeleteAccessPoint",
+        "s3express:GetAccessPointScope",
+        "s3express:PutAccessPointScope",
+        "s3express:DeleteAccessPointScope",
+        "s3express:TagResource",
+        "s3express:UntagResource",
+        "s3express:ListTagsForResource"
+      ],
+      "Effect": "Allow",
+      "Resource": "arn:<AWS_PARTITION>:s3express:<AWS_REGION>:<AWS_ACCOUNT_ID>:accesspoint/<MANAGED_RESOURCE_PREFIX>*-usage--*--xa-s3",
+      "Sid": "ManageBrainstoreExpressUsageAccessPoint"
     }
   ]
 }

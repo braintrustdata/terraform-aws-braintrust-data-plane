@@ -35,8 +35,27 @@ module "braintrust-data-plane" {
   # btql_audit_logs_best_effort_org_ids = []
 
   # The optional Loop runtime is disabled by default.
-  enable_voice_sessions = false
-  enable_loop_runtime   = false
+  enable_voice_sessions  = false
+  enable_loop_runtime    = false
+  enable_sandbox_service = true
+  # Use a dedicated KMS key with a compatible Loop runtime to preserve the sandbox CA across restores.
+  # Keep this enabled while any checkpoints depend on the key, even when Loop is disabled.
+  # create_loop_runtime_sandbox_ca_key = true
+  # Or supply your own key instead:
+  # existing_loop_runtime_sandbox_ca_kms_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/..." }
+  # Loop sandboxes default to Sandbox Service (Firecracker). Stacks still on
+  # Lambda MicroVMs pin the v7 values before upgrading; see MIGRATION_V8.md.
+  create_sandbox_service                     = true
+  create_loop_runtime_microvm                = false
+  sandbox_worker_instance_types              = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
+  sandbox_checkpoint_retention_days          = 14
+  sandbox_service_operator_role_arn          = null
+  sandbox_service_authorized_security_groups = {}
+  # With create_vpc = false, supply three dedicated worker subnets.
+  sandbox_service_existing_private_subnet_1_id = null
+  sandbox_service_existing_private_subnet_2_id = null
+  sandbox_service_existing_private_subnet_3_id = null
+
   # Managed sandbox VPC only; accepts /16 through /21 and creates six /24 subnets.
   # loop_runtime_sandbox_vpc_cidr = "10.255.0.0/16"
 
@@ -140,6 +159,13 @@ module "braintrust-data-plane" {
   #  }
   #
 
+  ### IAM ownership
+  # New deployments only: set create_iam = false when your security team creates
+  # the IAM roles and the Brainstore instance profile. The module then looks them
+  # up and writes no IAM, no S3 bucket policy and no Lambda permission. It can't be
+  # changed on an existing stack. See examples/braintrust-data-plane-external-iam.
+  # create_iam = false
+
   ### S3 Block Public Access
   # New deployments only: skip bucket Block Public Access configuration when
   # customer controls own protection. Do not change this on an existing stack.
@@ -201,25 +227,20 @@ module "braintrust-data-plane" {
 
   ### Advanced configuration
 
-  # The maximum number of concurrent executions to reserve and constrain Braintrust lambdas to.
-  # If you run Braintrust in a dedicated account you can leave these at "-1" (unlimited).
-  # If you run Braintrust in a shared account you should set these to a reasonable limit to avoid
-  # impacting other non-Braintrust Lambdas. Recommended 100 to 1000 for production in a shared account.
-  # api_handler_reserved_concurrent_executions = -1
-  # ai_proxy_reserved_concurrent_executions    = -1
-
-  # Only use this when instructed to by the Braintrust team.
-  # use_global_ai_gateway_origin   = false
-  # global_ai_gateway_origin_domain = "gateway.braintrust.dev"
-
   # Opt in to quarantine → module-managed Gateway PrivateLink. Default false.
-  # Creating the path requires create_ai_gateway and enable_quarantine_vpc; VPCs
+  # Creating the path requires enable_quarantine_vpc; VPCs
   # may each be managed or existing, with private subnets in matching AZs.
   # API ECS receives the URL. External EKS requires this flag to remain false.
   # An explicit quarantine_proxy_url wins without suppressing resource creation.
   # The global gateway origin skips this path; see the variable for exceptions.
   # use_private_gateway_quarantine_proxy = false
   # quarantine_proxy_url                 = null
+
+  ### CloudFront origin settings
+  # Increase only after AWS raises the CloudFront origin response timeout quota
+  # for your account. AWS may require one connection attempt at higher timeouts.
+  # cloudfront_origin_read_timeout       = 600
+  # cloudfront_origin_connection_attempts = 1
 
   ### CloudFront TLS configuration
   # Minimum TLS protocol version CloudFront negotiates with viewers. Requires
@@ -237,6 +258,17 @@ module "braintrust-data-plane" {
   unsafe_url_request_mode = "reject"
   # url_security_dns_servers = "1.1.1.1,8.8.8.8"
   # url_security_allow_cidrs = "10.0.0.15/32"
+
+  # Optional Secrets Manager secrets containing the JSON keyrings for
+  # FUNCTION_SECRET_KEY and SERVICE_TOKEN_SECRET_KEY. Omit to keep legacy keys.
+  # Encrypt these secrets with the deployment's KMS key. After secret updates,
+  # apply Terraform, redeploy ECS tasks, and refresh Brainstore instances.
+  # function_secret_keys = {
+  #   secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:braintrust-function-keys-AbCdEf"
+  # }
+  # service_token_secret_keys = {
+  #   secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:braintrust-service-token-keys-AbCdEf"
+  # }
 
   # Optional custom CA bundle for outbound HTTPS from API ECS, Brainstore EC2,
   # and Gateway ECS. The secret value must contain PEM-encoded CA certificates.
@@ -270,8 +302,6 @@ module "braintrust-data-plane" {
   # brainstore_extra_env_vars_writer = {}
   #
   # service_extra_env_vars = {
-  #   APIHandler               = {}
-  #   AIProxy                  = {}
   #   BillingCron              = {}
   #   CatchupETL               = {}
   #   MigrateDatabaseFunction  = {}
@@ -320,6 +350,10 @@ module "braintrust-data-plane" {
   # (main and/or quarantine); does not modify customer-managed existing_* VPC endpoints.
   # s3_vpc_endpoint_resource_org_ids     = ["o-xxxxxxxxxx"]
   # s3_vpc_endpoint_resource_account_ids = ["123456789012"]
+
+  # Optional: freeze the KMS key. Turn it on in an apply after the one that creates the key, and
+  # after the v8 upgrade on an existing stack. See MIGRATION_V8.md.
+  # enable_kms_key_freeze = true
 
   ### Braintrust Remote Support
 

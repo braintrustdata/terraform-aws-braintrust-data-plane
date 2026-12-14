@@ -29,24 +29,12 @@ run "rejects_whitespace_quarantine_proxy_url" {
   ]
 }
 
-run "rejects_brainstore_dedicated_compute_without_ecs_api" {
-  command = plan
-
-  variables {
-    enable_ecs_api                      = false
-    enable_brainstore_dedicated_compute = true
-  }
-
-  expect_failures = [
-    var.enable_brainstore_dedicated_compute,
-  ]
-}
-
 run "rejects_brainstore_dedicated_compute_with_external_eks" {
   command = plan
 
   variables {
     use_deployment_mode_external_eks    = true
+    enable_eks_pod_identity             = true
     enable_brainstore_dedicated_compute = true
   }
 
@@ -55,17 +43,17 @@ run "rejects_brainstore_dedicated_compute_with_external_eks" {
   ]
 }
 
-run "rejects_enable_ai_gateway_without_create" {
+run "rejects_brainstore_burst_readers_with_external_eks" {
   command = plan
 
   variables {
-    create_ai_gateway             = false
-    enable_ai_gateway             = true
-    use_private_ai_gateway_origin = false
+    use_deployment_mode_external_eks = true
+    enable_eks_pod_identity          = true
+    enable_brainstore_burst_readers  = true
   }
 
   expect_failures = [
-    var.enable_ai_gateway,
+    var.enable_brainstore_burst_readers,
   ]
 }
 

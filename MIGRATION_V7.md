@@ -23,24 +23,20 @@ For people who have not done it yet, do not start this upgrade until the v6 appl
    enable_ecs_api                = false
    ```
 
-3. Cut over together:
+3. Cut over together. Warning: If you have previously applied step 2 changes on module version v7.6.0 or earlier, please make a new plan and apply with the latest v7 module release before changing `enable_ecs_api` to ensure the cutover step can be performed without downtime:
 
    ```hcl
-   enable_ecs_api                = true
+   create_ai_gateway             = true
    enable_ai_gateway             = true
    use_private_ai_gateway_origin = true
+   enable_ecs_api                = true
    ```
 
-## Private gateway
+CloudFront switches to the ECS origin before Terraform destroys the API Gateway stage and invoke permission. Setting the flag back to `false` creates them before CloudFront switches back.
+
+Downgrading the module after step 3 while still on Lambda deletes the invoke permission before it recreates it. API requests fail for that short gap.
 
 The v6 applies are finished. `enable_ecs_api = true` matches the v7 default. People who already cut over can leave the line or drop it.
-
-```hcl
-enable_ecs_api                = true
-create_ai_gateway             = true
-enable_ai_gateway             = true
-use_private_ai_gateway_origin = true
-```
 
 ## Stay on Lambda
 

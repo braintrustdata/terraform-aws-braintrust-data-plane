@@ -13,16 +13,17 @@ mock_provider "http" {
 }
 
 variables {
+  # Lambda MicroVM sandboxes, as v7 stacks pin them before upgrading. Sandbox
+  # Service behavior is covered in sandbox_service_network.tftest.hcl.
+  create_sandbox_service             = false
+  enable_sandbox_service             = false
+  create_loop_runtime_microvm        = true
   braintrust_org_name                = "test-org"
   primary_org_name                   = "test-org"
   deployment_name                    = "bt-test"
   brainstore_license_key             = "test-license"
   enable_private_dataplane           = true
-  enable_ecs_api                     = true
-  create_ai_gateway                  = true
-  enable_ai_gateway                  = true
   enable_quarantine_vpc              = true
-  use_private_ai_gateway_origin      = false
   braintrust_api_alb_custom_domain   = "api.example.internal"
   braintrust_api_alb_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/11111111-1111-1111-1111-111111111111"
 }
@@ -51,8 +52,8 @@ run "private_dataplane_preserves_services_without_cloudfront" {
   }
 
   assert {
-    condition     = length(module.services) == 1 && module.services[0].api_handler_arn == null && module.services[0].ai_proxy_arn == null
-    error_message = "Private mode must retain the services module and omit only the existing ECS replacements."
+    condition     = length(module.services) == 1
+    error_message = "Private mode must retain the services module."
   }
 
   assert {
@@ -126,33 +127,8 @@ run "private_callbacks_use_internal_api_and_gateway_urls" {
 
   assert {
     condition     = local.loop_runtime_ai_proxy_url == "http://internal-gateway.us-east-1.elb.amazonaws.com/v1/proxy"
-    error_message = "Loop must use the private gateway instead of a hosted gateway or CloudFront."
+    error_message = "Loop must use the private gateway instead of CloudFront."
   }
-}
-
-run "rejects_private_mode_without_ecs_api" {
-  command = plan
-  variables {
-    enable_ecs_api = false
-  }
-  expect_failures = [var.enable_private_dataplane]
-}
-
-run "rejects_private_mode_without_gateway_infrastructure" {
-  command = plan
-  variables {
-    create_ai_gateway = false
-    enable_ai_gateway = false
-  }
-  expect_failures = [var.enable_private_dataplane]
-}
-
-run "rejects_private_mode_without_gateway_activation" {
-  command = plan
-  variables {
-    enable_ai_gateway = false
-  }
-  expect_failures = [var.enable_private_dataplane]
 }
 
 run "rejects_private_mode_without_customer_hostname" {
@@ -171,30 +147,11 @@ run "rejects_private_mode_without_customer_certificate" {
   expect_failures = [var.braintrust_api_alb_custom_domain]
 }
 
-run "rejects_private_mode_with_hosted_proxy" {
+run "private_mode_skips_cloudfront_private_gateway_origin" {
   command = plan
-  variables {
-    use_global_ai_proxy = true
-  }
-  expect_failures = [var.enable_private_dataplane]
-}
-
-run "rejects_private_mode_with_hosted_gateway_origin" {
-  command = plan
-  variables {
-    use_global_ai_gateway_origin = true
-  }
-  expect_failures = [var.enable_private_dataplane]
-}
-
-run "private_mode_ignores_default_cloudfront_private_gateway_origin" {
-  command = plan
-  variables {
-    use_private_ai_gateway_origin = true
-  }
   assert {
-    condition     = length(module.ingress) == 0 && !local.enable_private_ai_gateway_origin
-    error_message = "Private mode must ignore the default CloudFront gateway origin flag."
+    condition     = length(module.ingress) == 0 && !local.enable_private_ai_gateway_origin && local.create_ai_gateway
+    error_message = "Private mode must create the private gateway without a CloudFront gateway origin."
   }
 }
 
@@ -203,14 +160,14 @@ run "rejects_private_mode_with_quarantine_proxy_override" {
   variables {
     quarantine_proxy_url = "https://proxy.example.com/v1/proxy"
   }
-  expect_failures = [var.enable_private_dataplane]
+  expect_failures = [terraform_data.private_dataplane_requirements]
 }
 
 run "rejects_private_mode_with_external_eks" {
   command = plan
   variables {
     use_deployment_mode_external_eks = true
-    enable_ecs_api                   = false
+    enable_eks_pod_identity          = true
     braintrust_api_url               = "https://external-api.example.internal"
   }
   expect_failures = [var.enable_private_dataplane]
@@ -221,7 +178,7 @@ run "rejects_private_mode_with_cloudfront_domain" {
   variables {
     custom_domain = "public.example.com"
   }
-  expect_failures = [var.enable_private_dataplane]
+  expect_failures = [terraform_data.private_dataplane_requirements]
 }
 
 run "rejects_private_mode_with_cloudfront_waf" {
@@ -229,7 +186,7 @@ run "rejects_private_mode_with_cloudfront_waf" {
   variables {
     waf_acl_id = "arn:aws:wafv2:us-east-1:123456789012:global/webacl/test/11111111-1111-1111-1111-111111111111"
   }
-  expect_failures = [var.enable_private_dataplane]
+  expect_failures = [terraform_data.private_dataplane_requirements]
 }
 
 run "rejects_private_mode_with_cloudfront_certificate" {
@@ -237,7 +194,7 @@ run "rejects_private_mode_with_cloudfront_certificate" {
   variables {
     custom_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/22222222-2222-2222-2222-222222222222"
   }
-  expect_failures = [var.enable_private_dataplane]
+  expect_failures = [terraform_data.private_dataplane_requirements]
 }
 
 run "rejects_private_mode_without_customer_tls" {
@@ -246,7 +203,7 @@ run "rejects_private_mode_without_customer_tls" {
     braintrust_api_alb_custom_domain   = null
     braintrust_api_alb_certificate_arn = null
   }
-  expect_failures = [var.enable_private_dataplane]
+  expect_failures = [terraform_data.private_dataplane_requirements]
 }
 
 run "private_api_access_requires_quarantine" {

@@ -92,7 +92,8 @@ export AWS_DEFAULT_REGION=${aws_region}
 # Install AWS CLI v2 for all users with the AWS-recommended installer.
 (
   set -e
-  apt-get install -y ca-certificates curl unzip gnupg libc6 groff less
+  apt-get install -y ca-certificates curl unzip gnupg libc6 less
+  apt-get install -y --no-install-recommends groff
   aws_cli_install_dir=$(mktemp -d)
   trap 'rm -rf "$aws_cli_install_dir"' EXIT
   curl --fail --silent --show-error --location --retry 5 \
@@ -215,9 +216,18 @@ fi
 DB_USERNAME=$(echo $DB_CREDS | jq -r .username)
 DB_PASSWORD=$(echo $DB_CREDS | jq -r .password)
 
-# Get the function tools secret used by Brainstore as SERVICE_TOKEN_SECRET_KEY from Secrets Manager
+if ! FUNCTION_SECRET_KEY=$(get_secret_value_with_retry "${function_secret_arn}"); then
+  exit 1
+fi
+if [[ "$FUNCTION_SECRET_KEY" == *$'\n'* ]]; then
+  FUNCTION_SECRET_KEY=$(jq -c . <<< "$FUNCTION_SECRET_KEY") || exit 1
+fi
+
 if ! SERVICE_TOKEN_SECRET_KEY=$(get_secret_value_with_retry "${service_token_secret_arn}"); then
   exit 1
+fi
+if [[ "$SERVICE_TOKEN_SECRET_KEY" == *$'\n'* ]]; then
+  SERVICE_TOKEN_SECRET_KEY=$(jq -c . <<< "$SERVICE_TOKEN_SECRET_KEY") || exit 1
 fi
 
 %{ if custom_ca_bundle_secret_arn != "" ~}
@@ -253,6 +263,7 @@ BRAINSTORE_CODE_BUNDLE_URI=s3://${code_bundle_bucket_id}
 BRAINSTORE_LICENSE_KEY=$BRAINSTORE_LICENSE_KEY
 BRAINSTORE_READER_ONLY_MODE=${is_dedicated_reader_node}
 BRAINSTORE_CONTROL_PLANE_TELEMETRY=${monitoring_telemetry}
+FUNCTION_SECRET_KEY=$FUNCTION_SECRET_KEY
 SERVICE_TOKEN_SECRET_KEY=$SERVICE_TOKEN_SECRET_KEY
 NO_COLOR=1
 AWS_DEFAULT_REGION=${aws_region}
@@ -417,7 +428,9 @@ configure_swap() {
   echo "vm.swappiness=$swappiness" | tee /etc/sysctl.d/99-swappiness.conf
   sysctl -w vm.swappiness=$swappiness
 }
+%{ if lookup(extra_env_vars, "BRAINSTORE_ENABLE_SWAP", "") != "false" ~}
 configure_swap || echo "swap setup failed" >&2
+%{ endif ~}
 
 %{ if custom_post_install_script != "" ~}
 echo "Running custom post-install script..."

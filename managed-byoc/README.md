@@ -19,6 +19,7 @@ plane may serve multiple teams. Unrelated workloads belong in other accounts.
 | Organization controls | [Guardrail guide](guardrails/README.md) |
 | Temporary operational access | [Diagnostics guide](diagnostics.md) |
 | Scheduler and cross-account metric sharing | [Service permissions](policies/README.md#scheduler-and-metric-sharing) |
+| Sandbox Service and optional S3 Express permissions | [Workload permissions](policies/README.md#sandbox-service-and-s3-express) |
 | Audit collection and detections | [Monitoring guide](guardrails/cloudtrail-alerting.md) |
 
 ## From review to deployment
@@ -106,7 +107,7 @@ flowchart TD
 | Deployment state | Exact state prefix | No | No direct grant |
 | Secret values | Licenses under the shared license path and prefixed module secrets | No | Through workloads; no direct Secrets Manager grant |
 | Sensitive workload configuration | Yes | No | Yes |
-| Application S3 objects or database rows | No direct content grant beyond state/artifacts | No | Through workload access |
+| Application S3 objects or database rows | Matching Brainstore S3 Express objects via read/write sessions; otherwise state/artifacts only | No | Through workload access |
 | CloudWatch application log events | No direct grant | No | Matching application groups |
 | Other service content | EC2 console output, RDS logs, and SQS messages under broad lifecycle grants | No | Through permitted configuration, logs, and workloads |
 | Host/container sessions | No interactive grant | No | Managed Brainstore SSM shells and ECS Exec |
@@ -235,8 +236,9 @@ universal cross-account perimeter. See
 ## Data retention and important limits
 
 Deprovisioning removes the infrastructure that serves the data plane. Brainstore
-storage, the module-created data-plane key and alias, and a final RDS snapshot
-remain for customer recovery or deletion. The bootstrap and its state, operation
+storage, Sandbox Service checkpoint storage when present, the module-created
+data-plane key and alias, and a final RDS snapshot remain for customer recovery
+or deletion. The bootstrap and its state, operation
 records, and Diagnostics log group also remain customer-owned; retiring the
 bootstrap is a separate step. A partial deployment may have no database and
 therefore no final snapshot.

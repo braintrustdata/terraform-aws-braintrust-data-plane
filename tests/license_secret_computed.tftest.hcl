@@ -7,7 +7,7 @@ mock_provider "http" {
   source = "./tests/mocks/http"
 }
 
-# The caller's secret ARN remains unknown during this plan.
+# Verify license and keyring objects support secret ARNs that remain unknown until apply.
 run "caller_creates_license_in_same_apply" {
   command = plan
   module { source = "./tests/fixtures/computed-license-secret" }

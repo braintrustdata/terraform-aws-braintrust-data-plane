@@ -1,10 +1,9 @@
 locals {
   brainstore_release_version = jsondecode(file("${path.module}/VERSIONS.json"))["brainstore"]
+  function_secret_arn        = var.function_secret_arn == null ? var.service_token_secret_arn : var.function_secret_arn
   common_tags = merge(var.custom_tags, {
     BraintrustDeploymentName = var.deployment_name
   })
-  # Marks IAM this module owns. Merged last so callers can't override it.
-  iam_tags = merge(local.common_tags, { BraintrustIAMOwner = "braintrust" })
 
   architecture     = data.aws_ec2_instance_type.brainstore.supported_architectures[0]
   has_writer_nodes = var.writer_instance_count > 0
@@ -68,7 +67,7 @@ resource "aws_launch_template" "brainstore" {
   update_default_version = true
 
   iam_instance_profile {
-    arn = aws_iam_instance_profile.brainstore.arn
+    arn = var.instance_profile_arn
   }
 
   vpc_security_group_ids = [var.brainstore_instance_security_group_id]
@@ -125,6 +124,7 @@ resource "aws_launch_template" "brainstore" {
     internal_observability_region                 = var.internal_observability_region
     datadog_agent_container_logs                  = module.datadog_agent_telemetry["reader"].container_logs
     datadog_agent_otlp_env_vars                   = module.datadog_agent_telemetry["reader"].otlp_env_vars
+    function_secret_arn                           = local.function_secret_arn
     service_token_secret_arn                      = var.service_token_secret_arn
     custom_ca_bundle_secret_arn                   = var.custom_ca_bundle_secret_arn == null ? "" : var.custom_ca_bundle_secret_arn
     custom_post_install_script                    = var.custom_post_install_script

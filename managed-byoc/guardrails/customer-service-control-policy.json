@@ -43,7 +43,8 @@
       "Resource": [
         "arn:aws:kms:*:*:key/*",
         "arn:aws:rds:*:*:snapshot:*-main-final-snapshot-*",
-        "arn:aws:s3:::*-brainstore-*"
+        "arn:aws:s3:::*-brainstore-*",
+        "arn:<AWS_PARTITION>:s3:::<MANAGED_RESOURCE_PREFIX>*-sandbox-fs-*"
       ]
     },
     {
@@ -56,6 +57,12 @@
         "rds:ModifyDBSnapshotAttribute"
       ],
       "Resource": "*"
+    },
+    {
+      "Action": "s3express:DeleteBucket",
+      "Effect": "Deny",
+      "Resource": "arn:<AWS_PARTITION>:s3express:<AWS_REGION>:<AWS_ACCOUNT_ID>:bucket/<MANAGED_RESOURCE_PREFIX>*-brainstore-<AWS_ACCOUNT_ID>--*--x-s3",
+      "Sid": "ProtectRetainedBrainstoreExpressBucket"
     }
   ]
 }
