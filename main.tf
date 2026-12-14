@@ -1257,8 +1257,8 @@ module "brainstore" {
   database_host                                 = local.postgres_host
   database_port                                 = module.database.postgres_database_port
   database_secret_arn                           = local.postgres_credentials_secret_arn
-  function_secret_arn                           = local.function_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.function_keyring_secret_arn
-  service_token_secret_arn                      = local.service_token_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.service_token_keyring_secret_arn
+  function_secret_arn                           = local.function_secret_arn
+  service_token_secret_arn                      = local.service_token_secret_arn
   custom_ca_bundle_secret_arn                   = var.custom_ca_bundle_secret_arn
   brainstore_s3_bucket_arn                      = module.storage.brainstore_bucket_arn
   lambda_responses_s3_bucket_arn                = module.storage.lambda_responses_bucket_arn
@@ -1350,8 +1350,8 @@ module "brainstore_burst_readers" {
   database_url_secret_version_id = local.database_url_secret_version_id
   redis_url_secret_arn           = module.redis.redis_url_secret_arn
   redis_url_secret_version_id    = module.redis.redis_url_secret_version_id
-  function_secret_arn            = local.function_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.function_keyring_secret_arn
-  service_token_secret_arn       = local.service_token_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.service_token_keyring_secret_arn
+  function_secret_arn            = local.function_secret_arn
+  service_token_secret_arn       = local.service_token_secret_arn
   license_key_secret_arn         = local.brainstore_license_key_secret_arn
   license_key_secret_version     = local.brainstore_license_key_secret_version
   license_key_kms_key_arn        = local.brainstore_license_key_kms_key_arn
@@ -1412,8 +1412,8 @@ module "brainstore_pools" {
   database_url_secret_version_id = local.database_url_secret_version_id
   redis_url_secret_arn           = module.redis.redis_url_secret_arn
   redis_url_secret_version_id    = module.redis.redis_url_secret_version_id
-  function_secret_arn            = local.function_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.function_keyring_secret_arn
-  service_token_secret_arn       = local.service_token_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.service_token_keyring_secret_arn
+  function_secret_arn            = local.function_secret_arn
+  service_token_secret_arn       = local.service_token_secret_arn
   license_key_secret_arn         = local.brainstore_license_key_secret_arn
   license_key_secret_version     = local.brainstore_license_key_secret_version
   license_key_kms_key_arn        = local.brainstore_license_key_kms_key_arn
