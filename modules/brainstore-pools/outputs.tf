@@ -4,7 +4,7 @@ output "api_env_vars" {
     BRAINSTORE_POOL_LISTENER_ARNS = join(",", [for suffix in sort(tolist(local.pool_alb_suffixes)) : aws_lb_listener.pools[suffix].arn])
     # Routes pool queries to pools. Shared readers stay on the EC2 ASGs.
     USE_ECS_BRAINSTORE_FOR_READERS = "true"
-  })
+  }, local.benchmark_env_vars)
   # Pools need capacity providers and an open path from the API to the pool ALB.
   depends_on = [
     aws_ecs_cluster_capacity_providers.pools,

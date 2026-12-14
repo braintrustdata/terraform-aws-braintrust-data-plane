@@ -1387,6 +1387,7 @@ module "brainstore_pools" {
   kms_key_arn              = local.kms_key_arn
   permissions_boundary_arn = var.permissions_boundary_arn
   max_instances_per_size   = var.brainstore_dedicated_compute_max_instances_per_size
+  benchmark_runner_image   = var.brainstore_benchmark_runner_image
   alb_count                = var.brainstore_dedicated_compute_alb_count
   # The name comes from the ARN output so that the host instance profile waits for
   # the role's policies, including the ECS container instance attachment. The

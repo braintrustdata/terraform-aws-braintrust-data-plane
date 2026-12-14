@@ -175,7 +175,67 @@ run "api_pool_permissions_are_scoped_to_the_pools_cluster" {
       && output.api_env_vars["BRAINSTORE_ECS_CLUSTER_NAME"] == "bt-test-dedicated-pools"
       && !contains(keys(output.api_env_vars), "BRAINSTORE_ECS_READER_URL")
       && !contains(keys(output.api_env_vars), "BRAINSTORE_ECS_READER_LISTENER_ARN")
+      && !contains(keys(output.api_env_vars), "BRAINSTORE_BENCHMARK_RUNNER_IMAGE")
     )
     error_message = "The ECS API must route pool queries to pools and set no reader ALB variables."
+  }
+
+  assert {
+    condition = (
+      !contains(keys(aws_lambda_function.pool_cron.environment[0].variables), "BRAINSTORE_BENCHMARK_RUNNER_IMAGE")
+      && alltrue([
+        for statement in jsondecode(aws_iam_role_policy.pool_cron.policy).Statement :
+        !contains(flatten([statement.Action]), "ecs:UpdateService")
+      ])
+    )
+    error_message = "The pool cron must leave benchmark expiry disabled without a runner image."
+  }
+}
+
+run "benchmark_runner_wires_the_sidecar_and_expiry" {
+  command = apply
+  module {
+    source = "./modules/brainstore-pools"
+  }
+
+  variables {
+    benchmark_runner_image = "123456789012.dkr.ecr.us-east-1.amazonaws.com/benchmark-runner@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  }
+
+  assert {
+    condition = alltrue([
+      for task_definition in aws_ecs_task_definition.brainstore_reader :
+      task_definition.network_mode == "bridge"
+      && contains(jsondecode(task_definition.container_definitions)[0].environment, {
+        name  = "BRAINSTORE_DISABLE_STATUS_UPDATES"
+        value = "true"
+      })
+    ])
+    error_message = "Benchmark readers must support ECS links and leave index operation status alone."
+  }
+
+  assert {
+    condition = (
+      output.api_env_vars["BRAINSTORE_BENCHMARK_RUNNER_IMAGE"] == var.benchmark_runner_image
+      && aws_lambda_function.pool_cron.environment[0].variables["BRAINSTORE_BENCHMARK_RUNNER_IMAGE"] == var.benchmark_runner_image
+    )
+    error_message = "The ECS API and the pool cron must use the configured benchmark runner image."
+  }
+
+  assert {
+    condition = {
+      for statement in jsondecode(aws_iam_role_policy.pool_cron.policy).Statement :
+      statement.Action => statement.Resource
+      if contains([
+        "AllowReleaseExpiredBenchmarkPools",
+        "AllowReadBenchmarkRunTaskDefinitions",
+        "AllowDescribeSharedReaderService",
+      ], statement.Sid)
+      } == {
+      "ecs:UpdateService"          = "arn:aws:ecs:us-east-1:123456789012:service/bt-test-dedicated-pools/brainstore-reader-*"
+      "ecs:DescribeTaskDefinition" = "*"
+      "ecs:DescribeServices"       = "arn:aws:ecs:us-east-1:123456789012:service/bt-test-dedicated-pools/brainstore-reader"
+    }
+    error_message = "The cron must read the run descriptor and scale down expired services in the pool cluster."
   }
 }
