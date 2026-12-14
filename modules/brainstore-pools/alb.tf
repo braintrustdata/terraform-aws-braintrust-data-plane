@@ -1,7 +1,7 @@
 locals {
-  # Append-only, like the US PoolALB suffixes: add a suffix to add a pool ALB.
+  # "01".."NN", like the US PoolALB suffixes. Raising alb_count adds ALBs.
   # Each ALB holds up to 100 target groups, about 99 pools.
-  pool_alb_suffixes = toset(["01"])
+  pool_alb_suffixes = toset([for i in range(1, var.alb_count + 1) : format("%02d", i)])
 }
 
 resource "aws_security_group" "pools_alb" {

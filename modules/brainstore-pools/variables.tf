@@ -67,6 +67,17 @@ variable "max_instances_per_size" {
   }
 }
 
+variable "alb_count" {
+  type        = number
+  description = "Number of internal pool ALBs. Each holds about 99 pools. Lowering it deletes the highest-numbered ALBs and the pool routes on them."
+  default     = 1
+
+  validation {
+    condition     = var.alb_count >= 1 && var.alb_count <= 99 && floor(var.alb_count) == var.alb_count
+    error_message = "alb_count must be a whole number from 1 to 99."
+  }
+}
+
 variable "alb_idle_timeout" {
   type        = number
   description = "Idle timeout in seconds for the pools ALB."
@@ -118,8 +129,24 @@ variable "skip_pg_for_brainstore_objects" {
 
 variable "extra_env_vars" {
   type        = map(string)
-  description = "Extra environment variables for the pool Brainstore readers."
+  description = "Extra non-secret environment variables for the pool Brainstore readers."
   default     = {}
+
+  validation {
+    condition = length(setintersection(keys(var.extra_env_vars), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "LAUNCHDARKLY_SDK_KEY",
+      "DD_API_KEY",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "BRAINSTORE_METADATA_URI",
+      "BRAINSTORE_WAL_URI",
+      "BRAINSTORE_REDIS_URI",
+      "BRAINSTORE_XACT_MANAGER_URI",
+      "BRAINTRUST_CUSTOM_CA_BUNDLE",
+    ]))) == 0
+    error_message = "Do not set secret-shaped keys in extra_env_vars."
+  }
 }
 
 variable "brainstore_s3_bucket_arn" {

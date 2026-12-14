@@ -196,3 +196,54 @@ run "pools_alb_defaults_to_no_pool_route" {
     error_message = "Only the authorized security groups may reach the pools ALB on port 4000."
   }
 }
+
+run "alb_count_generates_suffixes" {
+  command = plan
+  module {
+    source = "./modules/brainstore-pools"
+  }
+
+  variables {
+    alb_count = 3
+  }
+
+  assert {
+    condition = (
+      keys(aws_lb.pools) == ["01", "02", "03"]
+      && keys(aws_lb_listener.pools) == ["01", "02", "03"]
+      && aws_lb.pools["03"].name == "bt-test-pools-03"
+      && alltrue([for alb in aws_lb.pools : alb.internal && alb.subnets == toset(var.private_subnet_ids)])
+    )
+    error_message = "alb_count must create internal pool ALBs and listeners with suffixes 01..NN in the private subnets."
+  }
+}
+
+run "rejects_fractional_alb_count" {
+  command = plan
+  module {
+    source = "./modules/brainstore-pools"
+  }
+
+  variables {
+    alb_count = 1.5
+  }
+
+  expect_failures = [
+    var.alb_count,
+  ]
+}
+
+run "rejects_secret_keys_in_extra_env_vars" {
+  command = plan
+  module {
+    source = "./modules/brainstore-pools"
+  }
+
+  variables {
+    extra_env_vars = { DD_API_KEY = "plaintext" }
+  }
+
+  expect_failures = [
+    var.extra_env_vars,
+  ]
+}
