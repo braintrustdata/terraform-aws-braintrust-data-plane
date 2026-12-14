@@ -122,9 +122,9 @@ locals {
     : module.database[0].postgres_database_url_secret_arn
   )
   database_url_secret_version_id = (
-    local.use_postgres_connection_override
+    local.use_assembled_database_url
     ? aws_secretsmanager_secret_version.database_url_override[0].version_id
-    : module.database.postgres_database_url_secret_version_id
+    : module.database[0].postgres_database_url_secret_version_id
   )
 
   # API ECS and the private gateway are always created outside external EKS mode.
