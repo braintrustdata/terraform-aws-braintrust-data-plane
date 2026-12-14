@@ -31,8 +31,9 @@ locals {
 
   # ECS secrets valueFrom: arn:aws:secretsmanager:...:secret:name:json-key:version-stage:version-id
   # Empty json-key and version-stage with a version-id pins the full secret string.
-  redis_url_secret_value_from   = "${var.redis_url_secret_arn}:::${var.redis_url_secret_version_id}"
-  license_key_secret_value_from = "${var.license_key_secret_arn}:::${var.license_key_secret_version}"
+  database_url_secret_value_from = "${var.database_url_secret_arn}:::${var.database_url_secret_version_id}"
+  redis_url_secret_value_from    = "${var.redis_url_secret_arn}:::${var.redis_url_secret_version_id}"
+  license_key_secret_value_from  = "${var.license_key_secret_arn}:::${var.license_key_secret_version}"
 
   # Plain environment, matching the Brainstore EC2 readers (modules/brainstore-ec2
   # user data). Secrets are injected through the container `secrets` below.
@@ -64,11 +65,12 @@ locals {
   container_secrets = concat(
     [
       { name = "BRAINSTORE_LICENSE_KEY", valueFrom = local.license_key_secret_value_from },
-      { name = "BRAINSTORE_METADATA_URI", valueFrom = var.database_url_secret_arn },
-      { name = "BRAINSTORE_WAL_URI", valueFrom = var.database_url_secret_arn },
+      { name = "BRAINSTORE_METADATA_URI", valueFrom = local.database_url_secret_value_from },
+      { name = "BRAINSTORE_WAL_URI", valueFrom = local.database_url_secret_value_from },
       { name = "BRAINSTORE_REDIS_URI", valueFrom = local.redis_url_secret_value_from },
       { name = "BRAINSTORE_XACT_MANAGER_URI", valueFrom = local.redis_url_secret_value_from },
-      { name = "SERVICE_TOKEN_SECRET_KEY", valueFrom = var.function_tools_secret_arn },
+      { name = "FUNCTION_SECRET_KEY", valueFrom = var.function_secret_arn },
+      { name = "SERVICE_TOKEN_SECRET_KEY", valueFrom = var.service_token_secret_arn },
     ],
     var.custom_ca_bundle_secret_arn == null ? [] : [
       { name = "BRAINTRUST_CUSTOM_CA_BUNDLE", valueFrom = var.custom_ca_bundle_secret_arn },
@@ -109,9 +111,14 @@ resource "aws_ecs_task_definition" "brainstore_reader" {
 
   family                   = "${local.cluster_name}-brainstore-reader-${each.key}"
   requires_compatibilities = ["EC2"]
-  network_mode             = "bridge"
-  execution_role_arn       = aws_iam_role.task_execution.arn
-  task_role_arn            = aws_iam_role.task.arn
+  # Host networking, like modules/brainstore-ecs: with an IMDS hop limit of 1,
+  # Brainstore still reads EC2 metadata and tags for its telemetry, and reaches a
+  # host-local Datadog agent on localhost. The CloudFormation pools use bridge,
+  # which api-ts's benchmark runner sidecar needs for container links; this
+  # module doesn't set BRAINSTORE_BENCHMARK_RUNNER_IMAGE, so no sidecar is added.
+  network_mode       = "host"
+  execution_role_arn = aws_iam_role.task_execution.arn
+  task_role_arn      = var.brainstore_iam_role_arn
 
   runtime_platform {
     operating_system_family = "LINUX"

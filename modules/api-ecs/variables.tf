@@ -49,10 +49,9 @@ variable "kms_key_arn" {
   description = "KMS key ARN used to encrypt API ECS resources that support customer-managed KMS keys."
 }
 
-variable "permissions_boundary_arn" {
+variable "task_execution_role_arn" {
   type        = string
-  description = "ARN of the IAM permissions boundary to apply to all IAM roles created by this module."
-  default     = null
+  description = "ARN of the role ECS uses to start the API tasks. Pass the api_ecs_task_execution_role_arn output of modules/iam so a task definition waits for the role's policies."
 }
 
 variable "vpc_id" {
@@ -588,15 +587,21 @@ variable "function_tools_secret_arn" {
   description = "ARN of the function tools encryption key secret."
 }
 
-variable "custom_ca_bundle_secret_arn" {
+variable "function_secret_keys_secret_arn" {
   type        = string
-  description = "Optional ARN of the secret containing a PEM-encoded custom CA bundle."
+  description = "Optional function keyring secret ARN. Defaults to function_tools_secret_arn."
   default     = null
 }
 
-variable "custom_ca_bundle_kms_key_arn" {
+variable "service_token_secret_arn" {
   type        = string
-  description = "Optional ARN of the customer-managed KMS key encrypting the custom CA bundle secret."
+  description = "Optional service token secret ARN. Defaults to function_tools_secret_arn."
+  default     = null
+}
+
+variable "custom_ca_bundle_secret_arn" {
+  type        = string
+  description = "Optional ARN of the secret containing a PEM-encoded custom CA bundle."
   default     = null
 }
 
@@ -742,12 +747,6 @@ variable "use_quarantine_vpc" {
   default     = false
 }
 
-variable "quarantine_invoke_role_arn" {
-  type        = string
-  description = "ARN of the quarantine invoke role."
-  default     = null
-}
-
 variable "quarantine_function_role_arn" {
   type        = string
   description = "ARN of the quarantine function role."
@@ -774,7 +773,7 @@ variable "quarantine_vpc_id" {
 
 variable "quarantine_proxy_url" {
   type        = string
-  description = "QUARANTINE_PROXY_URL for quarantine UDF LLM calls. Root module supplies override, PrivateLink VPCE /v1/proxy (when use_private_gateway_quarantine_proxy), the AI Proxy Function URL while that Lambda exists, or the CloudFront /v1/proxy URL once it is gone. Null or blank omits the variable; api-ts uses the caller proxy URL, which is http://localhost:8000/v1/proxy in this ECS configuration. A quarantine Lambda cannot call that address."
+  description = "QUARANTINE_PROXY_URL for quarantine UDF LLM calls. Root module supplies override, PrivateLink VPCE /v1/proxy (when use_private_gateway_quarantine_proxy), or the CloudFront /v1/proxy URL, which CloudFront serves from the private gateway. Null or blank omits the variable; api-ts uses the caller proxy URL, which is http://localhost:8000/v1/proxy in this ECS configuration. A quarantine Lambda cannot call that address."
   default     = null
 }
 
@@ -857,12 +856,6 @@ variable "brainstore_license_key_secret_version" {
   default     = ""
 }
 
-variable "brainstore_license_key_kms_key_arn" {
-  type        = string
-  description = "Customer-managed KMS key ARN for the existing license secret."
-  default     = null
-}
-
 variable "authorized_security_groups" {
   type        = map(string)
   description = "Map of security group names to IDs authorized to access the API ECS ALB."
@@ -938,6 +931,12 @@ variable "task_security_group_id" {
 
 variable "brainstore_deployment_id" {
   description = "Dependency on the completed Brainstore deployment."
+  type        = string
+  default     = null
+}
+
+variable "database_migration_id" {
+  description = "Dependency on the completed database migration invocation."
   type        = string
   default     = null
 }

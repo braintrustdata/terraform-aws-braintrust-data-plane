@@ -145,35 +145,42 @@ moved {
   to   = module.storage.aws_s3_bucket_public_access_block.lambda_responses_bucket[0]
 }
 
-# CloudFront and API Gateway resources moved from services -> ingress
+# The TLS-only code bundle and Lambda responses bucket policies became optional
+# (manage_s3_bucket_policies, set from create_iam), so each gains a count index.
+# Keep existing policies in place.
+moved {
+  from = module.storage.aws_s3_bucket_policy.code_bundle_bucket
+  to   = module.storage.aws_s3_bucket_policy.code_bundle_bucket[0]
+}
+
+moved {
+  from = module.storage.aws_s3_bucket_policy.lambda_responses_bucket
+  to   = module.storage.aws_s3_bucket_policy.lambda_responses_bucket[0]
+}
+
+# The EventBridge Lambda permissions became optional (manage_lambda_permissions,
+# set from create_iam), so the three that had no count gain one. The pruner's
+# already has a count and keeps [0]. Remove these with the permissions in the
+# release after v8.0.
+moved {
+  from = module.services[0].aws_lambda_permission.allow_automation_cron_eventbridge
+  to   = module.services[0].aws_lambda_permission.allow_automation_cron_eventbridge[0]
+}
+
+moved {
+  from = module.services[0].aws_lambda_permission.allow_billing_cron_eventbridge
+  to   = module.services[0].aws_lambda_permission.allow_billing_cron_eventbridge[0]
+}
+
+moved {
+  from = module.services[0].aws_lambda_permission.allow_eventbridge
+  to   = module.services[0].aws_lambda_permission.allow_eventbridge[0]
+}
+
+# CloudFront resources moved from services -> ingress
 moved {
   from = module.services.aws_cloudfront_distribution.dataplane
   to   = module.ingress[0].aws_cloudfront_distribution.dataplane
-}
-
-moved {
-  from = module.services.aws_api_gateway_rest_api.api
-  to   = module.ingress[0].aws_api_gateway_rest_api.api
-}
-
-moved {
-  from = module.services.aws_api_gateway_deployment.api
-  to   = module.ingress[0].aws_api_gateway_deployment.api
-}
-
-moved {
-  from = module.services.aws_api_gateway_stage.api
-  to   = module.ingress[0].aws_api_gateway_stage.api
-}
-
-moved {
-  from = module.services.aws_api_gateway_method_settings.all
-  to   = module.ingress[0].aws_api_gateway_method_settings.all
-}
-
-moved {
-  from = module.services.aws_lambda_permission.api_gateway
-  to   = module.ingress[0].aws_lambda_permission.api_gateway
 }
 
 # Brainstore IAM resources moved from brainstore -> services-common
@@ -256,23 +263,9 @@ moved {
   to   = module.redis.aws_elasticache_subnet_group.main[0]
 }
 
-# Quarantine IAM resources moved from services -> services-common
-# These IAM roles are no longer in 'services' they are in 'services-common'
-moved {
-  from = module.services[0].aws_iam_role.quarantine_invoke_role
-  to   = module.services_common.aws_iam_role.quarantine_invoke_role[0]
-}
-
-moved {
-  from = module.services[0].aws_iam_role_policy.quarantine_invoke_policy
-  to   = module.services_common.aws_iam_role_policy.quarantine_invoke_policy[0]
-}
-
-moved {
-  from = module.services[0].aws_iam_role_policies_exclusive.quarantine_invoke_role
-  to   = module.services_common.aws_iam_role_policies_exclusive.quarantine_invoke_role[0]
-}
-
+# Quarantine IAM resources moved from services -> services-common in an earlier
+# release. They now live in modules/iam, and the blocks near the end of this
+# file move them on from the services-common addresses below.
 moved {
   from = module.services[0].aws_iam_role.quarantine_function_role
   to   = module.services_common.aws_iam_role.quarantine_function_role[0]
@@ -376,4 +369,338 @@ moved {
 moved {
   from = module.gateway_ecs[0].aws_iam_role_policy.task_execution_observability_secrets[0]
   to   = module.gateway_ecs[0].aws_iam_role_policy.task_execution_secrets
+}
+
+# IAM moved into modules/iam. Each move keeps the live role or policy, so an
+# upgrade changes state only. The gateway custom CA, usage signing and diagnostics
+# policies already had a count, so their blocks name the whole resource on both sides and
+# Terraform moves every instance.
+#
+# Rolling back to a module version without these blocks plans to destroy and
+# recreate the roles, which changes their unique IDs. See MIGRATION_V8.md.
+moved {
+  from = module.database.aws_iam_role.db_monitoring
+  to   = module.iam.aws_iam_role.db_monitoring[0]
+}
+
+moved {
+  from = module.database.aws_iam_role_policy_attachment.db_monitoring
+  to   = module.iam.aws_iam_role_policy_attachment.db_monitoring[0]
+}
+
+moved {
+  from = module.brainstore_deployment[0].aws_iam_role.waiter
+  to   = module.iam.aws_iam_role.brainstore_deployment_waiter[0]
+}
+
+moved {
+  from = module.brainstore_deployment[0].aws_iam_role_policy.waiter
+  to   = module.iam.aws_iam_role_policy.brainstore_deployment_waiter[0]
+}
+
+moved {
+  from = module.api_ecs[0].aws_iam_role.task_execution
+  to   = module.iam.aws_iam_role.api_ecs_task_execution[0]
+}
+
+moved {
+  from = module.api_ecs[0].aws_iam_role_policy_attachment.task_execution_default
+  to   = module.iam.aws_iam_role_policy_attachment.api_ecs_task_execution_default[0]
+}
+
+moved {
+  from = module.api_ecs[0].aws_iam_role_policy.task_execution_secrets
+  to   = module.iam.aws_iam_role_policy.api_ecs_task_execution_secrets[0]
+}
+
+moved {
+  from = module.gateway_ecs[0].aws_iam_role.task_execution
+  to   = module.iam.aws_iam_role.gateway_task_execution[0]
+}
+
+moved {
+  from = module.gateway_ecs[0].aws_iam_role_policy_attachment.task_execution_default
+  to   = module.iam.aws_iam_role_policy_attachment.gateway_task_execution_default[0]
+}
+
+moved {
+  from = module.gateway_ecs[0].aws_iam_role_policy.task_execution_custom_ca_bundle_secret
+  to   = module.iam.aws_iam_role_policy.gateway_task_execution_custom_ca_bundle_secret
+}
+
+moved {
+  from = module.gateway_ecs[0].aws_iam_role_policy.task_execution_secrets
+  to   = module.iam.aws_iam_role_policy.gateway_task_execution_secrets[0]
+}
+
+moved {
+  from = module.gateway_ecs[0].aws_iam_role_policy.task_execution_redis_secret
+  to   = module.iam.aws_iam_role_policy.gateway_task_execution_redis_secret[0]
+}
+
+moved {
+  from = module.gateway_ecs[0].aws_iam_role.task
+  to   = module.iam.aws_iam_role.gateway_task[0]
+}
+
+moved {
+  from = module.gateway_ecs[0].aws_iam_role_policy.customer_assume_role
+  to   = module.iam.aws_iam_role_policy.gateway_task_customer_assume_role[0]
+}
+
+moved {
+  from = module.gateway_ecs[0].aws_iam_role_policy.usage_signing
+  to   = module.iam.aws_iam_role_policy.gateway_task_usage_signing
+}
+
+moved {
+  from = module.gateway_ecs[0].aws_iam_role_policy.usage_event_wal_markers
+  to   = module.iam.aws_iam_role_policy.gateway_task_usage_event_wal_markers[0]
+}
+
+moved {
+  from = module.gateway_ecs[0].aws_iam_role_policy.usage_event_kms_access
+  to   = module.iam.aws_iam_role_policy.gateway_task_usage_event_kms_access[0]
+}
+
+moved {
+  from = module.gateway_ecs[0].aws_iam_role_policy.diagnostics_transcripts
+  to   = module.iam.aws_iam_role_policy.gateway_task_diagnostics_transcripts
+}
+
+moved {
+  from = module.gateway_ecs[0].aws_iam_role_policy.diagnostics_execute_command
+  to   = module.iam.aws_iam_role_policy.gateway_task_diagnostics_execute_command
+}
+
+# The blocks below start from the services-common, brainstore and services
+# addresses that v3.0.0 and later releases use, which is where the older
+# blocks above already move earlier state. Keep both sets: Terraform follows
+# the chain, so dropping the older blocks stops pre-v3 state from reaching
+# modules/iam.
+#
+# The shared API, quarantine and Brainstore roles and their policies moved from
+# services-common into modules/iam. The additional policy attachments, the API
+# CloudWatch, external attachment and diagnostics policies, and the Brainstore
+# export, SSM and diagnostics resources already have a count in
+# modules/services-common, so their blocks name the whole resource on both sides
+# and Terraform moves every instance.
+moved {
+  from = module.services_common.aws_iam_role.api_handler_role
+  to   = module.iam.aws_iam_role.api_handler[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_policy.api_handler_policy
+  to   = module.iam.aws_iam_policy.api_handler[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy_attachment.api_handler_policy
+  to   = module.iam.aws_iam_role_policy_attachment.api_handler[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy_attachment.api_handler_additional_policy
+  to   = module.iam.aws_iam_role_policy_attachment.api_handler_additional_policy
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy.api_handler_cloudwatch_metrics
+  to   = module.iam.aws_iam_role_policy.api_handler_cloudwatch_metrics
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy.api_handler_external_attachment_read
+  to   = module.iam.aws_iam_role_policy.api_handler_external_attachment_read
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy.api_diagnostics_transcripts
+  to   = module.iam.aws_iam_role_policy.api_handler_diagnostics_transcripts
+}
+
+moved {
+  from = module.services_common.aws_iam_role.quarantine_function_role[0]
+  to   = module.iam.aws_iam_role.quarantine_function[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy_attachment.quarantine_function_role[0]
+  to   = module.iam.aws_iam_role_policy_attachment.quarantine_function_vpc_access[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy.quarantine_function_deny_ec2[0]
+  to   = module.iam.aws_iam_role_policy.quarantine_function_deny_ec2[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_policy.api_handler_quarantine[0]
+  to   = module.iam.aws_iam_policy.api_handler_quarantine[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy_attachment.api_handler_quarantine[0]
+  to   = module.iam.aws_iam_role_policy_attachment.api_handler_quarantine[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_role.brainstore_role
+  to   = module.iam.aws_iam_role.brainstore[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy.brainstore_s3_access
+  to   = module.iam.aws_iam_role_policy.brainstore_s3_access[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy.brainstore_secrets_access
+  to   = module.iam.aws_iam_role_policy.brainstore_secrets_access[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy.brainstore_export_assume_role
+  to   = module.iam.aws_iam_role_policy.brainstore_export_assume_role
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy.brainstore_cloudwatch_metrics
+  to   = module.iam.aws_iam_role_policy.brainstore_cloudwatch_metrics[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy.brainstore_cloudwatch_logs_access
+  to   = module.iam.aws_iam_role_policy.brainstore_cloudwatch_logs_access[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy_attachment.brainstore_ssm
+  to   = module.iam.aws_iam_role_policy_attachment.brainstore_ssm
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy_attachment.brainstore_additional_policy
+  to   = module.iam.aws_iam_role_policy_attachment.brainstore_additional_policy
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy.brainstore_kms_policy
+  to   = module.iam.aws_iam_role_policy.brainstore_kms_policy[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy.brainstore_ssm_parameter_access
+  to   = module.iam.aws_iam_role_policy.brainstore_ssm_parameter_access[0]
+}
+
+moved {
+  from = module.services_common.aws_iam_role_policy.brainstore_diagnostics_transcripts
+  to   = module.iam.aws_iam_role_policy.brainstore_diagnostics_transcripts
+}
+
+# The Brainstore instance profile and its Redis secret policy moved out of the
+# brainstore module.
+moved {
+  from = module.brainstore[0].aws_iam_instance_profile.brainstore
+  to   = module.iam.aws_iam_instance_profile.brainstore[0]
+}
+
+moved {
+  from = module.brainstore[0].aws_iam_role_policy.brainstore_redis_secret_access
+  to   = module.iam.aws_iam_role_policy.brainstore_redis_secret_access[0]
+}
+
+# The Lambda function roles moved out of the services module. The quarantine
+# pruner and warmup resources already have a count in modules/services, so their
+# blocks keep the index.
+moved {
+  from = module.services[0].aws_iam_role.automation_cron_role
+  to   = module.iam.aws_iam_role.automation_cron[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role_policy_attachment.automation_cron_vpc_access
+  to   = module.iam.aws_iam_role_policy_attachment.automation_cron_vpc_access[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role_policy.automation_cron_topic_map_report_read
+  to   = module.iam.aws_iam_role_policy.automation_cron_topic_map_report_read[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role.billing_cron
+  to   = module.iam.aws_iam_role.billing_cron[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role_policy_attachment.billing_cron_vpc_access
+  to   = module.iam.aws_iam_role_policy_attachment.billing_cron_vpc_access[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role.catchup_etl
+  to   = module.iam.aws_iam_role.catchup_etl[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role_policy_attachment.catchup_etl_vpc_access
+  to   = module.iam.aws_iam_role_policy_attachment.catchup_etl_vpc_access[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role.migrate_database
+  to   = module.iam.aws_iam_role.migrate_database[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role_policy_attachment.migrate_database_vpc_access
+  to   = module.iam.aws_iam_role_policy_attachment.migrate_database_vpc_access[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role.default_role
+  to   = module.iam.aws_iam_role.default[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role_policy_attachment.lambda_vpc_access
+  to   = module.iam.aws_iam_role_policy_attachment.default_vpc_access[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role_policy.default_role_policy
+  to   = module.iam.aws_iam_role_policy.default[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role.quarantine_pruner_role[0]
+  to   = module.iam.aws_iam_role.quarantine_pruner[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role_policy_attachment.quarantine_pruner_vpc_access[0]
+  to   = module.iam.aws_iam_role_policy_attachment.quarantine_pruner_vpc_access[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role_policy.quarantine_pruner_delete_versions[0]
+  to   = module.iam.aws_iam_role_policy.quarantine_pruner_delete_versions[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role.quarantine_warmup[0]
+  to   = module.iam.aws_iam_role.quarantine_warmup[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role_policy_attachment.quarantine_warmup_vpc_access[0]
+  to   = module.iam.aws_iam_role_policy_attachment.quarantine_warmup_vpc_access[0]
+}
+
+moved {
+  from = module.services[0].aws_iam_role_policy.quarantine_warmup[0]
+  to   = module.iam.aws_iam_role_policy.quarantine_warmup[0]
 }

@@ -25,7 +25,7 @@ variables {
   ai_proxy_url                   = "https://api.example.com/v1/proxy"
   braintrust_api_url             = "https://api.example.com"
 
-  sandbox_egress_gateway_target_group_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bt-test-loop-egress/2222222222222222"
+  sandbox_egress_gateway_target_group_arns = { "Loop Sandbox Egress Gateway" = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bt-test-loop-egress/2222222222222222" }
 }
 
 run "scales_and_drains_runtime_by_default" {

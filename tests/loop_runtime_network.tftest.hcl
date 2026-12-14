@@ -13,19 +13,29 @@ mock_provider "http" {
 }
 
 variables {
-  braintrust_org_name    = "test-org"
-  primary_org_name       = "test-org"
-  deployment_name        = "bt-test"
-  brainstore_license_key = "test-license"
-  enable_loop_runtime    = true
+  # Lambda MicroVM sandboxes, as v7 stacks pin them before upgrading. Sandbox
+  # Service behavior is covered in sandbox_service_network.tftest.hcl.
+  create_sandbox_service      = false
+  enable_sandbox_service      = false
+  create_loop_runtime_microvm = true
+  braintrust_org_name         = "test-org"
+  primary_org_name            = "test-org"
+  deployment_name             = "bt-test"
+  brainstore_license_key      = "test-license"
+  enable_loop_runtime         = true
 }
 
 run "loop_private_endpoint" {
   command = plan
+  variables { create_loop_runtime_sandbox_ca_key = true }
 
   assert {
     condition     = length(module.loop_runtime_ecs) == 1 && length(module.loop_runtime_sandbox_aws_microvm) == 1
     error_message = "Loop must create the runtime and MicroVM modules."
+  }
+  assert {
+    condition     = module.loop_runtime_sandbox_ca_key.key != null
+    error_message = "The opt-in must provision a dedicated wrapping key for Loop."
   }
 }
 
@@ -45,9 +55,10 @@ run "loop_with_existing_sandbox_vpc_dns_firewall" {
 # Lambda invocation actually has PostgreSQL connectivity at invocation time.
 run "loop_with_private_gateway" {
   command = plan
-  variables {
-    create_ai_gateway = true
-    enable_ai_gateway = true
+
+  assert {
+    condition     = length(module.loop_runtime_ecs) == 1 && module.loop_runtime_sandbox_ca_key.key == null
+    error_message = "Enabling Loop by itself must leave managed CA key ownership unchanged."
   }
 }
 
@@ -55,14 +66,70 @@ run "loop_disabled_with_private_gateway" {
   command = plan
   variables {
     enable_loop_runtime = false
-    create_ai_gateway   = true
-    enable_ai_gateway   = true
   }
 
   assert {
     condition     = length(module.loop_runtime_ecs) == 0 && length(module.gateway_ecs) == 1
-    error_message = "Disabling Loop must retain the independently enabled gateway."
+    error_message = "Disabling Loop must retain the gateway."
   }
+  assert {
+    condition     = module.loop_runtime_sandbox_ca_key.key == null
+    error_message = "A deployment without Loop must skip the sandbox CA key by default."
+  }
+}
+
+run "retain_the_sandbox_ca_key_with_loop_disabled" {
+  command = plan
+  variables {
+    enable_loop_runtime                = false
+    create_loop_runtime_sandbox_ca_key = true
+  }
+  assert {
+    condition     = length(module.loop_runtime_ecs) == 0 && module.loop_runtime_sandbox_ca_key.key != null
+    error_message = "A retained sandbox CA key must outlive the Loop service."
+  }
+}
+
+run "use_a_caller_owned_sandbox_ca_key" {
+  command = plan
+  variables {
+    existing_loop_runtime_sandbox_ca_kms_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222" }
+  }
+  assert {
+    condition     = module.loop_runtime_sandbox_ca_key.key == null
+    error_message = "Supplying a dedicated CA key must skip managed key creation."
+  }
+  assert {
+    condition     = local.loop_runtime_sandbox_ca_kms_key.arn == var.existing_loop_runtime_sandbox_ca_kms_key.arn
+    error_message = "Loop must receive the caller-owned CA key."
+  }
+}
+
+run "rejects_both_sandbox_ca_key_inputs" {
+  command = plan
+  variables {
+    create_loop_runtime_sandbox_ca_key       = true
+    existing_loop_runtime_sandbox_ca_kms_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222" }
+  }
+  expect_failures = [var.create_loop_runtime_sandbox_ca_key]
+}
+
+run "rejects_malformed_sandbox_ca_key_arn" {
+  command = plan
+  variables {
+    existing_loop_runtime_sandbox_ca_kms_key = { arn = "alias/sandbox-ca" }
+  }
+  expect_failures = [var.existing_loop_runtime_sandbox_ca_kms_key]
+}
+
+run "rejects_sandbox_ca_key_in_extra_env_vars" {
+  command = plan
+  variables {
+    loop_runtime_extra_env_vars = {
+      LOOP_SANDBOX_CA_KMS_KEY = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222"
+    }
+  }
+  expect_failures = [var.loop_runtime_extra_env_vars]
 }
 
 run "rejects_empty_existing_sandbox_subnet_1_id" {

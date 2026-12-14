@@ -48,3 +48,16 @@ run "pools_on_with_ecs_api" {
     error_message = "BillingCron must get the pools cluster."
   }
 }
+
+run "rejects_pools_with_brainstore_trust_override" {
+  command = plan
+
+  variables {
+    enable_brainstore_dedicated_compute       = true
+    override_brainstore_iam_role_trust_policy = "{\"Version\":\"2012-10-17\",\"Statement\":[]}"
+  }
+
+  expect_failures = [
+    var.enable_brainstore_dedicated_compute,
+  ]
+}

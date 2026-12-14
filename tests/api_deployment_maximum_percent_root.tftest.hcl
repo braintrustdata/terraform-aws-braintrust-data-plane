@@ -16,7 +16,6 @@ variables {
   primary_org_name       = "test-org"
   deployment_name        = "bt-test"
   brainstore_license_key = "test-license"
-  enable_ecs_api         = true
 }
 
 run "accepts_lower_deployment_maximum_percent" {

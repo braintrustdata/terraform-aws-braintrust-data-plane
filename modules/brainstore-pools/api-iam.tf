@@ -43,7 +43,7 @@ resource "aws_iam_role_policy" "api_pool_management" {
         Sid      = "PassReaderRoles"
         Effect   = "Allow"
         Action   = "iam:PassRole"
-        Resource = [aws_iam_role.task_execution.arn, aws_iam_role.task.arn]
+        Resource = [aws_iam_role.task_execution.arn, var.brainstore_iam_role_arn]
         Condition = {
           StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
         }

@@ -1,0 +1,90 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
+"""Check that the root module wires enable_kms_key_freeze through to modules/kms.
+
+The guard tests in tests/kms_freeze.tftest.hcl call modules/kms directly, so a
+root that stopped passing the flag would still pass them. Test assertions can't
+read a child module's resources, so this script runs the root-level run below
+with `terraform test -json -verbose`, reads its plan, and fails unless the plan
+creates the guard.
+
+It never calls AWS. The test uses mock providers.
+"""
+
+import argparse
+import json
+from pathlib import Path
+import subprocess
+
+REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
+TEST_FILE = "tests/kms_freeze_root.tftest.hcl"
+RUN_NAME = "plans_freeze_guard_from_the_root"
+GUARD = "module.kms[0].terraform_data.kms_key_freeze[0]"
+# The key the guard protects, so a plan without modules/kms can't pass for the wrong reason.
+PROOF_OF_SCAN = "module.kms[0].aws_kms_key.braintrust"
+
+
+def check_messages(messages: list[dict]) -> list[str]:
+    plans = [m["test_plan"] for m in messages if m.get("type") == "test_plan" and m.get("@testrun") == RUN_NAME]
+    if len(plans) != 1:
+        return [f"Expected one plan from {RUN_NAME}, found {len(plans)}."]
+    addresses = {change["address"]: change["change"]["actions"] for change in plans[0].get("resource_changes", [])}
+    errors = []
+    if PROOF_OF_SCAN not in addresses:
+        errors.append(f"The plan has no {PROOF_OF_SCAN}, so it doesn't show whether the root wires the guard.")
+    elif addresses.get(GUARD) != ["create"]:
+        errors.append(f"With enable_kms_key_freeze = true at the root, the plan must create {GUARD}. Check that main.tf passes the flag to module.kms.")
+    return errors
+
+
+def self_test() -> list[str]:
+    def plan(*addresses):
+        changes = [{"address": address, "change": {"actions": ["create"]}} for address in addresses]
+        return {"test_plan": {"resource_changes": changes}, "type": "test_plan", "@testrun": RUN_NAME}
+
+    cases = {
+        "the guard is planned": ([plan(PROOF_OF_SCAN, GUARD)], []),
+        "the root dropped the flag": ([plan(PROOF_OF_SCAN)], [GUARD]),
+        "no KMS module in the plan": ([plan()], [PROOF_OF_SCAN]),
+        "no plan": ([], ["Expected one plan"]),
+    }
+    failures = []
+    for name, (messages, expected) in cases.items():
+        errors = check_messages(messages)
+        if len(errors) != len(expected) or not all(any(fragment in error for error in errors) for fragment in expected):
+            failures.append(f"{name}: expected {expected or 'no errors'}, got {errors or 'no errors'}")
+    return failures
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--directory", type=Path, default=REPOSITORY_ROOT)
+    parser.add_argument("--self-test", action="store_true", help="Check the checker against synthetic plans.")
+    args = parser.parse_args()
+    if args.self_test:
+        failures = self_test()
+        if failures:
+            parser.exit(1, "\n".join(failures) + "\n")
+        print("KMS freeze wiring self-test passes.")
+        return
+    result = subprocess.run(
+        ["terraform", "test", f"-filter={TEST_FILE}", "-json", "-verbose"],
+        cwd=args.directory,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    messages = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+    errors = check_messages(messages)
+    if result.returncode:
+        errors.append(f"terraform test exited with {result.returncode}.\n{result.stderr.strip()}")
+    if errors:
+        parser.exit(1, "\n".join(errors) + "\n")
+    print("The root wires enable_kms_key_freeze through to modules/kms.")
+
+
+if __name__ == "__main__":
+    main()

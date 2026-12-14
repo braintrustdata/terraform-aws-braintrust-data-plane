@@ -28,10 +28,12 @@ resource "aws_launch_template" "pool_host" {
     }
   }
 
+  # Brainstore uses host networking, so the hop limit doesn't apply to it: it
+  # reads EC2 metadata and tags as the Brainstore EC2 readers do.
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
-    http_put_response_hop_limit = 2
+    http_put_response_hop_limit = 1
     instance_metadata_tags      = "enabled"
   }
 
@@ -83,6 +85,22 @@ resource "aws_autoscaling_group" "pool_host" {
   vpc_zone_identifier   = var.private_subnet_ids
   health_check_type     = "EC2"
   protect_from_scale_in = true
+  # Once the capacity provider is gone, nothing lifts scale-in protection, so
+  # deleting the ASG would wait on the protected hosts.
+  force_delete = true
+
+  # A new launch template version (e.g. a new ECS AMI) replaces running hosts.
+  # Managed draining moves their tasks to new hosts first. Same as
+  # modules/brainstore-ecs.
+  instance_refresh {
+    strategy = "Rolling"
+    preferences {
+      min_healthy_percentage       = 100
+      max_healthy_percentage       = 200
+      scale_in_protected_instances = "Refresh"
+      skip_matching                = true
+    }
+  }
 
   mixed_instances_policy {
     launch_template {

@@ -1,4 +1,7 @@
 locals {
+  function_secret_arn      = var.function_secret_keys_secret_arn == null ? var.function_tools_secret_arn : var.function_secret_keys_secret_arn
+  service_token_secret_arn = var.service_token_secret_arn == null ? var.function_tools_secret_arn : var.service_token_secret_arn
+
   api_version_tag = var.api_version_override != null ? var.api_version_override : jsondecode(file("${path.module}/VERSIONS.json"))["api"]
   # Use the plan-known enable flag (not the computed secret ARN) so container/IAM shape stays known during plan.
   observability_enabled = var.internal_observability_enabled
@@ -10,8 +13,6 @@ locals {
   common_tags = merge({
     BraintrustDeploymentName = var.deployment_name
   }, var.custom_tags)
-  # Marks IAM this module owns. Merged last so callers can't override it.
-  iam_tags = merge(local.common_tags, { BraintrustIAMOwner = "braintrust" })
 
   nofile_ulimits = [{
     name      = "nofile"
@@ -29,7 +30,7 @@ locals {
   alb_listener_port = local.alb_https_enabled ? 443 : 80
   api_ecs_url       = local.alb_https_enabled ? "https://${var.alb_custom_domain}" : "http://${aws_lb.api_ecs.dns_name}"
   internal_api_url  = var.enable_private_dataplane ? "http://${aws_lb.api_ecs.dns_name}:8000" : null
-  # Root module resolves override / PrivateLink / Function URL / CloudFront /v1/proxy.
+  # Root module resolves override / PrivateLink / CloudFront /v1/proxy.
   # Null or blank omits the variable; api-ts uses the caller proxy URL, which is
   # http://localhost:8000/v1/proxy in this ECS configuration. A quarantine Lambda
   # cannot call that address.
@@ -79,7 +80,6 @@ locals {
     WHITELISTED_ORIGINS                               = join(",", var.whitelisted_origins)
     OUTBOUND_RATE_LIMIT_WINDOW_MINUTES                = tostring(var.outbound_rate_limit_window_minutes)
     OUTBOUND_RATE_LIMIT_MAX_REQUESTS                  = tostring(var.outbound_rate_limit_max_requests)
-    QUARANTINE_INVOKE_ROLE                            = var.use_quarantine_vpc && var.quarantine_invoke_role_arn != null ? var.quarantine_invoke_role_arn : ""
     QUARANTINE_FUNCTION_ROLE                          = var.use_quarantine_vpc && var.quarantine_function_role_arn != null ? var.quarantine_function_role_arn : ""
     QUARANTINE_PRIVATE_SUBNET_1_ID                    = var.use_quarantine_vpc ? var.quarantine_vpc_private_subnets[0] : ""
     QUARANTINE_PRIVATE_SUBNET_2_ID                    = var.use_quarantine_vpc ? var.quarantine_vpc_private_subnets[1] : ""
@@ -145,11 +145,6 @@ locals {
 
   merged_env_vars = merge(local.base_env_vars, var.extra_env_vars)
 
-  # Strip optional :json-key:version-stage:version-id so IAM Resource is the secret ARN.
-  extra_secret_arns = [
-    for s in var.extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
-  ]
-
   api_service_names = ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"]
 
   api_log_group_names = {
@@ -201,7 +196,7 @@ locals {
       [
         {
           name      = "FUNCTION_SECRET_KEY"
-          valueFrom = var.function_tools_secret_arn
+          valueFrom = local.function_secret_arn
         },
         {
           name      = "PG_URL"
@@ -213,7 +208,7 @@ locals {
         },
         {
           name      = "SERVICE_TOKEN_SECRET_KEY"
-          valueFrom = var.function_tools_secret_arn
+          valueFrom = local.service_token_secret_arn
         }
       ],
       [{

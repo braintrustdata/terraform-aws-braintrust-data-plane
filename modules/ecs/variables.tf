@@ -34,3 +34,9 @@ variable "diagnostics_transcript_log_group_name" {
     error_message = "diagnostics_transcript_log_group_name must be a nonempty exact CloudWatch log group name, without wildcards."
   }
 }
+
+variable "capacity_providers" {
+  description = "EC2 Auto Scaling group capacity providers to associate with the cluster, e.g. for the Brainstore burst readers."
+  type        = list(string)
+  default     = []
+}

@@ -1,0 +1,169 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
+"""Check that external IAM mode plans no IAM writer and reads its lookups at plan time.
+
+With create_iam = false the module must write no IAM, no S3 bucket policy, no
+Lambda permission, no endpoint policy and no endpoint service admission, because
+the customer's security team owns all of them. Test assertions can't list a
+plan's resources, so this script runs the run named below with `terraform test
+-json -verbose`, reads its plan, and fails on any planned managed resource of
+those types. Data source lookups don't count: external mode reads roles.
+
+It also reads the plan from the run named in LOOKUP_RUN_NAME, whose caller creates
+every input in the same apply, and fails on any module.iam data source that plan
+reads during apply. A root input validation that reads another input does that:
+modules/iam reads the validated input, so every external role lookup waits for the
+caller's resource and runs at apply, with its checks. The run's assertion fails too,
+but this names the reads that moved.
+
+It never calls AWS. The test uses mock providers.
+"""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+
+REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
+TEST_FILE = "tests/iam_external_mode.tftest.hcl"
+RUN_NAME = "plans_external_mode_without_iam_writers"
+LOOKUP_RUN_NAME = "reads_external_roles_at_plan_with_caller_created_inputs"
+# The external role lookups, the caller identity and every other data source in modules/iam.
+IAM_DATA_SOURCE = re.compile(r"(^|\.)module\.iam\.data\.")
+# The marker that create_iam = false plans, so a plan of some other stack can't pass.
+OWNERSHIP_MARKER = "module.dataplane.terraform_data.iam_ownership_mode"
+# A resource type that writes a policy or an identity.
+WRITER_TYPES = re.compile(
+    r"aws_iam_\w+|aws_s3_bucket_policy|aws_lambda_permission|aws_vpc_endpoint_policy|aws_vpc_endpoint_service_allowed_principal"
+)
+# One resource that the plan must contain, so an empty plan can't pass.
+PROOF_OF_SCAN = "aws_ecs_service"
+
+
+def writers(plan: dict) -> list[str]:
+    return sorted(
+        change["address"]
+        for change in plan.get("resource_changes", [])
+        if change["mode"] == "managed" and WRITER_TYPES.fullmatch(change["type"])
+    )
+
+
+def deferred_iam_reads(plan: dict) -> list[str]:
+    return sorted(
+        f"{change['address']} ({change.get('action_reason', 'no reason given')})"
+        for change in plan.get("resource_changes", [])
+        if change["mode"] == "data" and IAM_DATA_SOURCE.search(change["address"])
+    )
+
+
+def plans_from(messages: list[dict], run_name: str) -> list[dict]:
+    return [m["test_plan"] for m in messages if m.get("type") == "test_plan" and m.get("@testrun") == run_name]
+
+
+def check_writers(messages: list[dict]) -> list[str]:
+    plans = plans_from(messages, RUN_NAME)
+    if len(plans) != 1:
+        return [f"Expected one plan from {RUN_NAME}, found {len(plans)}."]
+    errors = []
+    found = writers(plans[0])
+    if found:
+        errors.append("External IAM mode must plan no IAM, bucket policy, Lambda permission or endpoint policy writer, but it plans:\n  " + "\n  ".join(found))
+    if not any(change["type"] == PROOF_OF_SCAN for change in plans[0].get("resource_changes", [])):
+        errors.append(f"The plan has no {PROOF_OF_SCAN}, so the scan covered too little to mean anything.")
+    return errors
+
+
+def check_lookups(messages: list[dict]) -> list[str]:
+    plans = plans_from(messages, LOOKUP_RUN_NAME)
+    if len(plans) != 1:
+        return [f"Expected one plan from {LOOKUP_RUN_NAME}, found {len(plans)}."]
+    errors = []
+    found = deferred_iam_reads(plans[0])
+    if found:
+        errors.append("External IAM mode must read every module.iam data source at plan time, but this plan reads these during apply:\n  " + "\n  ".join(found))
+    marker = [
+        change
+        for change in plans[0].get("resource_changes", [])
+        if change["mode"] == "managed" and change["address"] == OWNERSHIP_MARKER
+    ]
+    if not any((change.get("change", {}).get("after") or {}).get("input") is False for change in marker):
+        errors.append(f"The plan from {LOOKUP_RUN_NAME} has no ownership marker for create_iam = false, so the lookup check covered nothing.")
+    return errors
+
+
+def check_messages(messages: list[dict]) -> list[str]:
+    return check_writers(messages) + check_lookups(messages)
+
+
+def self_test() -> list[str]:
+    def plan(*types):
+        return {"test_plan": {"resource_changes": [{"address": f"{t}.x", "mode": "managed", "type": t} for t in types]}, "type": "test_plan", "@testrun": RUN_NAME}
+
+    def lookup_plan(*deferred, marker_input=False):
+        changes = [
+            {"address": address, "mode": "data", "type": address.split(".")[-2].split("[")[0], "action_reason": "read_because_dependency_pending"}
+            for address in deferred
+        ]
+        if marker_input is not None:
+            changes.append({"address": OWNERSHIP_MARKER, "mode": "managed", "type": "terraform_data", "change": {"after": {"input": marker_input}}})
+        return {"test_plan": {"resource_changes": changes}, "type": "test_plan", "@testrun": LOOKUP_RUN_NAME}
+
+    lookups = lookup_plan()
+    role = 'module.dataplane.module.iam.data.aws_iam_role.external["api_handler"]'
+    identity = "module.dataplane.module.iam.data.aws_caller_identity.current"
+    clean = plan("aws_ecs_service", "aws_lambda_function")
+    cases = {
+        "clean plan": ([clean, lookups], []),
+        "a role": ([plan("aws_ecs_service", "aws_iam_role"), lookups], ["aws_iam_role.x"]),
+        "a bucket policy": ([plan("aws_ecs_service", "aws_s3_bucket_policy"), lookups], ["aws_s3_bucket_policy.x"]),
+        "a Lambda permission": ([plan("aws_ecs_service", "aws_lambda_permission"), lookups], ["aws_lambda_permission.x"]),
+        "an endpoint policy": ([plan("aws_ecs_service", "aws_vpc_endpoint_policy"), lookups], ["aws_vpc_endpoint_policy.x"]),
+        "an empty plan": ([plan(), lookups], [PROOF_OF_SCAN]),
+        "no plan": ([lookups], [f"Expected one plan from {RUN_NAME}"]),
+        "a deferred role lookup": ([clean, lookup_plan(role)], [f"{role} (read_because_dependency_pending)"]),
+        "a deferred caller identity": ([clean, lookup_plan(identity)], [f"{identity} (read_because_dependency_pending)"]),
+        "no lookup plan": ([clean], [f"Expected one plan from {LOOKUP_RUN_NAME}"]),
+        "a lookup plan without the marker": ([clean, lookup_plan(marker_input=None)], ["no ownership marker"]),
+        "a lookup plan for create_iam = true": ([clean, lookup_plan(marker_input=True)], ["no ownership marker"]),
+    }
+    failures = []
+    for name, (messages, expected) in cases.items():
+        errors = check_messages(messages)
+        if len(errors) != len(expected) or not all(any(fragment in error for error in errors) for fragment in expected):
+            failures.append(f"{name}: expected {expected or 'no errors'}, got {errors or 'no errors'}")
+    return failures
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--directory", type=Path, default=REPOSITORY_ROOT)
+    parser.add_argument("--self-test", action="store_true", help="Check the checker against synthetic plans.")
+    args = parser.parse_args()
+    if args.self_test:
+        failures = self_test()
+        if failures:
+            parser.exit(1, "\n".join(failures) + "\n")
+        print("External mode plan self-test passes.")
+        return
+    result = subprocess.run(
+        ["terraform", "test", f"-filter={TEST_FILE}", "-json", "-verbose"],
+        cwd=args.directory,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    messages = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+    errors = check_messages(messages)
+    if result.returncode:
+        errors.append(f"terraform test exited with {result.returncode}.\n{result.stderr.strip()}")
+    if errors:
+        parser.exit(1, "\n".join(errors) + "\n")
+    print("External IAM mode plans no IAM writer and reads its lookups at plan time.")
+
+
+if __name__ == "__main__":
+    main()

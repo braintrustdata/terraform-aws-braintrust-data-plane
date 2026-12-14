@@ -1,15 +1,6 @@
-data "aws_iam_policy_document" "ec2_assume_role" {
-  statement {
-    actions = ["sts:AssumeRole"]
-    principals {
-      type        = "Service"
-      identifiers = ["ec2.amazonaws.com"]
-    }
-  }
-}
-
 data "aws_iam_policy_document" "ecs_task_assume_role" {
   statement {
+    sid     = "AllowECSTasksAssumeRole"
     actions = ["sts:AssumeRole"]
     principals {
       type        = "Service"
@@ -18,36 +9,13 @@ data "aws_iam_policy_document" "ecs_task_assume_role" {
   }
 }
 
-# --- Pool host (ECS container instance) role ---
-resource "aws_iam_role" "pool_host" {
-  name                 = "${var.deployment_name}-brainstore-pool-host"
-  assume_role_policy   = data.aws_iam_policy_document.ec2_assume_role.json
-  permissions_boundary = var.permissions_boundary_arn
-  tags = merge({
-    Name = "${var.deployment_name}-brainstore-pool-host"
-  }, local.iam_tags)
-}
-
-resource "aws_iam_role_policy_attachment" "pool_host_ecs" {
-  role       = aws_iam_role.pool_host.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role"
-}
-
-resource "aws_iam_role_policy_attachment" "pool_host_ssm" {
-  count      = var.enable_ssm ? 1 : 0
-  role       = aws_iam_role.pool_host.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
-}
-
-resource "aws_iam_role_policy_attachment" "pool_host_additional_policy" {
-  count      = length(var.additional_policy_arns)
-  role       = aws_iam_role.pool_host.name
-  policy_arn = var.additional_policy_arns[count.index]
-}
-
+# --- Pool host instance profile ---
+# The hosts and the reader tasks share the Brainstore EC2 role, as the
+# CloudFormation pools and modules/brainstore-ecs do, so its guardrails, data
+# access, SSM, export and additional policies cover the pools too.
 resource "aws_iam_instance_profile" "pool_host" {
   name = "${var.deployment_name}-brainstore-pool-host"
-  role = aws_iam_role.pool_host.name
+  role = var.brainstore_iam_role_name
   tags = local.iam_tags
 }
 
@@ -74,19 +42,22 @@ resource "aws_iam_role_policy" "task_execution_secrets" {
     Version = "2012-10-17"
     Statement = [
       {
+        Sid    = "AllowReadSecrets"
         Effect = "Allow"
         Action = ["secretsmanager:GetSecretValue"]
-        Resource = concat(
+        Resource = distinct(concat(
           [
             var.database_url_secret_arn,
             var.redis_url_secret_arn,
-            var.function_tools_secret_arn,
+            var.function_secret_arn,
+            var.service_token_secret_arn,
             var.license_key_secret_arn,
           ],
           var.custom_ca_bundle_secret_arn == null ? [] : [var.custom_ca_bundle_secret_arn],
-        )
+        ))
       },
       {
+        Sid    = "AllowKMSDecryptForSecretsManager"
         Effect = "Allow"
         Action = ["kms:Decrypt"]
         Resource = concat(
@@ -102,107 +73,4 @@ resource "aws_iam_role_policy" "task_execution_secrets" {
       }
     ]
   })
-}
-
-# --- Task role (the Brainstore reader itself) ---
-# Same data access as the Brainstore EC2 role (modules/services-common/iam-brainstore.tf).
-resource "aws_iam_role" "task" {
-  name                 = "${var.deployment_name}-brainstore-pools-task"
-  assume_role_policy   = data.aws_iam_policy_document.ecs_task_assume_role.json
-  permissions_boundary = var.permissions_boundary_arn
-  tags = merge({
-    Name = "${var.deployment_name}-brainstore-pools-task"
-  }, local.iam_tags)
-}
-
-resource "aws_iam_role_policy" "task_s3_access" {
-  name = "brainstore-s3-bucket"
-  role = aws_iam_role.task.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          "s3:AbortMultipartUpload",
-          "s3:Get*",
-          "s3:PutObject*",
-          "s3:List*",
-          "s3:DeleteObject*"
-        ]
-        Resource = [
-          var.brainstore_s3_bucket_arn,
-          "${var.brainstore_s3_bucket_arn}/*",
-          var.lambda_responses_s3_bucket_arn,
-          "${var.lambda_responses_s3_bucket_arn}/*"
-        ]
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          "s3:GetObject",
-          "s3:ListBucket"
-        ]
-        Resource = [
-          var.code_bundle_s3_bucket_arn,
-          "${var.code_bundle_s3_bucket_arn}/*"
-        ]
-      }
-    ]
-  })
-}
-
-resource "aws_iam_role_policy" "task_kms_access" {
-  name = "brainstore-kms"
-  role = aws_iam_role.task.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          "kms:Encrypt",
-          "kms:Decrypt",
-          "kms:ReEncrypt*",
-          "kms:GenerateDataKey*",
-          "kms:DescribeKey"
-        ]
-        Resource = var.brainstore_s3_bucket_kms_key_arn != null ? [
-          var.kms_key_arn,
-          var.brainstore_s3_bucket_kms_key_arn,
-        ] : [var.kms_key_arn]
-      }
-    ]
-  })
-}
-
-resource "aws_iam_role_policy" "task_export_assume_role" {
-  count = var.brainstore_enable_export ? 1 : 0
-
-  name = "export-assume-role"
-  role = aws_iam_role.task.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Action   = "sts:AssumeRole"
-        Effect   = "Allow"
-        Resource = length(var.s3_export_assume_role_arns) > 0 ? var.s3_export_assume_role_arns : ["*"]
-        Condition = {
-          StringLike = {
-            "sts:ExternalId" = "bt:*"
-          }
-        }
-      }
-    ]
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "task_additional_policy" {
-  count      = length(var.additional_policy_arns)
-  role       = aws_iam_role.task.name
-  policy_arn = var.additional_policy_arns[count.index]
 }

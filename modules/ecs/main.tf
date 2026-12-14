@@ -36,3 +36,15 @@ resource "aws_ecs_cluster" "dataplane" {
     Name = var.deployment_name
   }, local.common_tags)
 }
+
+# ECS allows one capacity provider association per cluster, and it replaces
+# the cluster's whole list: any provider not in var.capacity_providers is
+# removed, including ones attached outside Terraform. Add every EC2 fleet in
+# this cluster here. No default strategy: the Fargate services set their
+# launch type.
+resource "aws_ecs_cluster_capacity_providers" "dataplane" {
+  count = length(var.capacity_providers) > 0 ? 1 : 0
+
+  cluster_name       = aws_ecs_cluster.dataplane.name
+  capacity_providers = var.capacity_providers
+}
