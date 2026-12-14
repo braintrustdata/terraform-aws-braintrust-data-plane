@@ -136,9 +136,14 @@ locals {
   internal_observability_api_key_secret_arn     = local.create_internal_observability_secret ? aws_secretsmanager_secret.internal_observability_api_key[0].arn : ""
   internal_observability_api_key_secret_version = local.create_internal_observability_secret ? aws_secretsmanager_secret_version.internal_observability_api_key[0].version_id : ""
 
-  create_ingress                 = !var.use_deployment_mode_external_eks && !var.enable_private_dataplane
-  api_url                        = var.enable_private_dataplane ? (var.braintrust_api_alb_custom_domain == null ? null : "https://${var.braintrust_api_alb_custom_domain}") : (local.create_ingress ? module.ingress[0].api_url : null)
-  voice_session_ws_base_url      = var.enable_voice_sessions ? replace(var.custom_domain != null ? "https://${var.custom_domain}" : local.api_url, "https://", "wss://") : null
+  create_ingress = !var.use_deployment_mode_external_eks && !var.enable_private_dataplane
+  api_url        = var.enable_private_dataplane ? (var.braintrust_api_alb_custom_domain == null ? null : "https://${var.braintrust_api_alb_custom_domain}") : (local.create_ingress ? module.ingress[0].api_url : null)
+  enable_voice_sessions = (
+    coalesce(var.enable_voice_sessions, !var.use_deployment_mode_external_eks && var.braintrust_api_version_override == null)
+    # Let private_dataplane_requirements report a missing customer domain.
+    && !(var.enable_private_dataplane && var.braintrust_api_alb_custom_domain == null)
+  )
+  voice_session_ws_base_url      = local.enable_voice_sessions ? replace(var.custom_domain != null ? "https://${var.custom_domain}" : local.api_url, "https://", "wss://") : null
   internal_api_url               = local.create_ecs_api ? (var.enable_private_dataplane ? module.api_ecs[0].internal_url : module.api_ecs[0].http_url) : null
   api_ecs_url_ssm_parameter_name = "/braintrust/${var.deployment_name}/ecs-api-url"
 
@@ -830,7 +835,7 @@ module "api_ecs" {
   deployment_name      = var.deployment_name
   api_version_override = local.api_version_tag
 
-  enable_voice_sessions     = var.enable_voice_sessions
+  enable_voice_sessions     = local.enable_voice_sessions
   voice_session_ws_base_url = local.voice_session_ws_base_url
 
   # Telemetry
@@ -987,7 +992,6 @@ module "ingress" {
   gateway_alb_arn                       = module.gateway_alb[0].gateway_alb_arn
   gateway_alb_dns_name                  = trimprefix(module.gateway_ecs[0].gateway_url, "http://")
   gateway_cloudfront_ingress_rule_id    = module.gateway_alb[0].gateway_cloudfront_vpc_origin_ingress_rule_id
-  enable_voice_sessions                 = var.enable_voice_sessions
   api_ecs_alb_arn                       = module.api_ecs[0].alb_arn
   api_ecs_alb_domain                    = module.api_ecs[0].alb_domain
   api_ecs_alb_https_enabled             = module.api_ecs[0].alb_https_enabled
