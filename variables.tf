@@ -829,7 +829,7 @@ variable "url_security_allow_cidrs" {
 
 variable "enable_brainstore_dedicated_compute" {
   type        = bool
-  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Not supported with external EKS or create_iam = false."
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Not supported with external EKS or create_iam = false. Terraform doesn't track the pools the API creates, so delete every pool before setting this back to false or destroying the deployment. Otherwise the apply fails, because AWS won't delete the pools cluster or its capacity providers while pool services remain."
   default     = false
 
   validation {
