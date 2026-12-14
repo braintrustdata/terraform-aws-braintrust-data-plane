@@ -432,6 +432,14 @@ configure_swap() {
 configure_swap || echo "swap setup failed" >&2
 %{ endif ~}
 
+off_cpu_packages=(bpfcc-tools zstd)
+kernel=$(uname -r)
+if ! test -e "/lib/modules/$kernel/build/Makefile"; then
+  off_cpu_packages+=("linux-headers-$kernel")
+fi
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$${off_cpu_packages[@]}" ||
+  echo "Brainstore off-CPU dependency installation failed" >&2
+
 %{ if custom_post_install_script != "" ~}
 echo "Running custom post-install script..."
 ${custom_post_install_script}
