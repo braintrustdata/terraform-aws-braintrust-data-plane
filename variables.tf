@@ -140,6 +140,25 @@ variable "vpc_cidr" {
   description = "CIDR block for the VPC (only used when create_vpc is true)"
 }
 
+variable "vpc_api_task_secondary_cidr" {
+  type        = string
+  default     = null
+  description = "Optional private /19 IPv4 CIDR for three dedicated /21 ECS API task subnets in the managed main VPC."
+
+  validation {
+    condition = var.vpc_api_task_secondary_cidr == null ? true : (
+      can(regex("^(10[.]|172[.](1[6-9]|2[0-9]|3[01])[.]|192[.]168[.]).+/19$", var.vpc_api_task_secondary_cidr)) &&
+      try(cidrsubnet(var.vpc_api_task_secondary_cidr, 0, 0) == var.vpc_api_task_secondary_cidr, false)
+    )
+    error_message = "vpc_api_task_secondary_cidr must be a canonical RFC 1918 IPv4 /19."
+  }
+
+  validation {
+    condition     = var.create_vpc || var.vpc_api_task_secondary_cidr == null
+    error_message = "vpc_api_task_secondary_cidr requires a module-managed VPC (create_vpc = true)."
+  }
+}
+
 # Existing VPC variables (only used when create_vpc is false)
 variable "existing_vpc_id" {
   type        = string

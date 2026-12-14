@@ -511,6 +511,23 @@ This module creates two VPCs by default, three if Loop is enabled:
 - `main` VPC: This is the main VPC that contains the Braintrust services.
 - `quarantine` VPC: This is a "quarantine" VPC where user defined functions run in an isolated environment. The Braintrust API server spawns lambda functions in this VPC.
 
+#### Dedicated API task subnets
+
+To add IP capacity to a module-managed VPC (`create_vpc = true`), keep your
+deployed `vpc_cidr` and add a separate private IPv4 `/19` in your existing module
+block. This example assumes the deployment already uses `10.175.0.0/21`.
+
+```hcl
+vpc_cidr                    = "10.175.0.0/21"
+vpc_api_task_secondary_cidr = "10.175.32.0/19"
+```
+
+Choose a `/19` that does not overlap existing VPC CIDRs or conflict with routes.
+Review the Terraform plan before applying. The module adds three private `/21`
+subnets, one per API availability zone, and rolls the query, ingest, and
+background ECS services onto them. The API load balancer stays on its original
+subnets.
+
 #### VPC endpoints
 
 The module creates these AWS service endpoints in VPCs it manages:
