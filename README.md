@@ -133,11 +133,12 @@ The secret must contain JSON `username` and `password` fields, and it must be in
 
 The caller opens the port set by `existing_postgres_connection.port` (default 5432) on the existing instance for each security group this deployment actually uses:
 
-- `api_security_group_id`
+- `api_security_group_id`, for the API tasks, the database migration function, and the other Lambda functions in the main VPC
 - `brainstore_security_group_id`
-- `lambda_security_group_id`, for the database migration function and for the API handler while traffic stays on Lambda
 - `loop_runtime_task_security_group_id`, when `enable_loop_runtime` is true
 - `remote_support_security_group_id`, when `enable_braintrust_support_shell_access` is true
+
+`lambda_security_group_id` is not attached to the migration function or any other current Lambda. Those functions use `api_security_group_id`. The group remains so a module-created database can keep its existing ingress rule.
 
 The [CloudWatch module](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane-cloudwatch) still requires `monitoring_contract` version 2 and builds RDS alarms from the module-owned instance id and storage size. Leave its RDS alarms off when `create_database` is false. Those fields are null in that mode, and the CloudWatch module does not skip them.
 
