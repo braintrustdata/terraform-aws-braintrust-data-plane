@@ -1048,6 +1048,12 @@ variable "loop_runtime_extra_env_vars" {
   }
 }
 
+variable "loop_runtime_buildbuddy_cache_secret_arn" {
+  type        = string
+  description = "Optional Secrets Manager ARN for a read-only BuildBuddy cache API key. Set LOOP_BUILDBUDDY_CACHE_ORG_ID and LOOP_BUILDBUDDY_CACHE_PROJECT_ID in loop_runtime_extra_env_vars to scope the cache to one project."
+  default     = null
+}
+
 variable "loop_runtime_microvm_minimum_memory_mib" {
   type        = number
   description = "Minimum memory in MiB for sandbox MicroVMs."
