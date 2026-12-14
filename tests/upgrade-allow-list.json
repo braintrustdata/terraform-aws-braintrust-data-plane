@@ -1,14 +1,14 @@
 {
   "allowed_changes": [
     {
-      "address": "module\\.main_vpc\\[0\\]\\.aws_security_group\\.vpc_endpoints_tls\\[0\\]",
+      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",
       "actions": [
         "update"
       ],
       "changed_attributes": [
-        "ingress"
+        "user_data"
       ],
-      "reason": "Allow API tasks to reach the existing private endpoints through their security group during subnet rotation."
+      "reason": "Configure swap before starting Brainstore on new instances."
     }
   ]
 }
