@@ -1,14 +1,22 @@
 {
   "allowed_changes": [
     {
-      "address": "module\\.main_vpc\\[0\\]\\.aws_security_group\\.vpc_endpoints_tls\\[0\\]",
-      "actions": [
-        "update"
-      ],
-      "changed_attributes": [
-        "ingress"
-      ],
-      "reason": "Allow API tasks to reach the existing private endpoints through their security group during subnet rotation."
+      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore",
+      "actions": ["update"],
+      "changed_attributes": ["user_data"],
+      "reason": "Install off-CPU profiling packages from the shared Brainstore EC2 startup script."
+    },
+    {
+      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore_fast_reader\\[0\\]",
+      "actions": ["update"],
+      "changed_attributes": ["user_data"],
+      "reason": "Install off-CPU profiling packages from the shared Brainstore EC2 startup script."
+    },
+    {
+      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore_writer\\[0\\]",
+      "actions": ["update"],
+      "changed_attributes": ["user_data"],
+      "reason": "Install off-CPU profiling packages from the shared Brainstore EC2 startup script."
     }
   ]
 }
