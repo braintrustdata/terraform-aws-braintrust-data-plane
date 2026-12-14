@@ -98,6 +98,11 @@ validate_example "examples/braintrust-data-plane-private" "private example"
 validate_example "examples/braintrust-data-plane-external-iam" "external IAM example"
 # The external-EKS example needs no license. Tests cover this path at plan time.
 validate_example "examples/braintrust-data-plane-external-eks-quarantine" "external-EKS example (license key unset)"
+
+for eks_root in infra app; do
+  terraform -chdir="examples/braintrust-data-plane-eks/$eks_root" init -backend=false
+  terraform -chdir="examples/braintrust-data-plane-eks/$eks_root" validate
+done
 """
 
 [tasks.validate-tofu]
@@ -135,4 +140,9 @@ validate_example "examples/braintrust-data-plane-private" "private example"
 validate_example "examples/braintrust-data-plane-external-iam" "external IAM example"
 # The external-EKS example needs no license. Tests cover this path at plan time.
 validate_example "examples/braintrust-data-plane-external-eks-quarantine" "external-EKS example (license key unset)"
+
+for eks_root in infra app; do
+  tofu -chdir="examples/braintrust-data-plane-eks/$eks_root" init -backend=false -test-directory=nope
+  tofu -chdir="examples/braintrust-data-plane-eks/$eks_root" validate -no-tests
+done
 """

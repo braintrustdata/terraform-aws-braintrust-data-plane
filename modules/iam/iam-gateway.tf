@@ -154,11 +154,26 @@ resource "aws_iam_role_policy" "gateway_task_execution_redis_secret" {
 }
 
 resource "aws_iam_role" "gateway_task" {
-  count = var.create_iam && local.create_ai_gateway ? 1 : 0
+  count = var.create_iam && local.create_gateway_workload_role ? 1 : 0
 
-  name                 = local.role_names.gateway_task
-  path                 = local.role_paths.gateway_task
-  assume_role_policy   = data.aws_iam_policy_document.ecs_task_assume_role.json
+  name = local.role_names.gateway_task
+  path = local.role_paths.gateway_task
+  assume_role_policy = var.create_eks_gateway_role ? jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Sid       = "AllowEksGatewayAssumeRole"
+      Principal = { Service = "pods.eks.amazonaws.com" }
+      Action    = ["sts:AssumeRole", "sts:TagSession"]
+      Condition = {
+        StringEquals = {
+          "aws:RequestTag/eks-cluster-arn"            = var.eks_cluster_arn
+          "aws:RequestTag/kubernetes-namespace"       = var.eks_namespace
+          "aws:RequestTag/kubernetes-service-account" = "braintrust-ai-gateway"
+        }
+      }
+    }]
+  }) : data.aws_iam_policy_document.ecs_task_assume_role.json
   permissions_boundary = var.permissions_boundary_arn
   tags = merge({
     Name = local.role_names.gateway_task
@@ -167,7 +182,7 @@ resource "aws_iam_role" "gateway_task" {
 
 resource "aws_iam_role_policy" "gateway_task_usage_signing" {
   # Gate on whether the key object is set, not on its ARN, which a caller may create in the same apply and so be unknown at plan.
-  count = var.create_iam && local.create_ai_gateway && var.ai_gateway_usage_signing_key != null ? 1 : 0
+  count = var.create_iam && local.create_gateway_workload_role && var.ai_gateway_usage_signing_key != null ? 1 : 0
 
   name = "GatewayUsageSigning"
   role = aws_iam_role.gateway_task[0].id
@@ -189,7 +204,7 @@ resource "aws_iam_role_policy" "gateway_task_usage_signing" {
 }
 
 resource "aws_iam_role_policy" "gateway_task_usage_event_wal_markers" {
-  count = var.create_iam && local.create_ai_gateway ? 1 : 0
+  count = var.create_iam && local.create_gateway_workload_role ? 1 : 0
 
   name = "UsageEventWalMarkers"
   role = aws_iam_role.gateway_task[0].id
@@ -215,7 +230,7 @@ resource "aws_iam_role_policy" "gateway_task_usage_event_wal_markers" {
 }
 
 resource "aws_iam_role_policy" "gateway_task_usage_event_kms_access" {
-  count = var.create_iam && local.create_ai_gateway ? 1 : 0
+  count = var.create_iam && local.create_gateway_workload_role ? 1 : 0
 
   name = "GatewayUsageEventKmsAccess"
   role = aws_iam_role.gateway_task[0].id
@@ -239,7 +254,7 @@ resource "aws_iam_role_policy" "gateway_task_usage_event_kms_access" {
 }
 
 resource "aws_iam_role_policy" "gateway_task_customer_assume_role" {
-  count = var.create_iam && local.create_ai_gateway ? 1 : 0
+  count = var.create_iam && local.create_gateway_workload_role ? 1 : 0
 
   name = "${var.deployment_name}-gateway-customer-assume-role"
   role = aws_iam_role.gateway_task[0].id

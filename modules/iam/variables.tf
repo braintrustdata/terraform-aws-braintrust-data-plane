@@ -539,3 +539,14 @@ variable "enable_brainstore_ecs" {
   description = "Internal-only. Lets the Brainstore role run Brainstore on ECS: trusted by ECS tasks and usable as an ECS container instance role. Managed mode only: it has no effect when create_iam is false, and the root rejects Brainstore on ECS in external mode."
   default     = false
 }
+
+variable "create_eks_gateway_role" {
+  description = "Create the gateway workload role for the managed EKS cluster using Pod Identity."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.create_eks_gateway_role || (var.use_deployment_mode_external_eks && var.enable_eks_pod_identity && var.eks_cluster_arn != null && var.eks_namespace != null)
+    error_message = "The EKS gateway role requires EKS deployment mode and Pod Identity scoped to a cluster and namespace."
+  }
+}

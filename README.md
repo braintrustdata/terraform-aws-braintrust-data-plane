@@ -40,6 +40,28 @@ The default configuration is a large production-sized deployment. Please conside
 
 Before the first deployment in a new AWS account, run `./scripts/create-service-linked-roles.sh` with credentials for that account. When creating a KMS key, the module reads `AWSServiceRoleForAutoScaling` during planning and fails if it is missing; the Terraform identity needs `iam:GetRole` for that role. The role remains account-owned and is not created or deleted by this module. Supplying an existing `kms_key_arn` skips this module-managed KMS check; the key owner remains responsible for its Auto Scaling permissions.
 
+## EKS data plane
+
+Use the [EKS example](examples/braintrust-data-plane-eks) to provision a dedicated EKS cluster
+and install the API, AI Gateway, database migration job, and Brainstore with the
+published Braintrust Helm chart. Terraform also provisions the shared RDS,
+ElastiCache, S3, KMS, and networking resources.
+
+To enable Loop in the managed EKS example, set `enable_loop_runtime = true`
+in the infrastructure stack and supply `existing_brainstore_license_key_secret`.
+Apply the application stack using the updated `eks_application` output.
+
+Loop Runtime runs on Fargate and uses the dedicated EKS Firecracker worker fleet
+by default. The EKS API proxies Loop requests to the internal Runtime load
+balancer. A private Network Load Balancer allows the Runtime's task security
+group to reach the API, Gateway, and Brainstore on the Kubernetes cluster.
+
+The default Loop limit is 100 Fargate vCPUs (50 tasks at 2 vCPUs each). Allow up
+to 200 vCPUs for overlapping tasks during deployments.
+
+For a cluster you already manage, use the
+[external EKS example](examples/braintrust-data-plane-external-eks-quarantine).
+
 ## Who creates the IAM roles?
 
 By default the module creates every IAM role, policy and instance profile through `modules/iam`. If your security team creates IAM separately, set `create_iam = false` on a **new** stack. The module then looks the roles up by name, or by an ARN in `existing_iam`, and creates no IAM, no S3 bucket policy and no Lambda permission. Your security team runs `modules/iam` on its own with `iam_owner = "customer"`, in the same account and region, to create them.
@@ -112,7 +134,7 @@ A Terraform apply after a license rotation updates the pinned version in each co
 The version change triggers ECS deployments and Brainstore instance refreshes.
 A secret rotation alone does not update tasks or instances before that apply.
 
-External EKS creates no license secret because Helm owns license delivery.
+External EKS without Loop Runtime supplies the Brainstore license to Helm. Managed EKS with Loop Runtime uses the same Terraform-managed or caller-provided secret for Helm, the runtime, and the Sandbox Service.
 
 ## Module Configuration
 
