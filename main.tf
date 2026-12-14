@@ -95,7 +95,7 @@ locals {
   ])), 0, 8)
   database_url_secret_arn = (
     local.use_postgres_connection_override
-    ? aws_secretsmanager_secret.database_url_override[0].arn
+    ? aws_secretsmanager_secret_version.database_url_override[0].secret_arn
     : module.database.postgres_database_url_secret_arn
   )
 

@@ -51,6 +51,9 @@ output "postgres_database_secret_arn" {
 output "postgres_database_url_secret_arn" {
   value       = aws_secretsmanager_secret.database_url.arn
   description = "The ARN of the secret containing the main Postgres database URL"
+
+  # ECS cannot inject the secret before the database URL version exists.
+  depends_on = [aws_secretsmanager_secret_version.database_url]
 }
 
 output "rds_security_group_id" {
