@@ -1371,6 +1371,14 @@ module "brainstore_burst_readers" {
   custom_tags = local.all_custom_tags
 }
 
+# Teardown: the API creates each pool's ECS service (brainstore-reader-*),
+# bstr-* target group and listener rule outside Terraform. Turning the flag off
+# or destroying the deployment fails while pool services remain: AWS won't
+# delete a capacity provider a service uses, or a cluster with services. Delete
+# the pools through the API first. If that isn't possible, delete the services
+# in the <deployment>-dedicated-pools cluster with
+# `aws ecs delete-service --force`, then delete the bstr-* target groups the
+# ALB teardown leaves behind.
 module "brainstore_pools" {
   source = "./modules/brainstore-pools"
   count  = local.enable_brainstore_dedicated_compute ? 1 : 0
