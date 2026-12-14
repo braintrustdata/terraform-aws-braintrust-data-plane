@@ -140,6 +140,9 @@ locals {
     local.use_object_store_locks ? [] : [
       { name = "BRAINSTORE_LOCKS_URI", valueFrom = local.redis_url_secret_value_from },
     ],
+    var.buildbuddy_cache_secret_arn == null ? [] : [
+      { name = "LOOP_BUILDBUDDY_CACHE_API_KEY", valueFrom = var.buildbuddy_cache_secret_arn },
+    ],
   )
 
   sandbox_tls_init_containers = var.sandbox_service == null ? [] : [{

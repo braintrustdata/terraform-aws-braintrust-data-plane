@@ -789,6 +789,7 @@ module "loop_runtime_ecs" {
     BRAINTRUST_API_URL        = local.internal_api_url
     LOOP_RUNTIME_AI_PROXY_URL = local.loop_runtime_ai_proxy_url
   } : {})
+  buildbuddy_cache_secret_arn = var.loop_runtime_buildbuddy_cache_secret_arn
 
   internal_observability_enabled                = local.create_internal_observability_secret
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn

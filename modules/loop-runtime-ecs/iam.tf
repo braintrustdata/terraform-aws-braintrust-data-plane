@@ -45,6 +45,7 @@ resource "aws_iam_role_policy" "task_execution_secrets" {
           local.observability_enabled ? [var.internal_observability_api_key_secret_arn] : [],
           [var.brainstore_license_key_secret_arn],
           var.sandbox_service == null ? [] : [var.sandbox_service.client_tls_secret_arn],
+          compact([var.buildbuddy_cache_secret_arn]),
         )
       },
       {
