@@ -919,8 +919,7 @@ module "api_ecs" {
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
   } : {})
-  ingest_extra_env_vars = var.braintrust_api_ingest_extra_env_vars
-  extra_secrets         = var.braintrust_api_extra_secrets
+  extra_secrets = var.braintrust_api_extra_secrets
 
   # Quarantine VPC
   use_quarantine_vpc = var.enable_quarantine_vpc

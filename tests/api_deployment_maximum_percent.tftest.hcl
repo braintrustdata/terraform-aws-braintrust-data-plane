@@ -190,23 +190,12 @@ run "rejects_deployment_maximum_percent_without_extra_task" {
   expect_failures = [var.braintrust_api_background_deployment_maximum_percent]
 }
 
-run "api_task_subnets_and_ingest_environment_are_scoped" {
+run "api_services_use_dedicated_task_subnets" {
   command = plan
   module { source = "./modules/api-ecs" }
   variables {
     brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
-    extra_env_vars                    = { WEB_CONCURRENCY = "2" }
-    ingest_extra_env_vars             = { WEB_CONCURRENCY = "4" }
     task_private_subnet_ids           = ["subnet-0123456789abcdef2", "subnet-0123456789abcdef3", "subnet-0123456789abcdef4"]
-  }
-
-  assert {
-    condition = (
-      local.api_service_env_vars["braintrust-api-ingest"].WEB_CONCURRENCY == "4" &&
-      local.api_service_env_vars["braintrust-api"].WEB_CONCURRENCY == "2" &&
-      local.api_service_env_vars["braintrust-api-background"].WEB_CONCURRENCY == "2"
-    )
-    error_message = "Extra ingest environment variables must override the shared setting for ingest only."
   }
 
   assert {
@@ -218,15 +207,4 @@ run "api_task_subnets_and_ingest_environment_are_scoped" {
     )
     error_message = "All API services must use the dedicated task subnets, and the ALB must use the shared private subnets."
   }
-}
-
-run "rejects_secret_in_ingest_extra_env_vars" {
-  command = plan
-  module { source = "./modules/api-ecs" }
-  variables {
-    brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
-    ingest_extra_env_vars             = { PG_URL = "prohibited" }
-  }
-
-  expect_failures = [var.ingest_extra_env_vars]
 }

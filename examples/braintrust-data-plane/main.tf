@@ -231,11 +231,6 @@ module "braintrust-data-plane" {
 
   ### Advanced configuration
 
-  # Optional non-secret override for the ingest API ECS tasks.
-  # braintrust_api_ingest_extra_env_vars = {
-  #   WEB_CONCURRENCY = "4"
-  # }
-
   # Opt in to quarantine → module-managed Gateway PrivateLink. Default false.
   # Creating the path requires enable_quarantine_vpc; VPCs
   # may each be managed or existing, with private subnets in matching AZs.

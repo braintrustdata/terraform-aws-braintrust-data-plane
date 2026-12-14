@@ -802,19 +802,18 @@ variable "extra_env_vars" {
   default     = {}
 
   validation {
-    condition     = length(setintersection(keys(var.extra_env_vars), local.secret_env_var_keys)) == 0
+    condition = length(setintersection(keys(var.extra_env_vars), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "NATIVE_INFERENCE_SECRET_KEY",
+      "LAUNCHDARKLY_SDK_KEY",
+      "DD_API_KEY",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "PG_URL",
+      "REDIS_URL",
+      "CRON_OVERRIDE_SECRET_KEY",
+    ]))) == 0
     error_message = "Do not set secret-shaped keys in extra_env_vars. Use extra_secrets for consumer secrets, or brainstore_license_key_secret_arn for the license."
-  }
-}
-
-variable "ingest_extra_env_vars" {
-  type        = map(string)
-  description = "Extra non-secret environment variables to inject into the ingest API ECS container."
-  default     = {}
-
-  validation {
-    condition     = length(setintersection(keys(var.ingest_extra_env_vars), local.secret_env_var_keys)) == 0
-    error_message = "Do not set secret-shaped keys in ingest_extra_env_vars. Use extra_secrets for consumer secrets, or brainstore_license_key_secret_arn for the license."
   }
 }
 

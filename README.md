@@ -528,16 +528,6 @@ subnets, one per API availability zone, and rolls the query, ingest, and
 background ECS services onto them. The API load balancer stays on its original
 subnets.
 
-You can independently override a non-secret setting for ingest. For example,
-this sets `WEB_CONCURRENCY` to `4` for ingest tasks. Query and background tasks
-continue to use the shared API environment.
-
-```hcl
-braintrust_api_ingest_extra_env_vars = {
-  WEB_CONCURRENCY = "4"
-}
-```
-
 #### VPC endpoints
 
 The module creates these AWS service endpoints in VPCs it manages:

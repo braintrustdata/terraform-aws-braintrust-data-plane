@@ -1579,12 +1579,6 @@ variable "braintrust_api_extra_env_vars" {
   }
 }
 
-variable "braintrust_api_ingest_extra_env_vars" {
-  description = "Extra non-secret environment variables for ingest API ECS tasks. Overrides shared API environment variables."
-  type        = map(string)
-  default     = {}
-}
-
 variable "braintrust_api_extra_secrets" {
   description = "Extra ECS secrets for the API containers. Each entry is a name plus a Secrets Manager valueFrom ARN, optionally pinned as ARN:::version-id. The secret must use the deployment KMS key or the default Secrets Manager key."
   type = list(object({
