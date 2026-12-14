@@ -160,6 +160,10 @@ PROFILE_FILES = [
         "brainstore_ecs.tftest.hcl",
         [Profile("brainstore_ecs_reader", "brainstore-ecs")],
     ),
+    GenerationFile(
+        "brainstore_pools.tftest.hcl",
+        [Profile("brainstore_pools", "brainstore-pools")],
+    ),
 ]
 
 # Every variable of a profile's module must be set to a value other than its
@@ -426,6 +430,10 @@ FILE_SENTINELS = {
         ("manifest-iam.brainstore", "${role:brainstore}"),
         (f"{SECRET}burst-extra-AbCdEf", "${input:brainstore_burst_reader_extra_secret_arn}"),
         (f"{SECRET}datadog-api-key-AbCdEf", "${input:internal_observability_api_key_secret_arn}"),
+    ],
+    # The pool hosts and reader tasks use the shared Brainstore role.
+    "brainstore_pools.tftest.hcl": [
+        ("manifest-iam.brainstore", "${role:brainstore}"),
     ],
 }
 GENERIC_SENTINELS = [
