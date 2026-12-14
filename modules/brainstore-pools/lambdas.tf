@@ -204,6 +204,10 @@ resource "aws_lambda_invocation" "pool_sync_rollout" {
   function_name = aws_lambda_function.pool_sync.function_name
   qualifier     = "$LATEST"
   input         = jsonencode(local.sync_input)
+  # A new sync bundle (e.g. an API-only upgrade) reruns the sync too.
+  triggers = {
+    function_version = aws_lambda_function.pool_sync.s3_key
+  }
   lifecycle {
     postcondition {
       condition     = can(jsondecode(self.result).pending_pools)

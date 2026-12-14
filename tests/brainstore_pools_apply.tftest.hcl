@@ -107,6 +107,11 @@ run "sync_input_carries_the_base_revisions" {
   }
 
   assert {
+    condition     = aws_lambda_invocation.pool_sync_rollout.triggers.function_version == aws_lambda_function.pool_sync.s3_key
+    error_message = "A new pool sync bundle must rerun the sync, even when the base revisions are unchanged."
+  }
+
+  assert {
     condition     = output.sync_completion_id == aws_lambda_invocation.pool_sync_retry.id
     error_message = "A rollout still pending after the first invocation must release the gate once the retry finishes."
   }

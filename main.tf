@@ -1434,7 +1434,7 @@ module "brainstore_pools" {
   postgres_password        = local.postgres_password
   postgres_host            = local.postgres_host
   postgres_port            = module.database.postgres_database_port
-  service_token_secret_key = module.services_common.function_tools_secret_key
+  service_token_secret_key = local.service_token_secret_key
 
   custom_tags = local.all_custom_tags
 }
