@@ -1,11 +1,3 @@
 {
-  "allowed_changes": [
-    {
-      "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\"POST:/v1/ingest/vercel/logs\"\\]",
-      "actions": [
-        "create"
-      ],
-      "reason": "POST /v1/ingest/vercel/logs gets its own ingest listener rule. Apply creates it. Until then the path falls through to the default API, which serves the same handler."
-    }
-  ]
+  "allowed_changes": []
 }
