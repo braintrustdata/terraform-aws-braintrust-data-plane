@@ -1,34 +1,3 @@
-mock_provider "http" {
-  mock_data "http" {
-    defaults = {
-      status_code   = 200
-      response_body = <<-YAML
-      # Public release metadata subset used by the Sandbox Service lookup tests.
-      # Artifact source: https://braintrust-cf-us-east-1.s3.amazonaws.com/braintrust-v2.24.0.yaml
-      Outputs:
-        SandboxServiceChartUrl:
-          Value: https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/062fbf5e1090e1f624eda6d6f9dfe7af05921e3d90a6405d330feb7866775ad2/sandbox-service-0.1.0.tgz
-        SandboxServiceHelmValues:
-          Value:
-            Fn::Sub:
-              - |
-                {
-                  "hostname": "nodes.$${AWS::StackName}.sandbox.internal",
-                  "image": "public.ecr.aws/braintrust/sandbox-service:053f8aef2ad66bb17ef868e35e0c3f9263e05c93",
-                  "prewarmTemplates": [{
-                    "image": "public.ecr.aws/braintrust/codex-runtime@sha256:6d7c649f35f335377d48fadd9b251e4ad4987d03427cc9ea730b87024c0811b5",
-                    "resources": {
-                      "vcpu_count": $${LoopRuntimeSandboxVcpuCount},
-                      "memory_mib": $${LoopRuntimeSandboxMemoryMiB}
-                    }
-                  }]
-                }
-              - {}
-      YAML
-    }
-  }
-}
-
 mock_provider "aws" {
   source = "./tests/mocks/aws"
   mock_data "aws_partition" {
@@ -79,7 +48,6 @@ variables {
   checkpoint_bucket_arn                 = "arn:aws:s3:::bt-test-sandbox-checkpoints"
   brainstore_license_key_secret_arn     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
   brainstore_license_key_secret_version = "license-version"
-  version_tag                           = "v2.24.0"
   deployment_name                       = "bt-test"
   vpc_id                                = "vpc-0123456789abcdef0"
   private_subnet_ids                    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1", "subnet-0123456789abcdef2"]
@@ -99,12 +67,13 @@ run "private_cluster_and_safe_worker_release" {
 
   assert {
     condition = (
-      data.http.release.url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/braintrust-${var.version_tag}.yaml" &&
-      jsondecode(aws_lambda_invocation.release.input).chart_url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/062fbf5e1090e1f624eda6d6f9dfe7af05921e3d90a6405d330feb7866775ad2/sandbox-service-0.1.0.tgz" &&
-      jsondecode(aws_lambda_invocation.release.input).helm_values.image == "public.ecr.aws/braintrust/sandbox-service:053f8aef2ad66bb17ef868e35e0c3f9263e05c93" &&
-      output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime@sha256:6d7c649f35f335377d48fadd9b251e4ad4987d03427cc9ea730b87024c0811b5"
+      jsondecode(aws_lambda_invocation.release.input).chart == "oci://public.ecr.aws/braintrust/helm/sandbox-service" &&
+      jsondecode(aws_lambda_invocation.release.input).chart_version == trimprefix(jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"], "v") &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.image == "public.ecr.aws/braintrust/sandbox-service:${jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"]}" &&
+      output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime@${jsondecode(file("modules/sandbox-service/VERSIONS.json"))["codex-runtime"]}" &&
+      can(regex("@sha256:[0-9a-f]{64}$", jsondecode(aws_lambda_invocation.release.input).helm_values.prewarmTemplates[0].image))
     )
-    error_message = "The chart, worker image and guest must come from the selected published release."
+    error_message = "The chart, worker image and digest-pinned guest must all come from VERSIONS.json, and the chart from ECR Public."
   }
   assert {
     condition = (
@@ -339,6 +308,21 @@ run "rejects_missing_subnet" {
   expect_failures = [var.private_subnet_ids]
 }
 
+run "accepts_m8id_and_r8id_workers" {
+  command = plan
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    instance_types = ["m8id.2xlarge", "m8id.4xlarge", "r8id.2xlarge"]
+  }
+
+  assert {
+    condition     = aws_eks_node_group.workers.instance_types == tolist(["m8id.2xlarge", "m8id.4xlarge", "r8id.2xlarge"])
+    error_message = "m8id and r8id sizes have local NVMe and nested virtualization, so the workers accept them."
+  }
+}
+
 run "rejects_unsupported_worker_type" {
   command = plan
   module {
@@ -359,72 +343,4 @@ run "rejects_shared_application_subnet" {
     private_subnet_ids = ["subnet-main-one", "subnet-two", "subnet-three"]
   }
   expect_failures = [var.private_subnet_ids]
-}
-
-run "release_override_updates_the_whole_artifact_bundle" {
-  command = apply
-  module {
-    source = "./modules/sandbox-service"
-  }
-  variables {
-    version_tag = "v2.24.0-custom"
-  }
-  override_data {
-    target = data.http.release
-    values = {
-      status_code   = 200
-      response_body = <<-YAML
-        Outputs:
-          SandboxServiceChartUrl:
-            Value: https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/chart.tgz
-          SandboxServiceHelmValues:
-            Value:
-              Fn::Sub: '{"image":"public.ecr.aws/braintrust/sandbox-service:custom","prewarmTemplates":[{"image":"public.ecr.aws/braintrust/codex-runtime:custom"}]}'
-      YAML
-    }
-  }
-  assert {
-    condition = (
-      data.http.release.url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/braintrust-v2.24.0-custom.yaml" &&
-      jsondecode(aws_lambda_invocation.release.input).chart_url == "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/chart.tgz" &&
-      jsondecode(aws_lambda_invocation.release.input).helm_values.image == "public.ecr.aws/braintrust/sandbox-service:custom" &&
-      output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime:custom" &&
-      output.chart_object_arn == "arn:aws:s3:::braintrust-cf-us-east-1/sandbox-service/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/chart.tgz"
-    )
-    error_message = "A release override must update the worker, guest, chart and endpoint-policy object together."
-  }
-}
-
-run "rejects_release_without_sandbox_artifacts" {
-  command = plan
-  module {
-    source = "./modules/sandbox-service"
-  }
-  override_data {
-    target = data.http.release
-    values = { status_code = 200, response_body = "{}" }
-  }
-  expect_failures = [data.http.release]
-}
-
-run "rejects_chart_without_digest" {
-  command = plan
-  module {
-    source = "./modules/sandbox-service"
-  }
-  override_data {
-    target = data.http.release
-    values = {
-      status_code   = 200
-      response_body = <<-YAML
-        Outputs:
-          SandboxServiceChartUrl:
-            Value: https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/latest/chart.tgz
-          SandboxServiceHelmValues:
-            Value:
-              Fn::Sub: '{"image":"public.ecr.aws/braintrust/sandbox-service:old","prewarmTemplates":[{"image":"public.ecr.aws/braintrust/codex-runtime:old"}]}'
-        YAML
-    }
-  }
-  expect_failures = [data.http.release]
 }

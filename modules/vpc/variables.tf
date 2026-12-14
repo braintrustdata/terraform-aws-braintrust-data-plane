@@ -8,6 +8,18 @@ variable "vpc_name" {
   type        = string
 }
 
+variable "endpoint_authorized_security_groups" {
+  type        = map(string)
+  default     = {}
+  description = "Named caller security groups authorized to connect to the private interface endpoints."
+}
+
+variable "api_task_secondary_cidr" {
+  type        = string
+  default     = null
+  description = "Optional private /19 IPv4 CIDR to split into three ECS API task subnets."
+}
+
 variable "vpc_cidr" {
   description = "CIDR block for the VPC"
   type        = string
@@ -184,10 +196,4 @@ variable "create_sandbox_subnets" {
   type        = bool
   default     = false
   description = "Create three dedicated Sandbox Service subnets in the unused half of the VPC address range."
-}
-
-variable "sandbox_service_chart_object_arn" {
-  type        = string
-  default     = null
-  description = "Pinned Sandbox Service chart object allowed for GetObject through a restricted S3 gateway endpoint. Null adds no artifact exception."
 }

@@ -18,7 +18,6 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID
 
 SECRETS = {"seed": "arn:seed", "server": "arn:server", "client": "arn:client"}
-CHART_URL = "https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/" + "a" * 64 + "/sandbox-service-0.1.0.tgz"
 
 
 class FakeSecrets:
@@ -184,11 +183,6 @@ class DownloadTests(unittest.TestCase):
                 sys.modules.pop("pinned_wheel_probe", None)
         download.assert_called_once_with("https://example.com/probe.whl", "c" * 64)
 
-    def test_chart_digest_comes_from_the_published_url(self):
-        self.assertEqual(installer.chart_sha256(CHART_URL), "a" * 64)
-        with self.assertRaisesRegex(RuntimeError, "digest"):
-            installer.chart_sha256("https://braintrust-cf-us-east-1.s3.amazonaws.com/sandbox-service/latest/chart.tgz")
-
 
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
@@ -207,7 +201,8 @@ class ReleaseTests(unittest.TestCase):
             "namespace": "braintrust-sandbox",
             "node_group_name": "sandbox-123",
             "worker_autoscaling_group": "eks-sandbox-123-abcd",
-            "chart_url": CHART_URL,
+            "chart": "oci://public.ecr.aws/braintrust/helm/sandbox-service",
+            "chart_version": "0.0.0-test",
             "helm": {"url": "https://get.helm.sh/helm.tgz", "sha256": "b" * 64},
             "helm_timeout_seconds": 780,
             "helm_values": {"hostname": "nodes.test.sandbox.internal", "replicas": 1},
@@ -248,8 +243,7 @@ class ReleaseTests(unittest.TestCase):
 
         with patch.object(installer, "Kube", return_value=self.kube), \
                 patch.object(installer, "helm_binary", return_value=Path("/bin/true")), \
-                patch.object(installer, "helm", side_effect=fake_helm), \
-                patch.object(installer, "download", return_value=b"chart"):
+                patch.object(installer, "helm", side_effect=fake_helm):
             return installer.release_handler(event, None, secrets=self.secrets, eks=Eks(), token_source=lambda: "test-token", autoscaling=Autoscaling())
 
     def secret_data(self, name):
@@ -267,7 +261,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(self.secret_data("sandbox-tls"), {"cert.pem": server["cert"], "key.pem": server["key"], "ca_cert.pem": server["ca_cert"]})
         self.assertEqual(self.secret_data("sandbox-telemetry"), {"license-key": "license-value"})
         upgrade = self.helm_calls[0]
-        self.assertEqual(upgrade[:3], ("upgrade", "--install", "sandbox-service"))
+        self.assertEqual(upgrade[:6], ("upgrade", "--install", "sandbox-service",
+                                       "oci://public.ecr.aws/braintrust/helm/sandbox-service", "--version", "0.0.0-test"))
         self.assertIn("--atomic", upgrade)
         self.assertEqual(upgrade[upgrade.index("--timeout") + 1], "780s")
         self.assertEqual(self.values["tlsRevision"], self.tls["tls_revision"])
@@ -297,8 +292,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_delete_drains_through_the_controller_then_uninstalls(self):
         self.seed_controller()
-        with patch.object(installer, "download", side_effect=AssertionError("teardown must not download the chart")):
-            self.assertEqual(self.run_release(self.event("delete")), {})
+        self.assertEqual(self.run_release(self.event("delete")), {})
         self.assertEqual([call[0] for call in self.helm_calls], ["status", "uninstall"])
         controller = self.kube.objects[self.CONTROLLER]
         self.assertEqual(controller["spec"]["template"]["spec"]["containers"][0]["args"],

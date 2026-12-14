@@ -140,6 +140,25 @@ variable "vpc_cidr" {
   description = "CIDR block for the VPC (only used when create_vpc is true)"
 }
 
+variable "vpc_api_task_secondary_cidr" {
+  type        = string
+  default     = null
+  description = "Optional private /19 IPv4 CIDR for three dedicated /21 ECS API task subnets in the managed main VPC."
+
+  validation {
+    condition = var.vpc_api_task_secondary_cidr == null ? true : (
+      can(regex("^(10[.]|172[.](1[6-9]|2[0-9]|3[01])[.]|192[.]168[.]).+/19$", var.vpc_api_task_secondary_cidr)) &&
+      try(cidrsubnet(var.vpc_api_task_secondary_cidr, 0, 0) == var.vpc_api_task_secondary_cidr, false)
+    )
+    error_message = "vpc_api_task_secondary_cidr must be a canonical RFC 1918 IPv4 /19."
+  }
+
+  validation {
+    condition     = var.create_vpc || var.vpc_api_task_secondary_cidr == null
+    error_message = "vpc_api_task_secondary_cidr requires a module-managed VPC (create_vpc = true)."
+  }
+}
+
 # Existing VPC variables (only used when create_vpc is false)
 variable "existing_vpc_id" {
   type        = string
@@ -838,6 +857,31 @@ variable "enable_loop_runtime" {
   }
 }
 
+variable "create_loop_runtime_sandbox_ca_key" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Create a dedicated KMS wrapping key for Loop sandbox CAs. The key is managed independently of enable_loop_runtime and has prevent_destroy, so changing this back to false fails the plan. Keep it managed while checkpoints encrypted with it can be restored. See the Loop runtime section of the README to stop managing the key."
+
+  validation {
+    condition     = !(var.create_loop_runtime_sandbox_ca_key && var.existing_loop_runtime_sandbox_ca_kms_key != null)
+    error_message = "Set either create_loop_runtime_sandbox_ca_key or existing_loop_runtime_sandbox_ca_kms_key, not both."
+  }
+}
+
+variable "existing_loop_runtime_sandbox_ca_kms_key" {
+  description = "Existing caller-owned symmetric KMS key that wraps Loop sandbox CAs. Use it instead of create_loop_runtime_sandbox_ca_key. The module does not change or delete this key. The Loop task role may use it only with the braintrust-sandbox-ca encryption context."
+  type = object({
+    arn = string
+  })
+  default = null
+
+  validation {
+    condition     = var.existing_loop_runtime_sandbox_ca_kms_key == null ? true : can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+$", var.existing_loop_runtime_sandbox_ca_kms_key.arn))
+    error_message = "existing_loop_runtime_sandbox_ca_kms_key.arn must be the full ARN of a dedicated symmetric KMS key."
+  }
+}
+
 variable "enable_sandbox_service" {
   type        = bool
   default     = true
@@ -868,7 +912,7 @@ variable "create_loop_runtime_microvm" {
 variable "sandbox_worker_instance_types" {
   type        = list(string)
   default     = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
-  description = "Sandbox worker instance types with local NVMe and nested virtualization, in EKS launch priority order. Availability depends on region and AZ."
+  description = "Sandbox worker instance types with local NVMe and nested virtualization (c8id, m8id or r8id), in EKS launch priority order. Availability depends on region and AZ; for example, eu-west-1 offers m8id and r8id but not c8id."
 }
 
 variable "sandbox_checkpoint_retention_days" {
@@ -933,7 +977,7 @@ variable "sandbox_service_existing_private_subnet_3_id" {
 
 variable "loop_runtime_version_override" {
   type        = string
-  description = "Override the shared Loop Runtime and sandbox release tag, including Sandbox Service images, chart and bootstrap when enabled, or the Lambda MicroVM guest otherwise. Restricted sandbox egress requires Loop runtime 2.16.0 or later. Null uses the module's default version."
+  description = "Override the release tag for Loop Runtime and the Lambda MicroVM guest. Sandbox Service artifacts are pinned in modules/sandbox-service/VERSIONS.json and do not follow this override. Restricted sandbox egress requires Loop runtime 2.16.0 or later. Null uses the module's default version."
   default     = null
 }
 
@@ -1015,6 +1059,12 @@ variable "loop_runtime_extra_env_vars" {
   type        = map(string)
   description = "Extra environment variables for the Loop runtime container."
   default     = {}
+  nullable    = false
+
+  validation {
+    condition     = !contains(keys(var.loop_runtime_extra_env_vars), "LOOP_SANDBOX_CA_KMS_KEY")
+    error_message = "Set the sandbox CA key with create_loop_runtime_sandbox_ca_key or existing_loop_runtime_sandbox_ca_kms_key, not LOOP_SANDBOX_CA_KMS_KEY, so the Loop task role is granted use of the key."
+  }
 }
 
 variable "loop_runtime_microvm_minimum_memory_mib" {
@@ -1927,7 +1977,7 @@ variable "brainstore_instance_type" {
 variable "brainstore_legacy_filesystem_tuning" {
   type        = bool
   description = "Preserve legacy ext4 formatting, mount options, and kernel settings. Set to false to enable XFS and tuned writeback and reclaim settings for Brainstore EC2 nodes."
-  default     = true
+  default     = false
 }
 
 variable "brainstore_instance_count" {

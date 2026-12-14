@@ -124,7 +124,13 @@ PROFILE_FILES = [
             Profile("iam_standalone_caller_resources", "iam"),
         ],
     ),
-    GenerationFile("kms.tftest.hcl", [Profile("kms_key_policy", "kms")]),
+    GenerationFile(
+        "kms.tftest.hcl",
+        [
+            Profile("kms_key_policy", "kms"),
+            Profile("loop_runtime_sandbox_ca_key_policy", "loop-runtime-sandbox-ca-key"),
+        ],
+    ),
     GenerationFile("storage.tftest.hcl", [Profile("storage_bucket_policies", "storage")]),
     GenerationFile(
         "vpc.tftest.hcl",
@@ -235,6 +241,9 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "permissions_boundary_arn": BOUNDARY,
         "vpc_cidr": NO_POLICY,
     },
+    "loop-runtime-sandbox-ca-key": {
+        "custom_tags": TAGS,
+    },
     "remote-support": {
         "custom_tags": TAGS,
         "lambda_function_arns": "Goes into the bastion user data, not a policy.",
@@ -250,6 +259,7 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "permissions_boundary_arn": BOUNDARY,
     },
     "storage": {
+        "brainstore_locks_s3_path": "Sets the prefix of the lock-expiry lifecycle rule, which isn't a policy document.",
         "brainstore_s3_bucket_retention_days": NO_POLICY,
         "create_brainstore_s3_bucket": "False removes the Brainstore bucket and its policy.",
         "create_code_bundle_s3_bucket": "False removes the code bundle bucket and its policy.",
@@ -267,11 +277,13 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "sandbox_checkpoint_retention_days": NO_POLICY,
     },
     "vpc": {
+        "api_task_secondary_cidr": NO_POLICY,
         "create_sandbox_subnets": NO_POLICY,
         "create_secrets_manager_vpc_endpoint": "Adds an endpoint that has no endpoint policy.",
         "create_ssm_vpc_endpoints": "With enable_brainstore_ec2_ssm, adds the SSM endpoints, which have no endpoint policy.",
         "custom_tags": TAGS,
         "enable_brainstore_ec2_ssm": "With create_ssm_vpc_endpoints, adds the SSM endpoints, which have no endpoint policy.",
+        "endpoint_authorized_security_groups": NO_POLICY,
         "manage_s3_public_access_block": NO_POLICY,
         "permissions_boundary_arn": BOUNDARY,
     },
@@ -364,7 +376,6 @@ SENTINELS = [
     (f"{KEY}00000000-0000-0000-0000-000000000003", "${input:existing_brainstore_license_key_kms_key_arn}"),
     (f"arn:{MANIFEST_PARTITION}:s3:::existing-brainstore-bucket", "${input:existing_brainstore_s3_bucket_arn}"),
     (f"{KEY}00000000-0000-0000-0000-000000000004", "${input:existing_brainstore_s3_bucket_kms_key_arn}"),
-    (f"{KEY}00000000-0000-0000-0000-000000000008", "${input:existing_code_bundle_s3_bucket_kms_key_arn}"),
     (f"arn:{MANIFEST_PARTITION}:s3:::existing-attachment-bucket", "${input:existing_attachment_s3_bucket_arn}"),
     (f"{KEY}00000000-0000-0000-0000-000000000005", "${input:existing_attachment_s3_bucket_kms_key_arn}"),
     (f"arn:{MANIFEST_PARTITION}:s3:::external-attachment-bucket", "${input:external_attachment_s3_bucket_arn}"),
@@ -378,6 +389,7 @@ SENTINELS = [
     (f"{SECRET}function-keyring-AbCdEf", "${input:function_secret_keys_secret_arn}"),
     (f"{SECRET}service-token-keyring-AbCdEf", "${input:service_token_secret_keys_secret_arn}"),
     (f"{KEY}00000000-0000-0000-0000-000000000007", "${input:ai_gateway_usage_signing_key_arn}"),
+    (f"{KEY}00000000-0000-0000-0000-000000000008", "${input:existing_code_bundle_s3_bucket_kms_key_arn}"),
     # Module validation requires arn:aws:iam:: on these two, so they keep the real partition.
     ("arn:aws:iam::210987654321:role/braintrust-export", "${input:s3_export_assume_role_arn}"),
     ("arn:aws:iam::210987654321:role/braintrust-bedrock", "${input:ai_gateway_bedrock_assume_role_arn}"),
@@ -395,10 +407,6 @@ SENTINELS = [
 FILE_SENTINELS = {
     "vpc.tftest.hcl": [
         ("210987654321", "${input:s3_vpc_endpoint_resource_account_id}"),
-        (
-            f"arn:{MANIFEST_PARTITION}:s3:::sandbox-service-chart-bucket/sandbox-service/chart.tgz",
-            "${input:sandbox_service_chart_object_arn}",
-        ),
     ],
     # The root passes the TLS installer's result, which is sandbox-service's client_tls
     # secret, so it gets that secret's binding from sandbox_service.tftest.hcl.

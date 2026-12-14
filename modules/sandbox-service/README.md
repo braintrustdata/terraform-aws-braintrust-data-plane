@@ -24,10 +24,10 @@ bundles in Secrets Manager. The Lambda runtime has no `openssl`, so it loads the
 in-VPC release function writes the Kubernetes Secrets and runs Helm with the
 pinned binary. Installer source changes re-run both functions.
 
-The `version_tag` comes from the same release selection as Loop Runtime,
-including `loop_runtime_version_override`. The worker image, guest image and
-chart are resolved together from that release's published metadata. The chart
-URL embeds its SHA-256 digest, which the installer verifies. The installer
+`VERSIONS.json` pins one Braintrust release for the worker image, guest image
+and chart, like the other modules. Terraform reads no release metadata. Helm
+installs the chart from `oci://public.ecr.aws/braintrust/helm/sandbox-service`
+at `X.Y.Z` for release `vX.Y.Z`. The installer
 reads the existing deployment license by ARN and version and writes a
 Kubernetes Secret for worker telemetry. Terraform passes only the
 secret ARN and version to the installer; Helm values reference the Kubernetes Secret.
@@ -55,11 +55,9 @@ Amazon-provided DNS or instance metadata. Use dedicated subnet ranges with
 enough free addresses for worker nodes and CNI allocations.
 
 Existing VPCs must provide DNS support and outbound connectivity to image
-registries, AWS APIs, the regional `braintrust-cf-*` artifact bucket and
-`get.helm.sh` for the release function. The TLS function runs outside the VPC
-and downloads its pinned wheels from `files.pythonhosted.org`. A restricted
-module-managed S3 endpoint permits reads of the pinned chart automatically.
-Caller-managed S3 endpoint policies must permit that same request. If caller-managed private AWS API
+registries, including the chart's `public.ecr.aws`, AWS APIs and `get.helm.sh`
+for the release function. The TLS function runs outside the VPC
+and downloads its pinned wheels from `files.pythonhosted.org`. If caller-managed private AWS API
 endpoints override public DNS, authorize their required traffic in both the
 endpoint and node security groups and the subnet ACLs. The root exposes worker
 and system security group IDs for those caller-owned rules. Worker types must be

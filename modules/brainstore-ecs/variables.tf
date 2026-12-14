@@ -254,6 +254,11 @@ variable "database_url_secret_arn" {
   description = "Secrets Manager ARN of the full Postgres URL, for BRAINSTORE_METADATA_URI and BRAINSTORE_WAL_URI."
 }
 
+variable "database_url_secret_version_id" {
+  type        = string
+  description = "Version ID of the Postgres URL secret. Pinned in the task definition."
+}
+
 variable "redis_url_secret_arn" {
   type        = string
   description = "Secrets Manager ARN of the Redis URL."

@@ -38,8 +38,9 @@ locals {
 
   # ECS secrets valueFrom: arn:aws:secretsmanager:...:secret:name:json-key:version-stage:version-id
   # Empty json-key and version-stage with a version-id pins the full secret string.
-  redis_url_secret_value_from   = "${var.redis_url_secret_arn}:::${var.redis_url_secret_version_id}"
-  license_key_secret_value_from = "${var.license_key_secret_arn}:::${var.license_key_secret_version}"
+  database_url_secret_value_from = "${var.database_url_secret_arn}:::${var.database_url_secret_version_id}"
+  redis_url_secret_value_from    = "${var.redis_url_secret_arn}:::${var.redis_url_secret_version_id}"
+  license_key_secret_value_from  = "${var.license_key_secret_arn}:::${var.license_key_secret_version}"
 
   # Strip optional :json-key:version-stage:version-id so IAM Resource is the secret ARN.
   extra_secret_arns = [
@@ -82,8 +83,8 @@ locals {
   container_secrets = concat(
     [
       { name = "BRAINSTORE_LICENSE_KEY", valueFrom = local.license_key_secret_value_from },
-      { name = "BRAINSTORE_METADATA_URI", valueFrom = var.database_url_secret_arn },
-      { name = "BRAINSTORE_WAL_URI", valueFrom = var.database_url_secret_arn },
+      { name = "BRAINSTORE_METADATA_URI", valueFrom = local.database_url_secret_value_from },
+      { name = "BRAINSTORE_WAL_URI", valueFrom = local.database_url_secret_value_from },
       { name = "BRAINSTORE_REDIS_URI", valueFrom = local.redis_url_secret_value_from },
       { name = "BRAINSTORE_XACT_MANAGER_URI", valueFrom = local.redis_url_secret_value_from },
       { name = "FUNCTION_SECRET_KEY", valueFrom = var.function_secret_arn },

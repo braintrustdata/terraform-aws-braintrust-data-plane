@@ -47,6 +47,10 @@ resource "aws_s3_bucket_versioning" "brainstore" {
   }
 }
 
+locals {
+  brainstore_locks_lifecycle_prefix = "${trim(var.brainstore_locks_s3_path, "/") == "" ? "" : "${trim(var.brainstore_locks_s3_path, "/")}/"}lock/"
+}
+
 resource "aws_s3_bucket_lifecycle_configuration" "brainstore" {
   count = var.create_brainstore_s3_bucket ? 1 : 0
 
@@ -105,6 +109,22 @@ resource "aws_s3_bucket_lifecycle_configuration" "brainstore" {
       # We use the same var for the expiration interval and the delete interval
       # in cleanup-old-versions so the total time to deletion is 2 * var.s3_bucket_retention_days
       days = var.brainstore_s3_bucket_retention_days
+    }
+  }
+
+  rule {
+    id     = "expire-locks"
+    status = "Enabled"
+
+    filter {
+      # Brainstore object-store locks live under <locks_s3_path>/lock/.
+      prefix = local.brainstore_locks_lifecycle_prefix
+    }
+
+    # Expire stale lock objects after 1 day. cleanup-old-versions then removes
+    # the noncurrent versions.
+    expiration {
+      days = 1
     }
   }
 }

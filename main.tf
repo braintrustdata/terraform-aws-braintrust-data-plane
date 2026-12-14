@@ -8,6 +8,14 @@ module "kms" {
   custom_tags             = local.all_custom_tags
 }
 
+module "loop_runtime_sandbox_ca_key" {
+  source = "./modules/loop-runtime-sandbox-ca-key"
+
+  create_key      = var.create_loop_runtime_sandbox_ca_key
+  deployment_name = var.deployment_name
+  custom_tags     = local.all_custom_tags
+}
+
 locals {
   # AWS Partner Network (APN) resource tag identifying Braintrust as the partner
   # for every resource this module deploys. This lets AWS provide and route
@@ -28,6 +36,13 @@ locals {
   )
 
   kms_key_arn = var.kms_key_arn != "" ? var.kms_key_arn : module.kms[0].key_arn
+
+  # A caller-owned key, else the module-created key, else none.
+  # The object wrapper keeps the null check known when a caller-created key's ARN is not.
+  loop_runtime_sandbox_ca_kms_key = var.existing_loop_runtime_sandbox_ca_kms_key != null ? {
+    arn = var.existing_loop_runtime_sandbox_ca_kms_key.arn
+  } : module.loop_runtime_sandbox_ca_key.key
+
   bastion_security_group = var.enable_braintrust_support_shell_access ? {
     "Remote Support Bastion" = module.remote_support[0].remote_support_security_group_id
   } : {}
@@ -82,6 +97,11 @@ locals {
     local.use_postgres_connection_override
     ? aws_secretsmanager_secret.database_url_override[0].arn
     : module.database.postgres_database_url_secret_arn
+  )
+  database_url_secret_version_id = (
+    local.use_postgres_connection_override
+    ? aws_secretsmanager_secret_version.database_url_override[0].version_id
+    : module.database.postgres_database_url_secret_version_id
   )
 
   # API ECS and the private gateway are always created outside external EKS mode.
@@ -186,7 +206,7 @@ locals {
   # run next to the ECS API.
   enable_brainstore_burst_readers = local.create_ecs_api && var.enable_brainstore_burst_readers
   brainstore_version = (
-    var.brainstore_version_override != null
+    var.brainstore_version_override != null && var.brainstore_version_override != ""
     ? var.brainstore_version_override
     : jsondecode(file("${path.module}/modules/brainstore-ec2/VERSIONS.json"))["brainstore"]
   )
@@ -262,10 +282,14 @@ module "main_vpc" {
   source = "./modules/vpc"
   count  = var.create_vpc ? 1 : 0
 
-  deployment_name        = var.deployment_name
-  vpc_name               = "main"
-  create_sandbox_subnets = local.create_sandbox_service
-  vpc_cidr               = var.vpc_cidr
+  deployment_name         = var.deployment_name
+  vpc_name                = "main"
+  create_sandbox_subnets  = local.create_sandbox_service
+  vpc_cidr                = var.vpc_cidr
+  api_task_secondary_cidr = var.vpc_api_task_secondary_cidr
+  endpoint_authorized_security_groups = local.create_ecs_api ? {
+    API = module.services_common.api_security_group_id
+  } : {}
 
   public_subnet_1_cidr                 = cidrsubnet(var.vpc_cidr, 3, 0)
   public_subnet_1_az                   = local.public_subnet_1_az
@@ -280,7 +304,6 @@ module "main_vpc" {
   enable_brainstore_ec2_ssm            = var.enable_brainstore_ec2_ssm
   s3_vpc_endpoint_resource_org_ids     = var.s3_vpc_endpoint_resource_org_ids
   s3_vpc_endpoint_resource_account_ids = var.s3_vpc_endpoint_resource_account_ids
-  sandbox_service_chart_object_arn     = local.create_sandbox_service ? module.sandbox_service[0].chart_object_arn : null
   custom_tags                          = local.all_custom_tags
   permissions_boundary_arn             = var.permissions_boundary_arn
   flow_log                             = local.main_vpc_flow_log
@@ -395,6 +418,7 @@ module "storage" {
   brainstore_s3_bucket_retention_days            = var.brainstore_s3_bucket_retention_days
   create_sandbox_filesystems_bucket              = local.create_sandbox_service
   sandbox_checkpoint_retention_days              = var.sandbox_checkpoint_retention_days
+  brainstore_locks_s3_path                       = var.brainstore_locks_s3_path
   s3_additional_allowed_origins                  = var.s3_additional_allowed_origins
   s3_code_bundle_additional_allowed_origins      = var.s3_code_bundle_additional_allowed_origins
   s3_lambda_responses_additional_allowed_origins = var.s3_lambda_responses_additional_allowed_origins
@@ -548,6 +572,7 @@ module "gateway_ecs" {
     var.ai_gateway_version_override != null ? var.ai_gateway_version_override : jsondecode(file("${path.module}/modules/gateway-ecs/VERSIONS.json"))["gateway"]
   )
   cpu                         = var.ai_gateway_cpu
+  alb_idle_timeout            = var.ai_gateway_alb_idle_timeout
   memory                      = var.ai_gateway_memory
   cpu_architecture            = var.ai_gateway_cpu_architecture
   min_capacity                = var.ai_gateway_min_capacity
@@ -644,8 +669,6 @@ module "sandbox_service" {
   source = "./modules/sandbox-service"
   count  = local.create_sandbox_service ? 1 : 0
 
-  version_tag = local.loop_runtime_version
-
   deployment_name = var.deployment_name
   vpc_id          = local.main_vpc_id
   private_subnet_ids = var.create_vpc ? module.main_vpc[0].sandbox_private_subnet_ids : [
@@ -701,6 +724,8 @@ module "loop_runtime_ecs" {
   private_subnet_ids                    = local.main_vpc_private_subnet_ids
   ecs_cluster_arn                       = module.ecs[0].cluster_arn
   ecs_cluster_name                      = module.ecs[0].cluster_name
+
+  sandbox_ca_kms_key = local.loop_runtime_sandbox_ca_kms_key
 
   container_image = format("public.ecr.aws/braintrust/loop-runtime:%s", local.loop_runtime_version)
 
@@ -912,8 +937,9 @@ module "api_ecs" {
   quarantine_proxy_url                = var.enable_private_dataplane ? null : local.api_ecs_quarantine_proxy_url
 
   # Networking
-  vpc_id             = local.main_vpc_id
-  private_subnet_ids = local.main_vpc_private_subnet_ids
+  vpc_id                  = local.main_vpc_id
+  private_subnet_ids      = local.main_vpc_private_subnet_ids
+  task_private_subnet_ids = var.create_vpc && var.vpc_api_task_secondary_cidr != null ? module.main_vpc[0].api_task_private_subnet_ids : []
   authorized_security_groups = merge(
     var.enable_private_dataplane ? {} : {
       "API"        = module.services_common.api_security_group_id
@@ -1322,16 +1348,17 @@ module "brainstore_burst_readers" {
   code_bundle_s3_bucket_arn      = module.storage.code_bundle_bucket_arn
   locks_s3_path                  = var.brainstore_locks_s3_path
 
-  database_url_secret_arn      = local.database_url_secret_arn
-  redis_url_secret_arn         = module.redis.redis_url_secret_arn
-  redis_url_secret_version_id  = module.redis.redis_url_secret_version_id
-  function_secret_arn          = local.function_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.function_keyring_secret_arn
-  service_token_secret_arn     = local.service_token_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.service_token_keyring_secret_arn
-  license_key_secret_arn       = local.brainstore_license_key_secret_arn
-  license_key_secret_version   = local.brainstore_license_key_secret_version
-  license_key_kms_key_arn      = local.brainstore_license_key_kms_key_arn
-  custom_ca_bundle_secret_arn  = var.custom_ca_bundle_secret_arn
-  custom_ca_bundle_kms_key_arn = var.custom_ca_bundle_kms_key_arn
+  database_url_secret_arn        = local.database_url_secret_arn
+  database_url_secret_version_id = local.database_url_secret_version_id
+  redis_url_secret_arn           = module.redis.redis_url_secret_arn
+  redis_url_secret_version_id    = module.redis.redis_url_secret_version_id
+  function_secret_arn            = local.function_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.function_keyring_secret_arn
+  service_token_secret_arn       = local.service_token_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.service_token_keyring_secret_arn
+  license_key_secret_arn         = local.brainstore_license_key_secret_arn
+  license_key_secret_version     = local.brainstore_license_key_secret_version
+  license_key_kms_key_arn        = local.brainstore_license_key_kms_key_arn
+  custom_ca_bundle_secret_arn    = var.custom_ca_bundle_secret_arn
+  custom_ca_bundle_kms_key_arn   = var.custom_ca_bundle_kms_key_arn
 
   internal_observability_enabled                = local.create_internal_observability_secret
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn

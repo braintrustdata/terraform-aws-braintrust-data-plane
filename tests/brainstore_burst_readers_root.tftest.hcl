@@ -27,11 +27,17 @@ run "burst_readers_on_with_ecs_api" {
 
   variables {
     enable_brainstore_burst_readers = true
+    brainstore_version_override     = ""
   }
 
   assert {
     condition     = length(module.brainstore_burst_readers) == 1
     error_message = "enable_brainstore_burst_readers must create the burst reader fleet."
+  }
+
+  assert {
+    condition     = local.brainstore_version == jsondecode(file("./modules/brainstore-ec2/VERSIONS.json"))["brainstore"]
+    error_message = "An empty brainstore_version_override must fall back to the release version, as on the Brainstore EC2 readers."
   }
 
   assert {

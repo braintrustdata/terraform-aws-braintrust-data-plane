@@ -38,6 +38,11 @@ module "braintrust-data-plane" {
   enable_voice_sessions  = false
   enable_loop_runtime    = false
   enable_sandbox_service = true
+  # Use a dedicated KMS key with a compatible Loop runtime to preserve the sandbox CA across restores.
+  # Keep this enabled while any checkpoints depend on the key, even when Loop is disabled.
+  # create_loop_runtime_sandbox_ca_key = true
+  # Or supply your own key instead:
+  # existing_loop_runtime_sandbox_ca_kms_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/..." }
   # Loop sandboxes default to Sandbox Service (Firecracker). Stacks still on
   # Lambda MicroVMs pin the v7 values before upgrading; see MIGRATION_V8.md.
   create_sandbox_service                     = true
@@ -168,11 +173,15 @@ module "braintrust-data-plane" {
 
   ### Network configuration
   # WARNING: You should choose these values carefully after discussing with your networking team.
-  # Changing them after the fact is not possible and will require a complete rebuild of your Braintrust deployment.
+  # Changing a primary VPC CIDR after deployment requires a rebuild.
 
   # CIDR block for the VPC. The core Braintrust services will be deployed in this VPC.
   # You might need to adjust this so it does not conflict with any other VPC CIDR blocks you intend to peer with Braintrust.
-  # vpc_cidr                             = "10.175.0.0/21"
+  # vpc_cidr = "10.175.0.0/21"
+
+  # Optional example for a module-managed VPC. Keep your deployed vpc_cidr and
+  # pick a private /19 that does not overlap existing VPC CIDRs or conflict with routes.
+  # vpc_api_task_secondary_cidr = "10.175.32.0/19"
 
   # CIDR block for the Quarantined VPC. This is used to run user defined functions in an isolated environment.
   # You might need to adjust this so it does not conflict with any other VPC CIDR blocks you intend to peer with Braintrust

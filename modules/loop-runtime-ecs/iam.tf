@@ -162,32 +162,43 @@ resource "aws_iam_role_policy" "code_bundle_access" {
   role = aws_iam_role.task.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "AllowReadWriteCodeBundleExo"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
-        Resource = ["${var.code_bundle_bucket_arn}/exo/*"]
-      },
-      {
-        Sid      = "AllowListCodeBundleExo"
-        Effect   = "Allow"
-        Action   = ["s3:ListBucket"]
-        Resource = [var.code_bundle_bucket_arn]
-        Condition = {
-          StringLike = { "s3:prefix" = ["exo", "exo/*"] }
-        }
-      }
-    ]
+    Statement = concat(
+      [
+        {
+          Sid      = "AllowReadWriteCodeBundleExo"
+          Effect   = "Allow"
+          Action   = ["s3:GetObject", "s3:PutObject"]
+          Resource = ["${var.code_bundle_bucket_arn}/exo/*"]
+        },
+      ],
+      # Only a runtime with a sandbox CA key stores CAs it later cleans up.
+      var.sandbox_ca_kms_key == null ? [] : [
+        {
+          Sid      = "AllowDeleteSandboxCaObjects"
+          Effect   = "Allow"
+          Action   = ["s3:DeleteObject"]
+          Resource = ["${var.code_bundle_bucket_arn}/exo/sandbox-tls-authorities/*"]
+        },
+      ],
+      [
+        {
+          Sid      = "AllowListCodeBundleExo"
+          Effect   = "Allow"
+          Action   = ["s3:ListBucket"]
+          Resource = [var.code_bundle_bucket_arn]
+          Condition = {
+            StringLike = { "s3:prefix" = ["exo", "exo/*"] }
+          }
+        },
+      ],
+    )
   })
 }
 
-# The code-bundle bucket is encrypted with kms_key_arn, or with
-# code_bundle_s3_bucket_kms_key_arn when a caller provides an SSE-KMS bucket.
-# The Brainstore bucket is encrypted with kms_key_arn when module-owned, or
-# with brainstore_s3_bucket_kms_key_arn when a caller provides an SSE-KMS
-# bucket. SSE-KMS reads/writes need key access in addition to the S3 grants
-# above.
+# The code-bundle bucket is encrypted with kms_key_arn. The Brainstore bucket
+# is encrypted with kms_key_arn when module-owned, or with
+# brainstore_s3_bucket_kms_key_arn when a caller provides an SSE-KMS bucket.
+# SSE-KMS reads/writes need key access in addition to the S3 grants above.
 resource "aws_iam_role_policy" "kms_access" {
   name = "LoopRuntimeKmsAccess"
   role = aws_iam_role.task.id
@@ -222,6 +233,24 @@ resource "aws_iam_role_policy" "kms_access" {
         }
       }] : []
     )
+  })
+}
+
+resource "aws_iam_role_policy" "sandbox_ca_kms_access" {
+  count = var.sandbox_ca_kms_key == null ? 0 : 1
+  name  = "LoopRuntimeSandboxCaKmsAccess"
+  role  = aws_iam_role.task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid      = "AllowUseSandboxCaKey"
+      Effect   = "Allow"
+      Action   = ["kms:GenerateDataKey", "kms:Decrypt"]
+      Resource = var.sandbox_ca_kms_key.arn
+      Condition = {
+        Null = { "kms:EncryptionContext:braintrust-sandbox-ca" = "false" }
+      }
+    }]
   })
 }
 

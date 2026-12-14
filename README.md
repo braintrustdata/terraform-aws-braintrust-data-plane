@@ -66,7 +66,7 @@ The manifest doesn't cover everything that grants access to your account. It lea
 | `${role:<key>}` | A role the module creates. |
 | `${binding:<name>}` | A value AWS assigns at apply time that isn't a module input, such as a bucket or log group the module creates. |
 
-Two `${input:...}` placeholders aren't exactly what you set. `${input:brainstore_locks_s3_path}` is that path without its leading slash, so the default `/locks` shows up as `locks`. `${input:sandbox_service_chart_object_arn}` is the Sandbox Service chart that the release pins in a Braintrust bucket, which the root module passes to the VPC module, not a value you supply.
+One `${input:...}` placeholder isn't exactly what you set. `${input:brainstore_locks_s3_path}` is that path without its leading slash, so the default `/locks` shows up as `locks`.
 
 **Note** - An `arn:aws:` in the manifest marks a hardcoded partition. The generator uses a mock partition, so every ARN the module builds from the real one shows `arn:${input:partition}:`, and the literal `arn:aws:` ones are the places that would need a change to support GovCloud or China.
 
@@ -319,6 +319,33 @@ Loop connects to MicroVM endpoints through an interface VPC endpoint in the main
 The endpoint policy allows connections only to MicroVMs in the deployment account.
 The public MicroVM endpoint remains available because AWS does not support its removal.
 
+### Sandbox CA key
+
+A compatible Loop runtime wraps sandbox certificate authorities with a dedicated KMS key, so it can restore a checkpoint with its original CA.
+Either let the module create the key, or supply your own:
+
+```hcl
+create_loop_runtime_sandbox_ca_key = true
+# or
+existing_loop_runtime_sandbox_ca_kms_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/..." }
+```
+
+The Loop task role may use the key only with the `braintrust-sandbox-ca` encryption context.
+With a key set, it may also delete objects under `exo/sandbox-tls-authorities/` in the code-bundle bucket.
+Don't set `LOOP_SANDBOX_CA_KMS_KEY` in `loop_runtime_extra_env_vars`; the module rejects it because that path grants no key access.
+
+The module-created key lives independently of `enable_loop_runtime` and has `prevent_destroy`.
+Changing `create_loop_runtime_sandbox_ca_key` back to `false` fails the plan, because deleting the key makes checkpoints that depend on it unrestorable.
+To keep the same key but manage it yourself, set `create_loop_runtime_sandbox_ca_key = false` and `existing_loop_runtime_sandbox_ca_kms_key` to the key's ARN, and remove the key from state before you plan:
+
+```bash
+terraform state rm 'module.braintrust-data-plane.module.loop_runtime_sandbox_ca_key.aws_kms_key.sandbox_ca[0]'
+```
+
+Use the module name from your configuration in place of `braintrust-data-plane`.
+The key stays in AWS after removal from state.
+Schedule its deletion in KMS only after no checkpoint needs it.
+
 ### Sandbox isolation
 
 The module creates a dedicated sandbox VPC with no outbound route.
@@ -367,12 +394,11 @@ Sandbox Service is an optional private EKS worker fleet. Loop Runtime stays on
 ECS. This module requires AWS provider 6.37.0 or later; run `terraform init -upgrade`
 when upgrading an older provider lock.
 
-Sandbox Service follows the same release version as Loop Runtime. The module's
-normal release pins select the default; `loop_runtime_version_override` overrides
-both together. The worker image, guest image and chart are resolved from that
-release's published metadata, without a separate Sandbox Service pin. The
-installer is part of this module; its Helm and Python dependency pins live in
-`modules/sandbox-service/installer/VERSIONS.json`.
+The Sandbox Service worker image, guest image and chart are pinned together in
+`modules/sandbox-service/VERSIONS.json`. Workers only prewarm a digest-pinned
+guest image, so `lock_versions` also records the `codex-runtime` digest of the release. `loop_runtime_version_override` doesn't
+change them. The installer is part of this module; its Helm and Python dependency
+pins live in `modules/sandbox-service/installer/VERSIONS.json`.
 Use compatible API and Loop versions when overriding release versions.
 
 Three flags control the sandbox backend. Each has one job, and they have no
@@ -436,7 +462,9 @@ unchanged in existing VPCs.
 
 The default workers use `c8id` instances with nested virtualization and local
 NVMe storage. EKS tries the configured types in order, and the default starts
-with `c8id.2xlarge`; the larger sizes are capacity fallbacks. This adds EKS, EC2 and interface endpoint costs. Filesystem
+with `c8id.2xlarge`; the larger sizes are capacity fallbacks. Regions without
+`c8id`, such as eu-west-1, can set `sandbox_worker_instance_types` to `m8id` or
+`r8id` sizes, which have the same features. This adds EKS, EC2 and interface endpoint costs. Filesystem
 checkpoints use a dedicated private S3 bucket owned by deployment storage. The
 bucket exists only while Loop and `create_sandbox_service` are on; Lambda
 MicroVMs do not use it. It has no force-delete setting, so removing the fleet
@@ -490,6 +518,23 @@ This module creates two VPCs by default, three if Loop is enabled:
 
 - `main` VPC: This is the main VPC that contains the Braintrust services.
 - `quarantine` VPC: This is a "quarantine" VPC where user defined functions run in an isolated environment. The Braintrust API server spawns lambda functions in this VPC.
+
+#### Dedicated API task subnets
+
+To add IP capacity to a module-managed VPC (`create_vpc = true`), keep your
+deployed `vpc_cidr` and add a separate private IPv4 `/19` in your existing module
+block. This example assumes the deployment already uses `10.175.0.0/21`.
+
+```hcl
+vpc_cidr                    = "10.175.0.0/21"
+vpc_api_task_secondary_cidr = "10.175.32.0/19"
+```
+
+Choose a `/19` that does not overlap existing VPC CIDRs or conflict with routes.
+Review the Terraform plan before applying. The module adds three private `/21`
+subnets, one per API availability zone, and rolls the query, ingest, and
+background ECS services onto them. The API load balancer stays on its original
+subnets.
 
 #### VPC endpoints
 
