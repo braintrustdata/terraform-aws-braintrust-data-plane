@@ -1192,6 +1192,18 @@ variable "loop_runtime_sandbox_existing_private_subnet_3_id" {
   }
 }
 
+variable "enable_ecs_api" {
+  type        = bool
+  description = "Deprecated compatibility input for Outpost releases that still send enable_ecs_api. The API always runs on ECS in v8."
+  default     = true
+  nullable    = false
+
+  validation {
+    condition     = var.enable_ecs_api
+    error_message = "enable_ecs_api must be true because the API always runs on ECS in v8."
+  }
+}
+
 variable "braintrust_api_version_override" {
   type        = string
   description = "Optional API ECS image tag override. If unset, uses modules/api-ecs/VERSIONS.json."
