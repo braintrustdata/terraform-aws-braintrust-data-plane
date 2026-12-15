@@ -30,8 +30,8 @@ output "migrate_database_arn" {
 }
 
 output "database_migration_id" {
-  description = "Completion token for the database migration invocation. The API ECS services depend on this so new API ECS tasks do not start before migrate finishes."
-  value       = aws_lambda_invocation.invoke_database_migration.id
+  description = "Completion token for the database migration invocation. The API ECS services depend on this so new API ECS tasks do not start before migrate finishes. A fixed token when invoke_database_migrations is false, because apply did not call the function."
+  value       = var.invoke_database_migrations ? aws_lambda_invocation.invoke_database_migration[0].id : "not-invoked"
 }
 
 output "catchup_etl_arn" {

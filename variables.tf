@@ -846,6 +846,44 @@ variable "url_security_allow_cidrs" {
   default     = ""
 }
 
+variable "enable_brainstore_dedicated_compute" {
+  type        = bool
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Not supported with external EKS or create_iam = false. Terraform doesn't track the pools the API creates, so delete every pool before setting this back to false or destroying the deployment. Otherwise the apply fails, because AWS won't delete the pools cluster or its capacity providers while pool services remain."
+  default     = false
+
+  validation {
+    condition     = !var.enable_brainstore_dedicated_compute || !var.use_deployment_mode_external_eks
+    error_message = "enable_brainstore_dedicated_compute is not supported with use_deployment_mode_external_eks = true."
+  }
+
+  validation {
+    condition     = !var.enable_brainstore_dedicated_compute || var.override_brainstore_iam_role_trust_policy == null
+    error_message = "enable_brainstore_dedicated_compute is not supported with override_brainstore_iam_role_trust_policy: the pool reader ECS tasks must be able to assume the Brainstore role."
+  }
+}
+
+variable "brainstore_dedicated_compute_max_instances_per_size" {
+  type        = number
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Maximum hosts in each pool size ASG."
+  default     = 8
+
+  validation {
+    condition     = var.brainstore_dedicated_compute_max_instances_per_size >= 1
+    error_message = "brainstore_dedicated_compute_max_instances_per_size must be at least 1."
+  }
+}
+
+variable "brainstore_dedicated_compute_alb_count" {
+  type        = number
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Number of internal pool ALBs, each holding about 99 pools. Lowering it deletes the highest-numbered ALBs and the pool routes on them."
+  default     = 1
+
+  validation {
+    condition     = var.brainstore_dedicated_compute_alb_count >= 1 && var.brainstore_dedicated_compute_alb_count <= 99 && floor(var.brainstore_dedicated_compute_alb_count) == var.brainstore_dedicated_compute_alb_count
+    error_message = "brainstore_dedicated_compute_alb_count must be a whole number from 1 to 99."
+  }
+}
+
 variable "enable_loop_runtime" {
   type        = bool
   description = "Deploy the dedicated Loop runtime ECS/Fargate service and its MicroVM sandbox. Requires the ECS API data plane and Brainstore."
@@ -1229,12 +1267,24 @@ variable "enable_private_dataplane" {
 
 variable "enable_voice_sessions" {
   type        = bool
-  description = "Enable hosted voice session creation and WebSocket connections on the background API ECS pool. Requires data plane release version 2.24.0 or later. Not supported with external EKS."
-  default     = false
+  description = "Enable hosted voice session creation and WebSocket connections on the background API ECS pool. Defaults to enabled, except with external EKS, which does not support it, or when braintrust_api_version_override is set. Requires API version 2.24.0 or later."
+  default     = null
 
   validation {
-    condition     = !var.enable_voice_sessions || !var.use_deployment_mode_external_eks
+    condition     = var.enable_voice_sessions != true || !var.use_deployment_mode_external_eks
     error_message = "This module does not configure hosted voice for external EKS."
+  }
+
+  # Older images lack the voice routes and the VoiceSlotUtilizationPercent metric.
+  # A scale-in-enabled target tracking policy without data blocks background scale-in.
+  # Tags that are not vX.Y versions, such as commit SHAs, are not checked.
+  validation {
+    condition = var.enable_voice_sessions != true || try(
+      tonumber(regex("^v?([0-9]+)\\.([0-9]+)\\.", var.braintrust_api_version_override)[0]) * 1000
+      + tonumber(regex("^v?([0-9]+)\\.([0-9]+)\\.", var.braintrust_api_version_override)[1]) >= 2024,
+      true
+    )
+    error_message = "Hosted voice requires API v2.24.0 or later. Upgrade braintrust_api_version_override or set enable_voice_sessions = false."
   }
 }
 
@@ -1959,6 +2009,12 @@ variable "lambda_version_tag_override" {
   description = "Optional override for the lambda version tag. Don't set this unless instructed by Braintrust."
   type        = string
   default     = null
+}
+
+variable "invoke_database_migrations" {
+  type        = bool
+  description = "Invoke MigrateDatabaseFunction during apply when its version changes. The function stays deployed either way. Set false to skip that call. Apply does not migrate the database in that mode."
+  default     = true
 }
 
 ## Brainstore
