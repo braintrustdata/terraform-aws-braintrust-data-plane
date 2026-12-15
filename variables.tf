@@ -1758,6 +1758,12 @@ variable "disable_billing_telemetry_aggregation" {
   default     = false
 }
 
+variable "enable_scheduled_jobs" {
+  type        = bool
+  description = "Enable the automation, billing, and catchup schedules. The functions stay deployed either way. Set false to create those schedules disabled, so nothing invokes the functions."
+  default     = true
+}
+
 variable "billing_telemetry_log_level" {
   description = "Log level for billing telemetry. Defaults to 'error' if empty, or unspecified."
   type        = string
