@@ -52,11 +52,21 @@ resource "aws_lambda_alias" "migrate_database_live" {
   function_version = aws_lambda_function.migrate_database.version
 }
 
-# Invoke the database migration lambda function every time the version changes
+# Invoke the database migration lambda function every time the version changes.
+# Count keeps an existing invocation at [0] via the moved block, so turning the
+# flag on does not call the function again. Turning it off removes the
+# invocation from state and does not call the function.
 resource "aws_lambda_invocation" "invoke_database_migration" {
+  count = var.invoke_database_migrations ? 1 : 0
+
   function_name = aws_lambda_function.migrate_database.function_name
   input         = jsonencode({})
   triggers = {
     function_version = aws_lambda_function.migrate_database.version
   }
+}
+
+moved {
+  from = aws_lambda_invocation.invoke_database_migration
+  to   = aws_lambda_invocation.invoke_database_migration[0]
 }
