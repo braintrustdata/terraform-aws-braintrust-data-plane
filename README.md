@@ -41,6 +41,12 @@ The default configuration is a large production-sized deployment. Please conside
 
 Before the first deployment in a new AWS account, run `./scripts/create-service-linked-roles.sh` with credentials for that account. When creating a KMS key, the module reads `AWSServiceRoleForAutoScaling` during planning and fails if it is missing; the Terraform identity needs `iam:GetRole` for that role. The role remains account-owned and is not created or deleted by this module. Supplying an existing `kms_key_arn` skips this module-managed KMS check; the key owner remains responsible for its Auto Scaling permissions.
 
+## Database migrations
+
+Apply invokes `MigrateDatabaseFunction` when that function's version changes. The API services wait for that invocation. Set `invoke_database_migrations = false` to keep the function deployed and not call it. Turning the flag back on invokes the function on the next apply.
+
+A `moved` block keeps an existing invocation at its new address, so this upgrade does not call the function again. Downgrading after the apply creates the invocation again and does call it.
+
 ## Who creates the IAM roles?
 
 By default the module creates every IAM role, policy and instance profile through `modules/iam`. If your security team creates IAM separately, set `create_iam = false` on a **new** stack. The module then looks the roles up by name, or by an ARN in `existing_iam`, and creates no IAM, no S3 bucket policy and no Lambda permission. Your security team runs `modules/iam` on its own with `iam_owner = "customer"`, in the same account and region, to create them.

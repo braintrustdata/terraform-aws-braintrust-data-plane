@@ -2024,6 +2024,12 @@ variable "lambda_version_tag_override" {
   default     = null
 }
 
+variable "invoke_database_migrations" {
+  type        = bool
+  description = "Invoke MigrateDatabaseFunction during apply when its version changes. The function stays deployed either way. Set false to skip that call. Apply does not migrate the database in that mode."
+  default     = true
+}
+
 ## Brainstore
 
 variable "brainstore_default" {

@@ -461,6 +461,7 @@ module "services" {
 
   deployment_name             = var.deployment_name
   lambda_version_tag_override = local.lambda_version_tag
+  invoke_database_migrations  = var.invoke_database_migrations
 
   # Telemetry
   monitoring_telemetry = var.monitoring_telemetry
