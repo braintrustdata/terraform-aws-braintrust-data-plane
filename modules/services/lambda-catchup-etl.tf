@@ -70,7 +70,7 @@ resource "aws_scheduler_schedule" "catchup_etl" {
 
   schedule_expression          = "rate(10 minutes)"
   schedule_expression_timezone = "UTC"
-  state                        = var.enable_scheduled_jobs ? "ENABLED" : "DISABLED"
+  state                        = var.enable_scheduled_jobs ? null : "DISABLED"
 
   flexible_time_window {
     mode = "OFF"
