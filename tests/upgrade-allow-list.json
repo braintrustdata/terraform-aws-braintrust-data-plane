@@ -1,3 +1,22 @@
 {
-  "allowed_changes": []
+  "allowed_changes": [
+    {
+      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore",
+      "actions": ["update"],
+      "changed_attributes": ["user_data"],
+      "reason": "Install off-CPU profiling packages from the shared Brainstore EC2 startup script."
+    },
+    {
+      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore_fast_reader\\[0\\]",
+      "actions": ["update"],
+      "changed_attributes": ["user_data"],
+      "reason": "Install off-CPU profiling packages from the shared Brainstore EC2 startup script."
+    },
+    {
+      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore_writer\\[0\\]",
+      "actions": ["update"],
+      "changed_attributes": ["user_data"],
+      "reason": "Install off-CPU profiling packages from the shared Brainstore EC2 startup script."
+    }
+  ]
 }
