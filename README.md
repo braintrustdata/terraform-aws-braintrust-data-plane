@@ -617,6 +617,36 @@ Do not set this input to the module's own group name to transfer ownership: that
 would schedule the still-used group for deletion. Keeping the existing managed
 group requires leaving this input unset.
 
+### Existing Redis endpoint
+
+A new stack can use an existing Redis endpoint for cache and Brainstore
+transaction ids, and skip creating a second cluster:
+
+```hcl
+create_redis         = false
+existing_redis_host  = "redis.example.internal"
+existing_redis_port  = 6379
+```
+
+The endpoint is a hostname with no scheme and no port, on a port from 1 to
+65535. The module stores `redis://host:port` in the Redis URL secret. API,
+gateway, Brainstore, and Lambda clients keep using that secret or the host and
+port taken from it. `use_redis_replication_group` must stay false, and
+`existing_elasticache_subnet_group_name` must stay unset. This path does not
+create an ElastiCache cluster, replication group, subnet group, security
+group, or ingress rule.
+
+The module does not modify the existing Redis security group and does not
+import an existing cluster. Allow TCP 6379 from the security groups this
+module creates: API, Brainstore, Lambda, and gateway.
+
+Set `create_redis` to false only on a new stack's first apply. Setting it to
+false on a stack that already applied the module Redis destroys that cluster.
+
+An upgrade that still creates Redis moves the gateway ingress rule to
+`module.gateway_ecs[0].aws_vpc_security_group_ingress_rule.cache_allow_ingress_from_gateway_tasks[0]`.
+The rule is unchanged. Downgrading the module recreates that one rule.
+
 ### Tagging and Naming
 
 If you have requirements to add custom tags to resources created by the module, you can do so by setting the `default_tags` variable on the AWS provider. The example directory [`examples/braintrust-data-plane`](examples/braintrust-data-plane) shows how to do this.
