@@ -50,8 +50,9 @@ def check_plan(plan, run_name):
                 "aws_cloudwatch_metric_alarm.brainstore_automation_writer_queue_scale_out",
             )
             if alarm_address in resources:
-                assert config["metrics_collected"]["statsd"]["service_address"] == "127.0.0.1:8125", address
-                assert "BRAINSTORE_STATSD_ENDPOINT=127.0.0.1:8125" in script, address
+                # Datadog's DogStatsD listener owns 8125 when internal observability is on.
+                assert config["metrics_collected"]["statsd"]["service_address"] == "127.0.0.1:8135", address
+                assert "BRAINSTORE_STATSD_ENDPOINT=127.0.0.1:8135" in script, address
                 assert "BRAINSTORE_AUTOMATION_QUEUE_METRICS=cloudwatch" in script, address
                 alarm = resources[alarm_address]
                 assert alarm["namespace"] == config.get("namespace", "CWAgent"), address

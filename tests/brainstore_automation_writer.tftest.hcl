@@ -208,7 +208,7 @@ run "automation_writer_queue_autoscaling_replaces_resource_targets" {
   assert {
     condition = (
       local.brainstore_automation_writer_extra_env_vars["BRAINSTORE_AUTOMATION_QUEUE_METRICS"] == "cloudwatch" &&
-      local.brainstore_automation_writer_extra_env_vars["BRAINSTORE_STATSD_ENDPOINT"] == "127.0.0.1:8125" &&
+      local.brainstore_automation_writer_extra_env_vars["BRAINSTORE_STATSD_ENDPOINT"] == "127.0.0.1:8135" &&
       !contains(keys(local.brainstore_writer_extra_env_vars), "BRAINSTORE_AUTOMATION_QUEUE_METRICS") &&
       aws_autoscaling_group.brainstore_automation_writer[0].enabled_metrics == toset(["GroupInServiceInstances", "GroupDesiredCapacity", "GroupTotalInstances"])
     )
