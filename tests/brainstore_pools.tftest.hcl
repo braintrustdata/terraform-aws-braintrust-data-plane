@@ -42,7 +42,6 @@ variables {
   license_key_secret_version            = "11111111-2222-3333-4444-555555555555"
   version_tag                           = "v2.24.0"
   lambda_security_group_id              = "sg-api"
-  api_role_name                         = "bt-test-APIHandlerRole"
   database_migration_id                 = "migration-1"
   postgres_username                     = "postgres"
   postgres_password                     = "secret"

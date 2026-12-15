@@ -237,11 +237,6 @@ variable "lambda_security_group_id" {
   description = "Security group for the pool Lambdas. It must reach Postgres."
 }
 
-variable "api_role_name" {
-  type        = string
-  description = "Name of the ECS API task role that gets the pool management permissions."
-}
-
 variable "database_migration_id" {
   type        = string
   description = "Completion ID of the database migration. The pool Lambdas wait for it."

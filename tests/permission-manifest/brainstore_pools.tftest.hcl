@@ -103,7 +103,6 @@ run "brainstore_pools" {
     # Pool Lambdas
     version_tag              = "v2.27.0"
     lambda_security_group_id = "sg-0123456789abcdef0"
-    api_role_name            = "manifest-iam.api_handler"
     database_migration_id    = "migration-1"
     postgres_username        = "postgres"
     postgres_password        = "manifest-password"

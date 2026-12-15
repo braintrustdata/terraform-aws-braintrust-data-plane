@@ -81,6 +81,11 @@ output "api_handler_role_arn" {
   value       = var.create_iam ? one(aws_iam_role.api_handler[*].arn) : lookup(local.external_role_arns, "api_handler", null)
 }
 
+output "api_pool_management_policy_id" {
+  description = "ID of the shared API role's pool management policy, for the Brainstore deployment gate to wait on. Null without dedicated compute."
+  value       = one(aws_iam_role_policy.api_pool_management[*].id)
+}
+
 output "quarantine_function_role_arn" {
   description = "ARN of the execution role of quarantined Lambda functions. Null when quarantine is off."
   value       = var.create_iam ? one(aws_iam_role.quarantine_function[*].arn) : lookup(local.external_role_arns, "quarantine_function", null)

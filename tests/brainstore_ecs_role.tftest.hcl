@@ -69,3 +69,42 @@ run "billing_cron_reads_pool_metrics" {
     error_message = "With dedicated compute, BillingCron must be able to read the pools cluster metrics."
   }
 }
+
+run "api_pool_permissions_are_scoped_to_the_pools" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    enable_brainstore_dedicated_compute = true
+  }
+
+  # The PassRole statement names the Brainstore role's ARN, which a plan can't know yet.
+  override_resource {
+    target          = aws_iam_role.brainstore[0]
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:role/bt-test-brainstore" }
+  }
+
+  assert {
+    condition = {
+      for statement in jsondecode(aws_iam_role_policy.api_pool_management[0].policy).Statement :
+      statement.Sid => statement.Resource if contains([
+        "AllowManagePoolServices",
+        "AllowManagePoolTargetGroups",
+        "AllowCreatePoolListenerRules",
+        "AllowManagePoolListenerRules",
+        "AllowPassReaderRoles",
+      ], statement.Sid)
+      } == {
+      AllowManagePoolServices      = "arn:aws:ecs:us-east-1:123456789012:service/bt-test-dedicated-pools/brainstore-reader-*"
+      AllowManagePoolTargetGroups  = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bstr-*/*"
+      AllowCreatePoolListenerRules = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/bt-test-pools-??/*/*"
+      AllowManagePoolListenerRules = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener-rule/app/bt-test-pools-??/*/*/*"
+      AllowPassReaderRoles = [
+        "arn:aws:iam::123456789012:role/bt-test-brainstore-pools-task-exec",
+        "arn:aws:iam::123456789012:role/bt-test-brainstore",
+      ]
+    }
+    error_message = "The API may only manage pool services, bstr-* target groups and rules on the pool ALBs, and pass only the pool task execution and Brainstore roles. These names must match modules/brainstore-pools and api-ts."
+  }
+}

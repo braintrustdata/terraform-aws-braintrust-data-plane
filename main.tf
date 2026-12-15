@@ -1433,8 +1433,6 @@ module "brainstore_pools" {
   # Pool Lambdas
   version_tag              = local.api_version_tag
   lambda_security_group_id = module.services_common.api_security_group_id
-  # From the ARN output, like brainstore_iam_role_name above.
-  api_role_name            = regex("[^/]+$", module.iam.api_handler_role_arn)
   database_migration_id    = module.services[0].database_migration_id
   postgres_username        = local.postgres_username
   postgres_password        = local.postgres_password

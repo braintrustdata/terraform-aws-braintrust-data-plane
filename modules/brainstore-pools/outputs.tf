@@ -6,11 +6,11 @@ output "api_env_vars" {
     USE_ECS_BRAINSTORE_FOR_READERS = "true"
   })
   # Pools need capacity providers and an open path from the API to the pool ALB.
+  # The API's pool permissions live in modules/iam; the root deployment gate waits for them.
   depends_on = [
     aws_ecs_cluster_capacity_providers.pools,
     aws_vpc_security_group_ingress_rule.pools_alb_ingress_from_authorized_security_groups,
     aws_vpc_security_group_ingress_rule.pool_host_ingress_from_pools_alb,
-    aws_iam_role_policy.api_pool_management,
   ]
 }
 

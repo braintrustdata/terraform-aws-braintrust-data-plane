@@ -1,5 +1,6 @@
 # Pool module checks on values known only after apply: the pool sync gate and
-# the ECS API pool permissions. Sync invocations carry the base revisions, so a
+# the ECS API env vars. The API's pool permissions live in modules/iam; see
+# brainstore_ecs_role.tftest.hcl. Sync invocations carry the base revisions, so a
 # new revision reruns them, and only a finished sync releases the API.
 
 mock_provider "aws" {
@@ -72,7 +73,6 @@ variables {
   license_key_secret_version            = "11111111-2222-3333-4444-555555555555"
   version_tag                           = "v2.24.0"
   lambda_security_group_id              = "sg-api"
-  api_role_name                         = "bt-test-APIHandlerRole"
   database_migration_id                 = "migration-1"
   postgres_username                     = "postgres"
   postgres_password                     = "secret"
@@ -142,31 +142,10 @@ run "retry_rejects_pending_pools" {
   ]
 }
 
-run "api_pool_permissions_are_scoped_to_the_pools_cluster" {
+run "api_routes_pool_queries_to_pools" {
   command = apply
   module {
     source = "./modules/brainstore-pools"
-  }
-
-  assert {
-    condition     = aws_iam_role_policy.api_pool_management.role == "bt-test-APIHandlerRole"
-    error_message = "Pool management permissions must go on the ECS API role."
-  }
-
-  assert {
-    condition = one([
-      for statement in jsondecode(aws_iam_role_policy.api_pool_management.policy).Statement :
-      statement.Resource if statement.Sid == "AllowManagePoolServices"
-    ]) == "arn:aws:ecs:us-east-1:123456789012:service/bt-test-dedicated-pools/brainstore-reader-*"
-    error_message = "The API may only manage pool services in the pools cluster."
-  }
-
-  assert {
-    condition = one([
-      for statement in jsondecode(aws_iam_role_policy.api_pool_management.policy).Statement :
-      statement.Resource if statement.Sid == "AllowManagePoolTargetGroups"
-    ]) == "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bstr-*/*"
-    error_message = "The API may only manage bstr-* target groups."
   }
 
   assert {
