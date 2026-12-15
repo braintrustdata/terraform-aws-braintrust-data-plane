@@ -21,7 +21,7 @@ def compact(document):
 
 
 def validate_inputs(values, expected):
-    if set(values) != set(expected) or any(not isinstance(v, str) for v in values.values()):
+    if len(expected) != len(set(expected)) or set(values) != set(expected) or any(not isinstance(v, str) for v in values.values()):
         raise ValueError("Supply exactly the string-valued binding inputs in manifest.json")
     patterns = {
         "ACCOUNT_ID": r"[0-9]{12}",
@@ -40,6 +40,8 @@ def validate_inputs(values, expected):
     for name, pattern in patterns.items():
         if not re.fullmatch(pattern, values[name]):
             raise ValueError(f"Invalid binding input: {name}")
+        if name.endswith("PRINCIPAL_ARN") and len(values[name]) > 256:
+            raise ValueError(f"Binding principal ARN exceeds the reviewed length limit: {name}")
     if values["ACCOUNT_ID"] == values["METRIC_RECEIVER_ACCOUNT_ID"]:
         raise ValueError("Metrics receiver must differ from the bootstrap account")
     if values["STATE_BUCKET"] == values["OPERATION_LOG_BUCKET"]:
@@ -78,10 +80,16 @@ def render(directory, values):
     if len(output["cloudformation.template.json"]) > 51200:
         raise ValueError("Rendered template exceeds CloudFormation's inline limit")
     template = json.loads(output["cloudformation.template.json"])
+    def validate_policy(document):
+        if not isinstance(document, dict) or document.get("Version") != "2012-10-17" or not isinstance(document.get("Statement"), list) or not document["Statement"] or not all(isinstance(s, dict) and s for s in document["Statement"]):
+            raise ValueError("Invalid bootstrap policy document")
+
     for resource in template["Resources"].values():
         if resource["Type"] == "AWS::IAM::ManagedPolicy":
+            validate_policy(resource["Properties"]["PolicyDocument"])
             if len(compact(resource["Properties"]["PolicyDocument"])) > 6144:
                 raise ValueError("Rendered managed policy exceeds IAM's size limit")
+    validate_policy(json.loads(output["customer-service-control-policy.json"]))
     if len(output["customer-service-control-policy.json"]) > 5120:
         raise ValueError("Rendered SCP exceeds the organization policy size limit")
     return output
