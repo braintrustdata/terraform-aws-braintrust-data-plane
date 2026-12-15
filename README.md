@@ -257,6 +257,23 @@ This module supports both `aws_elasticache_cluster` (legacy) and `aws_elasticach
 
 Encryption in transit and at rest, as well as auth token support, are available by setting `use_redis_replication_group` to `true` in the module invocation. **This is safe for new deployments.** Setting `use_redis_replication_group` to `true` on an existing deployment will replace the `aws_elasticache_cluster` with an `aws_elasticache_replication_group`. This should be considered a downtime event.
 
+#### Valkey
+
+Set `redis_engine = "valkey"` to run ElastiCache for Valkey instead of Redis OSS. Valkey requires `use_redis_replication_group = true`; the legacy single-node `aws_elasticache_cluster` only supports Redis. Valkey keeps the same encryption, auth token, Secrets Manager URL (`rediss://`), port, and security group setup as a Redis replication group, so clients need no changes.
+
+When `redis_version` is null, the module uses `7.0` for Redis and `8.2` for Valkey. If you set `redis_version` explicitly, set it to a Valkey version (7.2 or later, for example `8.2`) when switching engines.
+
+```hcl
+use_redis_replication_group = true
+redis_engine                = "valkey"
+redis_version               = "8.2"
+```
+
+- **New deployments:** safe to enable.
+- **Existing replication group:** changing `redis_engine` from `redis` to `valkey` is an in-place ElastiCache cross-engine upgrade (`ModifyReplicationGroup`), not a replacement. The endpoint, auth token, and Redis URL secret stay the same. AWS reports minimal downtime from Redis OSS 5.0.6 or later. Check the plan shows an update to `module.redis.aws_elasticache_replication_group.main[0]`, not a replacement. With `redis_apply_immediately = false`, the upgrade waits for the next maintenance window.
+- **Existing legacy cluster:** first move to a replication group (`use_redis_replication_group = true`, which replaces Redis), then switch the engine.
+- **Rollback:** ElastiCache cannot move a Valkey 8.x group back to Redis OSS. Reverting `redis_engine` or downgrading the module after the upgrade makes apply fail rather than replace the cache. Only Valkey 7.2 can roll back, to Redis OSS 7.1.
+
 #### Redis auth token management
 
 When `use_redis_replication_group` is enabled, Terraform generates a random auth token, configures the replication group with `auth_token_update_strategy = SET`, and stores a fully-rendered `rediss://` URL (including the token) in Secrets Manager. Clients (API ECS, gateway, Loop, Brainstore, and the support bastion) load that URL from Secrets Manager. Lambdas that cannot use Secrets Manager still receive an inline authenticated URL.
