@@ -21,6 +21,7 @@ Each major version may include required configuration changes or a multi-step ap
 - [Migrating from v5 to v6](MIGRATION_V6.md)
 - [Migrating from v6 to v7](MIGRATION_V7.md)
 - [Migrating from v7 to v8](MIGRATION_V8.md)
+- [Migrating from v8 to v9](MIGRATION_V9.md)
 
 ### Brainstore and API upgrades
 
@@ -113,6 +114,35 @@ The version change triggers ECS deployments and Brainstore instance refreshes.
 A secret rotation alone does not update tasks or instances before that apply.
 
 External EKS creates no license secret because Helm owns license delivery.
+
+## Existing Postgres database
+
+Set `create_database = false` to use an RDS instance this module does not create. `postgres_connection_override` does not do this: it only changes the host or credentials of the instance the module still creates, which is how a deployment points services at RDS Proxy.
+
+```hcl
+create_database = false
+existing_postgres_connection = {
+  host                   = "database.example.internal"
+  credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-AbCdEf"
+}
+```
+
+The secret must contain JSON `username` and `password` fields, and it must be in the same account and region as the deployment. Terraform reads it while planning, so the identity that runs Terraform needs `secretsmanager:GetSecretValue` on that secret. Set `credentials_kms_key_arn` when a customer-managed key encrypts it, and allow that same identity `kms:Decrypt` on the key. The secret policy and the key policy have to allow the identity too. The module reads that secret, stores a connection URL in a secret of its own, and grants Brainstore and the bastion `GetSecretValue` on the caller secret. It does not write a new version of the caller secret and does not change the instance, its password, its parameter group, or its security groups.
+
+`postgres_instance_type`, the other `postgres_*` sizing inputs, `database_subnet_ids`, `existing_database_subnet_group_name`, and `database_authorized_security_groups` apply only when `create_database` is true.
+
+The caller opens the port set by `existing_postgres_connection.port` (default 5432) on the existing instance for each security group this deployment actually uses:
+
+- `api_security_group_id`, for the API tasks, the database migration function, and the other Lambda functions in the main VPC
+- `brainstore_security_group_id`
+- `loop_runtime_task_security_group_id`, when `enable_loop_runtime` is true
+- `remote_support_security_group_id`, when `enable_braintrust_support_shell_access` is true
+
+`lambda_security_group_id` is not attached to the migration function or any other current Lambda. Those functions use `api_security_group_id`. The group remains so a module-created database can keep its existing ingress rule.
+
+The [CloudWatch module](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane-cloudwatch) still requires `monitoring_contract` version 2 and builds RDS alarms from the module-owned instance id and storage size. Leave its RDS alarms off when `create_database` is false. Those fields are null in that mode, and the CloudWatch module does not skip them.
+
+Upgrading from v8 to v9 moves `module.database` to `module.database[0]` in place. See [Migrating from v8 to v9](MIGRATION_V9.md). Downgrading to v8 after that apply recreates the RDS instance.
 
 ## Module Configuration
 

@@ -18,7 +18,7 @@ locals {
 }
 
 resource "aws_secretsmanager_secret" "database_url_override" {
-  count = local.use_postgres_connection_override ? 1 : 0
+  count = local.use_assembled_database_url ? 1 : 0
 
   name_prefix = "${var.deployment_name}/DatabaseUrlOverride-${local.database_url_override_suffix}-"
   description = "PostgreSQL URL for the configured database connection"
@@ -38,7 +38,7 @@ resource "aws_secretsmanager_secret_version" "database_url_override" {
 
   secret_id = aws_secretsmanager_secret.database_url_override[0].id
   # urlencode uses query-string encoding for spaces; PostgreSQL URIs require %20.
-  secret_string = "postgres://${replace(urlencode(local.postgres_username), "+", "%20")}:${replace(urlencode(local.postgres_password), "+", "%20")}@${local.postgres_host}:${module.database.postgres_database_port}/postgres?sslmode=require"
+  secret_string = "postgres://${replace(urlencode(local.postgres_username), "+", "%20")}:${replace(urlencode(local.postgres_password), "+", "%20")}@${local.postgres_host}:${local.postgres_port}/postgres?sslmode=require"
 }
 
 resource "aws_secretsmanager_secret" "internal_observability_api_key" {
