@@ -31,7 +31,6 @@ def validate_inputs(values, expected):
         "MANAGED_RESOURCE_PREFIX": r"[a-z0-9][a-z0-9-]{0,6}-",
         "DEPLOYMENT_PRINCIPAL_ARN": r"arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9_+=,.@/-]+",
         "OBSERVER_PRINCIPAL_ARN": r"arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9_+=,.@/-]+",
-        "DIAGNOSTICS_PRINCIPAL_ARN": r"arn:aws:iam::[0-9]{12}:role/[A-Za-z0-9_+=,.@/-]+",
         "STATE_BUCKET": r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]",
         "OPERATION_LOG_BUCKET": r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]",
     }
