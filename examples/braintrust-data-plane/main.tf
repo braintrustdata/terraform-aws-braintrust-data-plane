@@ -141,6 +141,8 @@ module "braintrust-data-plane" {
   # Targets apply only when the automation writer pool is enabled.
   brainstore_automation_writer_target_cpu_utilization    = 50
   brainstore_automation_writer_target_memory_utilization = 50
+  # Set to true to scale on automation queue depth instead of CPU and memory.
+  brainstore_automation_writer_queue_autoscaling = false
 
   ### Redis configuration
   # Reuse a subnet group in the data plane VPC; null creates one (default).

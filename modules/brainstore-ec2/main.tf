@@ -41,7 +41,10 @@ locals {
   }) : var.extra_env_vars_writer
   brainstore_automation_writer_extra_env_vars = merge(var.extra_env_vars_automation_writer, {
     BRAINSTORE_WRITER_LOOP_CONFIG = "include:automations"
-  })
+    }, var.automation_writer_queue_autoscaling ? {
+    BRAINSTORE_AUTOMATION_QUEUE_METRICS = "cloudwatch"
+    BRAINSTORE_STATSD_ENDPOINT          = "127.0.0.1:8125"
+  } : {})
   brainstore_reader_writer_extra_env_vars = local.has_automation_writer_nodes && !local.has_writer_nodes ? merge(var.extra_env_vars, {
     BRAINSTORE_WRITER_LOOP_CONFIG = "exclude:automations"
   }) : var.extra_env_vars
@@ -113,6 +116,7 @@ resource "aws_launch_template" "brainstore" {
     brainstore_version_override = var.version_override == null ? "" : var.version_override
     brainstore_release_version  = local.brainstore_release_version
     cloudwatch_asg_metrics      = false
+    cloudwatch_statsd_metrics   = false
     monitoring_telemetry        = var.monitoring_telemetry
     # Important note: if there are no dedicated writer nodes, this node serves as a read/writer node
     is_dedicated_reader_node                      = local.has_writer_nodes ? "true" : "false"

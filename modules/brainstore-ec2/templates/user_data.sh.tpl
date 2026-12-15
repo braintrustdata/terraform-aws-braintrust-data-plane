@@ -178,7 +178,12 @@ cat <<EOF > /opt/aws/amazon-cloudwatch-agent/bin/config.json
           {"name":"mem_total","unit":"Bytes"}
         ],
         "metrics_collection_interval": 60
-      }
+      }%{ if cloudwatch_statsd_metrics },
+      "statsd": {
+        "service_address": "127.0.0.1:8125",
+        "metrics_collection_interval": 10,
+        "metrics_aggregation_interval": 10
+      }%{ endif }
     }
   }
 }

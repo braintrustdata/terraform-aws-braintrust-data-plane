@@ -22,6 +22,11 @@ mock_provider "aws" {
   mock_resource "aws_launch_template" {
     defaults = { id = "lt-0123456789abcdef0" }
   }
+  mock_resource "aws_autoscaling_policy" {
+    defaults = {
+      arn = "arn:aws:autoscaling:us-east-1:123456789012:scalingPolicy:00000000-0000-0000-0000-000000000000:autoScalingGroupName/bt-automation:policyName/bt-automation"
+    }
+  }
 }
 
 variables {
@@ -143,6 +148,17 @@ run "automation_writer_nlb_routes_to_its_asg" {
 
   assert {
     condition = (
+      length(aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out) == 0 &&
+      length(aws_cloudwatch_metric_alarm.brainstore_automation_writer_executor_scale_out) == 0 &&
+      length(aws_autoscaling_policy.brainstore_automation_writer_queue_scale_in) == 0 &&
+      !contains(keys(local.brainstore_automation_writer_extra_env_vars), "BRAINSTORE_STATSD_ENDPOINT") &&
+      aws_autoscaling_group.brainstore_automation_writer[0].enabled_metrics == null
+    )
+    error_message = "Without queue autoscaling, automation writers must keep CPU and memory scaling and skip queue metrics and alarms."
+  }
+
+  assert {
+    condition = (
       aws_autoscaling_policy.brainstore_automation_writer_cpu_target[0].target_tracking_configuration[0].predefined_metric_specification[0].predefined_metric_type == "ASGAverageCPUUtilization" &&
       aws_autoscaling_policy.brainstore_automation_writer_memory_target[0].target_tracking_configuration[0].customized_metric_specification[0].namespace == "CWAgent" &&
       aws_autoscaling_policy.brainstore_automation_writer_memory_target[0].target_tracking_configuration[0].customized_metric_specification[0].metric_name == "MemoryUtilization" &&
@@ -153,6 +169,77 @@ run "automation_writer_nlb_routes_to_its_asg" {
       }])
     )
     error_message = "CPU must use the ASG average; memory must match the agent's ASG-only CWAgent/MemoryUtilization series."
+  }
+}
+
+# scripts/check-brainstore-autoscaling decodes this plan's user data to check
+# that the StatsD listener feeds the namespace and dimensions the alarms read.
+run "automation_writer_queue_autoscaling_renders_statsd" {
+  command = plan
+
+  module {
+    source = "./modules/brainstore-ec2"
+  }
+
+  variables {
+    automation_writer_queue_autoscaling = true
+  }
+}
+
+run "automation_writer_queue_autoscaling_replaces_resource_targets" {
+  command = apply
+
+  module {
+    source = "./modules/brainstore-ec2"
+  }
+
+  variables {
+    automation_writer_queue_autoscaling = true
+  }
+
+  assert {
+    condition = (
+      length(aws_autoscaling_policy.brainstore_automation_writer_cpu_target) == 0 &&
+      length(aws_autoscaling_policy.brainstore_automation_writer_memory_target) == 0
+    )
+    error_message = "Queue autoscaling must remove the CPU and memory target tracking policies so their scale-in cannot undo queue scale-out."
+  }
+
+  assert {
+    condition = (
+      local.brainstore_automation_writer_extra_env_vars["BRAINSTORE_AUTOMATION_QUEUE_METRICS"] == "cloudwatch" &&
+      local.brainstore_automation_writer_extra_env_vars["BRAINSTORE_STATSD_ENDPOINT"] == "127.0.0.1:8125" &&
+      !contains(keys(local.brainstore_writer_extra_env_vars), "BRAINSTORE_AUTOMATION_QUEUE_METRICS") &&
+      aws_autoscaling_group.brainstore_automation_writer[0].enabled_metrics == toset(["GroupInServiceInstances", "GroupDesiredCapacity", "GroupTotalInstances"])
+    )
+    error_message = "Queue autoscaling must publish automation writer queue metrics through StatsD and collect the ASG capacity metrics its alarms read."
+  }
+
+  assert {
+    condition = (
+      aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out[0].policy_type == "StepScaling" &&
+      aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out[0].adjustment_type == "PercentChangeInCapacity" &&
+      one(aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out[0].step_adjustment).metric_interval_lower_bound == "0" &&
+      one(aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out[0].step_adjustment).scaling_adjustment == 25 &&
+      aws_cloudwatch_metric_alarm.brainstore_automation_writer_queue_scale_out[0].alarm_actions == toset([aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out[0].arn]) &&
+      aws_cloudwatch_metric_alarm.brainstore_automation_writer_queue_scale_out[0].dimensions["AutoScalingGroupName"] == aws_autoscaling_group.brainstore_automation_writer[0].name &&
+      aws_cloudwatch_metric_alarm.brainstore_automation_writer_executor_scale_out[0].alarm_actions == toset([aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out[0].arn])
+    )
+    error_message = "Queue depth and executor saturation must both trigger the 25 percent scale-out policy for the automation writer ASG."
+  }
+
+  assert {
+    condition = (
+      aws_autoscaling_policy.brainstore_automation_writer_queue_scale_in[0].policy_type == "SimpleScaling" &&
+      aws_autoscaling_policy.brainstore_automation_writer_queue_scale_in[0].scaling_adjustment == -1 &&
+      aws_autoscaling_policy.brainstore_automation_writer_queue_scale_in[0].cooldown == 900 &&
+      aws_cloudwatch_metric_alarm.brainstore_automation_writer_queue_scale_in[0].alarm_actions == toset([aws_autoscaling_policy.brainstore_automation_writer_queue_scale_in[0].arn]) &&
+      strcontains(
+        one([for query in aws_cloudwatch_metric_alarm.brainstore_automation_writer_queue_scale_in[0].metric_query : query.expression if query.id == "headroom"]),
+        "AutoScalingGroupName = '${aws_autoscaling_group.brainstore_automation_writer[0].name}'"
+      )
+    )
+    error_message = "Low projected utilization must remove one automation writer at a time, reading headroom only from this ASG."
   }
 }
 
@@ -198,6 +285,8 @@ run "disabled_automation_writer_skips_instance_metadata" {
       length(aws_autoscaling_group.brainstore_automation_writer) == 0 &&
       length(aws_autoscaling_policy.brainstore_automation_writer_cpu_target) == 0 &&
       length(aws_autoscaling_policy.brainstore_automation_writer_memory_target) == 0 &&
+      length(aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out) == 0 &&
+      length(aws_autoscaling_policy.brainstore_automation_writer_queue_scale_in) == 0 &&
       length(aws_lb.brainstore_automation_writer) == 0 &&
       length(aws_lb_target_group.brainstore_automation_writer) == 0 &&
       length(aws_lb_listener.brainstore_automation_writer) == 0 &&
