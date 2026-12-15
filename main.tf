@@ -422,7 +422,8 @@ module "storage" {
   create_brainstore_s3_bucket                    = var.create_brainstore_s3_bucket
   existing_brainstore_s3_bucket_arn              = var.existing_brainstore_s3_bucket_arn
   brainstore_s3_bucket_retention_days            = var.brainstore_s3_bucket_retention_days
-  create_sandbox_filesystems_bucket              = local.create_sandbox_service
+  create_sandbox_filesystems_bucket              = local.create_sandbox_service && var.existing_sandbox_filesystems_bucket_arn == null
+  existing_sandbox_filesystems_bucket_arn        = var.existing_sandbox_filesystems_bucket_arn
   sandbox_checkpoint_retention_days              = var.sandbox_checkpoint_retention_days
   brainstore_locks_s3_path                       = var.brainstore_locks_s3_path
   s3_additional_allowed_origins                  = var.s3_additional_allowed_origins
@@ -687,10 +688,14 @@ module "sandbox_service" {
   authorized_security_groups = merge(var.sandbox_service_authorized_security_groups, {
     "Loop Runtime" = module.loop_runtime_ecs[0].task_security_group_id
   })
-  operator_role_arn                     = var.sandbox_service_operator_role_arn
-  checkpoint_bucket_id                  = module.storage.sandbox_filesystems_bucket_id
-  checkpoint_bucket_arn                 = module.storage.sandbox_filesystems_bucket_arn
-  checkpoint_bucket_kms_key_arn         = local.kms_key_arn
+  operator_role_arn     = var.sandbox_service_operator_role_arn
+  checkpoint_bucket_id  = module.storage.sandbox_filesystems_bucket_id
+  checkpoint_bucket_arn = module.storage.sandbox_filesystems_bucket_arn
+  checkpoint_bucket_kms_key_arn = (
+    var.existing_sandbox_filesystems_bucket_arn != null
+    ? var.existing_sandbox_filesystems_bucket_kms_key_arn
+    : local.kms_key_arn
+  )
   instance_types                        = var.sandbox_worker_instance_types
   permissions_boundary_arn              = var.permissions_boundary_arn
   log_retention_days                    = var.loop_runtime_log_retention_days

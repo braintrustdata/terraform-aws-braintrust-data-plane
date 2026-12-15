@@ -956,7 +956,39 @@ variable "sandbox_worker_instance_types" {
 variable "sandbox_checkpoint_retention_days" {
   type        = number
   default     = 14
-  description = "Days before Sandbox Service checkpoint objects expire. Shared base-image chunks are retained; expired checkpoints start a fresh sandbox."
+  description = "Days before Sandbox Service checkpoint objects expire. Shared base-image chunks are retained; expired checkpoints start a fresh sandbox. Applies only to a bucket this module creates."
+}
+
+variable "existing_sandbox_filesystems_bucket_arn" {
+  type        = string
+  description = "ARN of a Sandbox Service checkpoint bucket this module has never managed. Requires Loop Runtime and create_sandbox_service. The module then creates no checkpoint bucket and does not manage that bucket's encryption, ownership, policy, or lifecycle. Workers and the installer keep the URI s3://<bucket>/sandbox-filesystems; that URI is the checkpoint store identity. Setting this on a stack that already applied a module-created checkpoint bucket destroys that bucket. S3 refuses to delete a nonempty bucket, so the apply fails after the bucket's managed configuration is already gone."
+  default     = null
+
+  validation {
+    condition     = var.existing_sandbox_filesystems_bucket_arn == null || (var.enable_loop_runtime && var.create_sandbox_service)
+    error_message = "existing_sandbox_filesystems_bucket_arn requires enable_loop_runtime and create_sandbox_service, because that is when Sandbox Service uses the bucket."
+  }
+
+  validation {
+    condition     = var.existing_sandbox_filesystems_bucket_arn == null ? true : can(regex("^arn:aws[a-zA-Z-]*:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.existing_sandbox_filesystems_bucket_arn))
+    error_message = "existing_sandbox_filesystems_bucket_arn must be a valid S3 bucket ARN of the form arn:aws:s3:::<bucket-name>."
+  }
+}
+
+variable "existing_sandbox_filesystems_bucket_kms_key_arn" {
+  type        = string
+  description = "Optional ARN of the KMS key that encrypts the existing checkpoint bucket. When set, the Sandbox Service worker role is granted kms:Decrypt and kms:GenerateDataKey on this key, scoped to the bucket. Leave null when the bucket uses SSE-S3 (AES256); the worker role then gets no KMS permissions for it. Only valid together with existing_sandbox_filesystems_bucket_arn."
+  default     = null
+
+  validation {
+    condition     = var.existing_sandbox_filesystems_bucket_kms_key_arn == null || can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.existing_sandbox_filesystems_bucket_kms_key_arn))
+    error_message = "existing_sandbox_filesystems_bucket_kms_key_arn must be a complete KMS key ARN of the form arn:aws:kms:<region>:<account-id>:key/<key-id>. An empty string is not allowed."
+  }
+
+  validation {
+    condition     = var.existing_sandbox_filesystems_bucket_kms_key_arn == null || var.existing_sandbox_filesystems_bucket_arn != null
+    error_message = "existing_sandbox_filesystems_bucket_kms_key_arn requires existing_sandbox_filesystems_bucket_arn to be set."
+  }
 }
 
 variable "sandbox_service_operator_role_arn" {
