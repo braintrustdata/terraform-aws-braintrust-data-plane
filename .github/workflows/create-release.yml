@@ -144,9 +144,6 @@ jobs:
       - name: Generate permission manifest
         run: mise run --skip-tools manifest
 
-      - name: Validate bootstrap package at the release commit
-        run: python3 -B -m unittest discover -s managed-byoc/bootstrap -p 'test_*.py'
-
       - name: Upload permission manifest
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

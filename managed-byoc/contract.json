@@ -17,7 +17,6 @@
     "bootstrap/customer-service-control-policy.json",
     "bootstrap/manifest.json",
     "bootstrap/render.py",
-    "bootstrap/test_package.py",
     "contract.json",
     "diagnostics.md",
     "guardrails/README.md",

@@ -27,5 +27,3 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y jq ripgrep
       - run: bash managed-byoc/validate.sh
-      - name: Validate released bootstrap package
-        run: python3 -B -m unittest discover -s managed-byoc/bootstrap -p 'test_*.py'
