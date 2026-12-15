@@ -145,6 +145,10 @@ brainstore_automation_writer_max_capacity = 2
 
 Upgrading an enabled pool also triggers a rolling instance refresh to publish ASG-level memory metrics. Equal bounds prevent autoscaling growth, but the existing rolling refresh preferences can still temporarily double capacity to preserve availability, incurring additional EC2 costs during the rollout.
 
+### Scheduled jobs
+
+Automation, billing, and catchup each have a schedule. `enable_scheduled_jobs` defaults to true. Set it to false to keep the functions deployed and leave those three schedules disabled. The quarantine pruner schedule is unchanged.
+
 ### Organization access configuration
 
 Prefer ID-based organization access for new deployments:

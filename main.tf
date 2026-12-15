@@ -468,6 +468,7 @@ module "services" {
   # Billing usage telemetry
   disable_billing_telemetry_aggregation = var.disable_billing_telemetry_aggregation
   billing_telemetry_log_level           = var.billing_telemetry_log_level
+  enable_scheduled_jobs                 = var.enable_scheduled_jobs
 
   # Networking
   vpc_id = local.main_vpc_id
