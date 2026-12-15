@@ -1202,6 +1202,20 @@ resource "terraform_data" "external_iam_requirements" {
 # Cross-input checks for private mode that can't be variable validations, for the
 # same reason as above: modules/iam reads enable_private_dataplane, and the ALB
 # certificate, CloudFront certificate or WAF ACL are often created in the same apply.
+# Quarantine functions are created from objects in this bucket, so it has to be
+# in the deployment region. A check block would only warn. This fails the plan.
+# Nothing else depends on it, so the lookup does not delay IAM or the services.
+resource "terraform_data" "existing_code_bundle_bucket_region" {
+  count = var.create_code_bundle_s3_bucket ? 0 : 1
+
+  lifecycle {
+    precondition {
+      condition     = data.aws_s3_bucket.existing_code_bundle[0].bucket_region == data.aws_region.current.region
+      error_message = "The code bundle bucket is in ${data.aws_s3_bucket.existing_code_bundle[0].bucket_region}. It must be in ${data.aws_region.current.region}, because Lambda creates quarantine functions from it."
+    }
+  }
+}
+
 resource "terraform_data" "private_dataplane_requirements" {
   count = var.enable_private_dataplane ? 1 : 0
 

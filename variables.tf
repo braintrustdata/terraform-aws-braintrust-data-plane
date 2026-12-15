@@ -2314,7 +2314,7 @@ variable "create_code_bundle_s3_bucket" {
 
 variable "existing_code_bundle_s3_bucket_arn" {
   type        = string
-  description = "ARN of a code bundle S3 bucket this module has never managed, consumed when create_code_bundle_s3_bucket is false on a new stack's first apply. The bucket must be in the deployment region, because Lambda creates quarantine functions from it. An S3 bucket ARN has no region, so this module cannot check that. The bucket's lifecycle and CORS are owned by the caller, and it must allow the Braintrust origins. Pointing this at a bucket the module already created does not keep that bucket."
+  description = "ARN of a code bundle S3 bucket this module has never managed, consumed when create_code_bundle_s3_bucket is false on a new stack's first apply. The bucket must be in the deployment region, because Lambda creates quarantine functions from it. Terraform reads the bucket during plan and rejects it when it is in another region. The identity that runs Terraform needs permission to read the bucket and its region. The bucket's lifecycle and CORS are owned by the caller, and it must allow the Braintrust origins. Pointing this at a bucket the module already created does not keep that bucket."
   default     = null
 
   validation {

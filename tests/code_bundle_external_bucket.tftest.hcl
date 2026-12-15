@@ -31,6 +31,11 @@ run "module_owned_is_default" {
     condition     = var.existing_code_bundle_s3_bucket_arn == null
     error_message = "existing_code_bundle_s3_bucket_arn must default to null"
   }
+
+  assert {
+    condition     = length(data.aws_s3_bucket.existing_code_bundle) == 0
+    error_message = "A module-owned bucket must not be read back during plan."
+  }
 }
 
 # External mode: no bucket is created and identity is derived from the ARN.
@@ -45,6 +50,11 @@ run "external_bucket_mode_plans" {
   assert {
     condition     = output.code_bundle_s3_bucket_name == "external-code-bundle-bucket"
     error_message = "external code bundle bucket name must be derived from the provided ARN"
+  }
+
+  assert {
+    condition     = data.aws_s3_bucket.existing_code_bundle[0].bucket_region == data.aws_region.current.region
+    error_message = "The plan must accept a caller bucket in the deployment region."
   }
 }
 
@@ -140,6 +150,24 @@ run "rejects_code_bundle_cors_origins_for_external_bucket" {
   }
 
   expect_failures = [var.s3_code_bundle_additional_allowed_origins]
+}
+
+run "rejects_code_bundle_bucket_in_another_region" {
+  command = plan
+
+  variables {
+    create_code_bundle_s3_bucket       = false
+    existing_code_bundle_s3_bucket_arn = "arn:aws:s3:::external-code-bundle-bucket"
+  }
+
+  override_data {
+    target = data.aws_s3_bucket.existing_code_bundle
+    values = {
+      bucket_region = "us-west-2"
+    }
+  }
+
+  expect_failures = [terraform_data.existing_code_bundle_bucket_region]
 }
 
 run "allows_shared_cors_origins_for_external_bucket" {
