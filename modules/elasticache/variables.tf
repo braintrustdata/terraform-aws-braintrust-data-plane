@@ -59,7 +59,7 @@ variable "custom_security_group_ids" {
 
 variable "create_redis" {
   type        = bool
-  description = "Whether this module creates ElastiCache Redis (the default). Set to false to use an existing Redis endpoint via existing_redis_host and existing_redis_port. The module then creates no ElastiCache cluster, replication group, subnet group, security group, or ingress rules, and still stores redis://host:port in the Redis URL secret. Set this to false only on a new stack's first apply. Setting it to false on a stack that already applied the module Redis destroys that cluster. This module does not import an existing cluster and does not modify the existing Redis security group. Allow TCP 6379 from the security groups that call Redis (API, Brainstore, Lambda, and gateway)."
+  description = "Whether this module creates ElastiCache Redis (the default). Set to false to use an existing Redis endpoint via existing_redis_host and existing_redis_port. The module then creates no ElastiCache cluster, replication group, subnet group, security group, or ingress rules, and still stores redis://host:port in the Redis URL secret. Set this to false only on a new stack's first apply. Setting it to false on a stack that already applied the module Redis destroys that cluster. This module does not import an existing cluster and does not modify the existing Redis security group. Allow TCP on the existing Redis port from the API security group (API tasks and service Lambdas), the Brainstore instance security group, and the gateway task security group. When Loop is enabled, also allow the Loop Runtime task security group. When support shell access is enabled, also allow the remote support bastion security group."
   default     = true
 }
 

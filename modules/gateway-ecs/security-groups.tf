@@ -49,11 +49,8 @@ resource "aws_vpc_security_group_ingress_rule" "cache_allow_ingress_from_gateway
   ip_protocol                  = "tcp"
   referenced_security_group_id = aws_security_group.task.id
   description                  = "Allow inbound traffic from gateway tasks."
-
-  # count 0 still type-checks this argument. The task security group is only
-  # a stand-in when the rule is omitted; it is not applied.
-  security_group_id = var.manage_redis_ingress ? var.redis_security_group_id : aws_security_group.task.id
-  tags              = local.common_tags
+  security_group_id            = var.redis_security_group_id
+  tags                         = local.common_tags
 }
 
 moved {
