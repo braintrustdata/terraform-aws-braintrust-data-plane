@@ -15,24 +15,6 @@
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],
       "reason": "The background API container receives VOICE_SESSION_WS_BASE_URL and a 120-second stop timeout. The mock reports an update, but container_definitions is ForceNew in the AWS provider, so a live plan registers a new revision and rolls the background service."
-    },
-    {
-      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore",
-      "actions": ["update"],
-      "changed_attributes": ["user_data"],
-      "reason": "Install off-CPU profiling packages from the shared Brainstore EC2 startup script."
-    },
-    {
-      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore_fast_reader\\[0\\]",
-      "actions": ["update"],
-      "changed_attributes": ["user_data"],
-      "reason": "Install off-CPU profiling packages from the shared Brainstore EC2 startup script."
-    },
-    {
-      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore_writer\\[0\\]",
-      "actions": ["update"],
-      "changed_attributes": ["user_data"],
-      "reason": "Install off-CPU profiling packages from the shared Brainstore EC2 startup script."
     }
   ]
 }
