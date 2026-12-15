@@ -21,6 +21,7 @@ Each major version may include required configuration changes or a multi-step ap
 - [Migrating from v5 to v6](MIGRATION_V6.md)
 - [Migrating from v6 to v7](MIGRATION_V7.md)
 - [Migrating from v7 to v8](MIGRATION_V8.md)
+- [Migrating from v8 to v9](MIGRATION_V9.md)
 
 ### Brainstore and API upgrades
 
@@ -228,7 +229,7 @@ Managed IAM grants that bucket's ARN. A standalone `modules/iam` call does too, 
 
 The bucket ARN has no region. During plan, Terraform reads the bucket and rejects it when its region is not the deployment region. The identity that runs Terraform needs permission to read the bucket and its region.
 
-Do not set `create_code_bundle_s3_bucket = false` on a stack that omitted this input, or that previously set it to `true`. Both already have a module-managed bucket. Terraform destroys that bucket and its configuration. It removes the lifecycle, policy, encryption, versioning, CORS, and public access block first. S3 then refuses to delete a non-empty bucket, so the apply fails with those settings already gone and the objects still in the bucket. Passing that same bucket as `existing_code_bundle_s3_bucket_arn` does not keep it.
+Do not set `create_code_bundle_s3_bucket = false` on a stack that omitted this input, or that previously set it to `true`. Both already have a module-managed bucket. Terraform destroys that bucket and its configuration. It removes the lifecycle, policy, encryption, versioning, CORS, and public access block first. S3 then refuses to delete a non-empty bucket, so the apply fails with those settings already gone and the objects still in the bucket. Passing that same bucket as `existing_code_bundle_s3_bucket_arn` does not keep it. The address move and the downgrade warning are in [Migrating from v8 to v9](MIGRATION_V9.md).
 
 ## AI gateway
 
