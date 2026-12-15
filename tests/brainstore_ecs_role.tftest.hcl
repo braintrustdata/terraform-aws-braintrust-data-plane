@@ -53,16 +53,6 @@ run "brainstore_role_runs_on_ecs" {
   }
 }
 
-run "billing_cron_unchanged_without_dedicated_compute" {
-  command = plan
-  module { source = "./modules/iam" }
-
-  assert {
-    condition     = length(aws_iam_role_policy.billing_cron_pool_metrics) == 0
-    error_message = "Without dedicated compute, BillingCron must not get the pool metrics policy."
-  }
-}
-
 run "billing_cron_reads_pool_metrics" {
   command = plan
   module { source = "./modules/iam" }

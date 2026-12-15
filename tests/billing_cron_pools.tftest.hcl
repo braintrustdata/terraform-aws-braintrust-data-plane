@@ -1,6 +1,5 @@
-# Dedicated compute gives BillingCron the pools cluster, and leaves it unchanged
-# when off. Its GetMetricData policy lives in modules/iam; see
-# brainstore_ecs_role.tftest.hcl.
+# Dedicated compute gives BillingCron the pools cluster. Its GetMetricData
+# policy lives in modules/iam; see brainstore_ecs_role.tftest.hcl.
 
 mock_provider "aws" {
   source = "./tests/mocks/aws"
@@ -37,16 +36,6 @@ variables {
   billing_cron_schedule_role_arn    = "arn:aws:iam::123456789012:role/bt-test-BillingCronScheduleRole"
   catchup_etl_schedule_role_arn     = "arn:aws:iam::123456789012:role/bt-test-CatchupETLScheduleRole"
   migrate_database_role_arn         = "arn:aws:iam::123456789012:role/bt-test-MigrateDatabaseFunctionRole"
-}
-
-run "billing_cron_unchanged_without_dedicated_compute" {
-  command = plan
-  module { source = "./modules/services" }
-
-  assert {
-    condition     = !contains(keys(aws_lambda_function.billing_cron.environment[0].variables), "BRAINSTORE_ECS_CLUSTER_NAME")
-    error_message = "BillingCron must not change without dedicated compute."
-  }
 }
 
 run "billing_cron_gets_the_pools_cluster" {

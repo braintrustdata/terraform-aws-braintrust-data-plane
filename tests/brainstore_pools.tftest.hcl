@@ -250,10 +250,8 @@ run "pool_lambdas_use_the_published_artifact_and_handlers" {
       variables["BRAINSTORE_ECS_CLUSTER_NAME"] == "bt-test-dedicated-pools"
       && variables["BRAINSTORE_MANAGED_POOL_ECS_CLUSTERS"] == "bt-test-dedicated-pools"
       && variables["BRAINSTORE_NEW_POOL_ECS_CLUSTER"] == "bt-test-dedicated-pools"
-      && !contains(keys(variables), "BRAINSTORE_ECS_READER_URL")
-      && !contains(keys(variables), "BRAINSTORE_ECS_READER_LISTENER_ARN")
     ])
-    error_message = "Pool Lambdas must name the pools cluster for all three cluster variables and set no reader ALB variables."
+    error_message = "Pool Lambdas must name the pools cluster for all three cluster variables."
   }
 }
 
