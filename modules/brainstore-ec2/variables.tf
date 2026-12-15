@@ -130,6 +130,12 @@ variable "writer_instance_count" {
   default     = 1
 }
 
+variable "enable_writer_permit_autoscaling" {
+  type        = bool
+  description = "Enable queue- and permit-based autoscaling for the dedicated writer pool."
+  default     = false
+}
+
 variable "writer_instance_type" {
   type        = string
   description = "The instance type to use for the Brainstore writer nodes"
