@@ -153,7 +153,11 @@ cannot be tagged.
 
 ### Keep examples in sync with variables
 
-When adding, removing, or renaming variables in the root module's `variables.tf`, update the example `main.tf` files to reflect the change. All examples under `examples/` should remain valid and representative.
+Examples show a normal deployment. When you add, remove, or rename a root input that operators normally set, update the example `main.tf` files. That includes sizes, counts, domains, and the other knobs a standard configuration changes.
+
+A rare input that almost every deployment leaves at its default does not belong in the examples. `enable_scheduled_jobs` is one of these. Do not add it, or a similar escape hatch, to an example just because it exists.
+
+If an example already sets an input you remove or rename, update that example. Every example under `examples/` must still be valid.
 
 ### Account for managed BYOC capacity quotas
 

@@ -197,12 +197,12 @@ run "schedules_keep_the_rule_names_and_expressions" {
 
   assert {
     condition = (
-      aws_scheduler_schedule.automation_cron.state == "ENABLED"
-      && aws_scheduler_schedule.billing_cron.state == "ENABLED"
-      && aws_scheduler_schedule.catchup_etl.state == "ENABLED"
+      aws_scheduler_schedule.automation_cron.state == null
+      && aws_scheduler_schedule.billing_cron.state == null
+      && aws_scheduler_schedule.catchup_etl.state == null
       && aws_scheduler_schedule.quarantine_pruner[0].state == "ENABLED"
     )
-    error_message = "The data-plane schedules and the pruner schedule must be enabled unless enable_scheduled_jobs is false."
+    error_message = "The data-plane schedules must leave state unset unless enable_scheduled_jobs is false. The pruner schedule stays enabled."
   }
 
   assert {
