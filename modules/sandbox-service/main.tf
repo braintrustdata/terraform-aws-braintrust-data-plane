@@ -24,6 +24,8 @@ locals {
     image                 = "public.ecr.aws/braintrust/sandbox-service:${local.version_tag}"
     replicas              = 1
     filesystemRetention   = true
+    # Repository toolchains and Bazel use the guest home on the root disk.
+    rootDiskSizeGiB        = 32
     checkpointStore       = "s3://${var.checkpoint_bucket_id}/sandbox-filesystems"
     workerEnv             = [{ name = "AWS_REGION", value = data.aws_region.current.region }]
     workerNodeReaderGroup = "braintrust:sandbox-worker-node-readers"
