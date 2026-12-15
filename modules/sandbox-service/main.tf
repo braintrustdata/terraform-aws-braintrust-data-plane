@@ -9,7 +9,7 @@ locals {
   # lock_versions records the guest's digest for the same release.
   versions      = jsondecode(file("${path.module}/VERSIONS.json"))
   version_tag   = local.versions["sandbox-service"]
-  chart_version = can(regex("^[0-9a-f]{40}(-x86_64|-aarch64)?$", local.version_tag)) ? "0.1.0-${substr(local.version_tag, 0, 40)}" : trimprefix(local.version_tag, "v")
+  chart_version = lookup(local.versions, "sandbox-service-chart", can(regex("^[0-9a-f]{40}(-x86_64|-aarch64)?$", local.version_tag)) ? "0.1.0-${substr(local.version_tag, 0, 40)}" : trimprefix(local.version_tag, "v"))
   sandbox_image = "public.ecr.aws/braintrust/codex-runtime@${local.versions["codex-runtime"]}"
   # Installer tooling pins, matching the GKE module's VERSIONS.json convention.
   installer_versions = jsondecode(file("${path.module}/installer/VERSIONS.json"))
