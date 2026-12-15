@@ -9,6 +9,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parent
+# SHA-256 of the template blueprint without Metadata, Description and the managed
+# policy documents, as compact JSON with sorted keys.
+FORMAT_V1_SKELETON_SHA256 = "b34b19c4debf7708b30fc95ddb6689e66e2113cfa9d1d67cabc51e0b31e6eab6"
 spec = importlib.util.spec_from_file_location("bootstrap_renderer", ROOT / "render.py")
 renderer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(renderer)
@@ -109,6 +112,25 @@ class BootstrapPackageTests(unittest.TestCase):
                     self.assertEqual(resources[name]["UpdateReplacePolicy"], "Retain")
                 self.assertEqual(template["Outputs"]["AwsAccountId"]["Value"], {"Ref": "AWS::AccountId"})
                 self.assertNotIn(b"<ACCOUNT_ID>", files["cloudformation.template.json"])
+
+    def test_format_v1_changes_only_policy_documents(self):
+        # Outpost accepts a format v1 release only when the template outside the
+        # managed policy documents is unchanged. Do not update this digest for an
+        # ordinary release: a change to roles, trust, storage, parameters,
+        # conditions or outputs needs a new package format.
+        template = json.loads((ROOT / "cloudformation.template.json").read_bytes())
+        template.pop("Metadata", None)
+        template.pop("Description", None)
+        policies = [value for value in template["Resources"].values() if value["Type"] == "AWS::IAM::ManagedPolicy"]
+        self.assertEqual(len(policies), 11)
+        for policy in policies:
+            del policy["Properties"]["PolicyDocument"]
+        skeleton = json.dumps(template, sort_keys=True, separators=(",", ":")).encode()
+        self.assertEqual(
+            hashlib.sha256(skeleton).hexdigest(),
+            FORMAT_V1_SKELETON_SHA256,
+            "The template changed outside its managed policy documents. Format v1 cannot carry that change.",
+        )
 
     def test_source_corruption_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:

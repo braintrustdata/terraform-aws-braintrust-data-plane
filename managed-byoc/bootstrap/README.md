@@ -20,6 +20,22 @@ Outpost. The renderer writes the complete CloudFormation template and reference
 SCP; it does not call AWS. Outpost supplies the customer-specific instructions,
 CloudFormation parameters, and registration workflow.
 
+`DIAGNOSTICS_PRINCIPAL_ARN` is a required input that has no marker in either
+blueprint. The template installs the closed Diagnostics trust policy. The input
+names the principal in the
+[active trust policy](../trust-policies/diagnostics-active-trust-policy.json),
+which Outpost applies to the Diagnostics role only for an approved, time-limited
+activation.
+
+## What a release can change
+
+Package format v1 carries permission changes only: the policy documents of the
+eleven managed policies in the template, and the reference SCP. Roles, trust
+relationships, storage, parameters, conditions and outputs are fixed. Outpost
+does not offer a release that changes them, and `test_package.py` fails when the
+template changes outside its policy documents. Such a change needs a new package
+format.
+
 For an upgrade, use Outpost's upgrade package for the existing stack. Preserve
 the stack name, resource identities, backend locations, and existing parameter
 values. Review a CloudFormation change set before execution. Applying a module
