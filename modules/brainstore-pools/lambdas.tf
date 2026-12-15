@@ -228,7 +228,7 @@ resource "aws_lambda_invocation" "pool_sync_retry" {
     replace_triggered_by = [aws_lambda_invocation.pool_sync_rollout]
     postcondition {
       condition     = try(length(jsondecode(self.result).pending_pools) == 0, false)
-      error_message = "Brainstore pool sync did not complete; API deployment is blocked."
+      error_message = "Brainstore pool sync did not complete; API deployment is blocked. Once the pools finish rolling out, rerun the sync with `terraform apply -replace='module.brainstore_pools[0].aws_lambda_invocation.pool_sync_rollout'`."
     }
   }
 }
