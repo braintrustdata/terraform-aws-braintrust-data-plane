@@ -136,9 +136,14 @@ locals {
   internal_observability_api_key_secret_arn     = local.create_internal_observability_secret ? aws_secretsmanager_secret.internal_observability_api_key[0].arn : ""
   internal_observability_api_key_secret_version = local.create_internal_observability_secret ? aws_secretsmanager_secret_version.internal_observability_api_key[0].version_id : ""
 
-  create_ingress                 = !var.use_deployment_mode_external_eks && !var.enable_private_dataplane
-  api_url                        = var.enable_private_dataplane ? (var.braintrust_api_alb_custom_domain == null ? null : "https://${var.braintrust_api_alb_custom_domain}") : (local.create_ingress ? module.ingress[0].api_url : null)
-  voice_session_ws_base_url      = var.enable_voice_sessions ? replace(var.custom_domain != null ? "https://${var.custom_domain}" : local.api_url, "https://", "wss://") : null
+  create_ingress = !var.use_deployment_mode_external_eks && !var.enable_private_dataplane
+  api_url        = var.enable_private_dataplane ? (var.braintrust_api_alb_custom_domain == null ? null : "https://${var.braintrust_api_alb_custom_domain}") : (local.create_ingress ? module.ingress[0].api_url : null)
+  enable_voice_sessions = (
+    coalesce(var.enable_voice_sessions, !var.use_deployment_mode_external_eks && var.braintrust_api_version_override == null)
+    # Let private_dataplane_requirements report a missing customer domain.
+    && !(var.enable_private_dataplane && var.braintrust_api_alb_custom_domain == null)
+  )
+  voice_session_ws_base_url      = local.enable_voice_sessions ? replace(var.custom_domain != null ? "https://${var.custom_domain}" : local.api_url, "https://", "wss://") : null
   internal_api_url               = local.create_ecs_api ? (var.enable_private_dataplane ? module.api_ecs[0].internal_url : module.api_ecs[0].http_url) : null
   api_ecs_url_ssm_parameter_name = "/braintrust/${var.deployment_name}/ecs-api-url"
 
@@ -205,6 +210,9 @@ locals {
   # Internal-only. Validation rejects external EKS, so the burst readers always
   # run next to the ECS API.
   enable_brainstore_burst_readers = local.create_ecs_api && var.enable_brainstore_burst_readers
+  # Internal-only. Validation rejects external EKS, so the pools always run next
+  # to the ECS API.
+  enable_brainstore_dedicated_compute = local.create_ecs_api && var.enable_brainstore_dedicated_compute
   brainstore_version = (
     var.brainstore_version_override != null && var.brainstore_version_override != ""
     ? var.brainstore_version_override
@@ -435,6 +443,7 @@ module "services" {
 
   deployment_name             = var.deployment_name
   lambda_version_tag_override = local.lambda_version_tag
+  invoke_database_migrations  = var.invoke_database_migrations
 
   # Telemetry
   monitoring_telemetry = var.monitoring_telemetry
@@ -830,7 +839,7 @@ module "api_ecs" {
   deployment_name      = var.deployment_name
   api_version_override = local.api_version_tag
 
-  enable_voice_sessions     = var.enable_voice_sessions
+  enable_voice_sessions     = local.enable_voice_sessions
   voice_session_ws_base_url = local.voice_session_ws_base_url
 
   # Telemetry
@@ -987,7 +996,6 @@ module "ingress" {
   gateway_alb_arn                       = module.gateway_alb[0].gateway_alb_arn
   gateway_alb_dns_name                  = trimprefix(module.gateway_ecs[0].gateway_url, "http://")
   gateway_cloudfront_ingress_rule_id    = module.gateway_alb[0].gateway_cloudfront_vpc_origin_ingress_rule_id
-  enable_voice_sessions                 = var.enable_voice_sessions
   api_ecs_alb_arn                       = module.api_ecs[0].alb_arn
   api_ecs_alb_domain                    = module.api_ecs[0].alb_domain
   api_ecs_alb_https_enabled             = module.api_ecs[0].alb_https_enabled
@@ -1033,7 +1041,7 @@ module "iam" {
   enable_quarantine_vpc             = var.enable_quarantine_vpc
   enable_quarantine_pruner          = var.enable_quarantine_pruner
   enable_brainstore_ec2_ssm         = var.enable_brainstore_ec2_ssm
-  enable_brainstore_ecs             = local.enable_brainstore_burst_readers
+  enable_brainstore_ecs             = local.enable_brainstore_burst_readers || local.enable_brainstore_dedicated_compute
   brainstore_enable_export          = var.brainstore_enable_export
   api_ecs_enable_execute_command    = var.api_ecs_enable_execute_command
   internal_observability_enabled    = local.create_internal_observability_secret
@@ -1191,6 +1199,10 @@ resource "terraform_data" "external_iam_requirements" {
       condition     = !var.enable_brainstore_burst_readers
       error_message = "create_iam = false doesn't support enable_brainstore_burst_readers. Brainstore on ECS creates its own IAM and needs ECS trust on the Brainstore role."
     }
+    precondition {
+      condition     = !var.enable_brainstore_dedicated_compute
+      error_message = "create_iam = false doesn't support enable_brainstore_dedicated_compute. Brainstore on ECS creates its own IAM and needs ECS trust on the Brainstore role."
+    }
   }
 }
 
@@ -1255,8 +1267,8 @@ module "brainstore" {
   database_host                                 = local.postgres_host
   database_port                                 = module.database.postgres_database_port
   database_secret_arn                           = local.postgres_credentials_secret_arn
-  function_secret_arn                           = local.function_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.function_keyring_secret_arn
-  service_token_secret_arn                      = local.service_token_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.service_token_keyring_secret_arn
+  function_secret_arn                           = local.function_secret_arn
+  service_token_secret_arn                      = local.service_token_secret_arn
   custom_ca_bundle_secret_arn                   = var.custom_ca_bundle_secret_arn
   brainstore_s3_bucket_arn                      = module.storage.brainstore_bucket_arn
   lambda_responses_s3_bucket_arn                = module.storage.lambda_responses_bucket_arn
@@ -1348,8 +1360,8 @@ module "brainstore_burst_readers" {
   database_url_secret_version_id = local.database_url_secret_version_id
   redis_url_secret_arn           = module.redis.redis_url_secret_arn
   redis_url_secret_version_id    = module.redis.redis_url_secret_version_id
-  function_secret_arn            = local.function_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.function_keyring_secret_arn
-  service_token_secret_arn       = local.service_token_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.service_token_keyring_secret_arn
+  function_secret_arn            = local.function_secret_arn
+  service_token_secret_arn       = local.service_token_secret_arn
   license_key_secret_arn         = local.brainstore_license_key_secret_arn
   license_key_secret_version     = local.brainstore_license_key_secret_version
   license_key_kms_key_arn        = local.brainstore_license_key_kms_key_arn
@@ -1361,6 +1373,62 @@ module "brainstore_burst_readers" {
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
   internal_observability_env_name               = var.internal_observability_env_name
   internal_observability_region                 = var.internal_observability_region
+
+  custom_tags = local.all_custom_tags
+}
+
+# Teardown: the API creates each pool's ECS service (brainstore-reader-*),
+# bstr-* target group and listener rule outside Terraform. Turning the flag off
+# or destroying the deployment fails while pool services remain: AWS won't
+# delete a capacity provider a service uses, or a cluster with services. Delete
+# the pools through the API first. If that isn't possible, delete the services
+# in the <deployment>-dedicated-pools cluster with
+# `aws ecs delete-service --force`, then delete the bstr-* target groups the
+# ALB teardown leaves behind.
+module "brainstore_pools" {
+  source = "./modules/brainstore-pools"
+  count  = local.enable_brainstore_dedicated_compute ? 1 : 0
+
+  deployment_name          = var.deployment_name
+  kms_key_arn              = local.kms_key_arn
+  permissions_boundary_arn = var.permissions_boundary_arn
+  max_instances_per_size   = var.brainstore_dedicated_compute_max_instances_per_size
+  alb_count                = var.brainstore_dedicated_compute_alb_count
+  # The name comes from the ARN output so that the host instance profile waits for
+  # the role's policies, including the ECS container instance attachment. The
+  # role_names output carries no readiness edge.
+  brainstore_iam_role_name = regex("[^/]+$", module.iam.brainstore_role_arn)
+  brainstore_iam_role_arn  = module.iam.brainstore_role_arn
+
+  vpc_id             = local.main_vpc_id
+  private_subnet_ids = local.main_vpc_private_subnet_ids
+  authorized_security_groups = {
+    "API" = module.services_common.api_security_group_id
+  }
+  brainstore_instance_security_group_id = module.services_common.brainstore_instance_security_group_id
+
+  brainstore_version             = local.brainstore_version
+  braintrust_api_url             = local.internal_api_url
+  monitoring_telemetry           = var.monitoring_telemetry
+  skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
+  extra_env_vars                 = var.brainstore_extra_env_vars
+
+  brainstore_s3_bucket_arn       = module.storage.brainstore_bucket_arn
+  lambda_responses_s3_bucket_arn = module.storage.lambda_responses_bucket_arn
+  code_bundle_s3_bucket_arn      = module.storage.code_bundle_bucket_arn
+  locks_s3_path                  = var.brainstore_locks_s3_path
+
+  database_url_secret_arn        = local.database_url_secret_arn
+  database_url_secret_version_id = local.database_url_secret_version_id
+  redis_url_secret_arn           = module.redis.redis_url_secret_arn
+  redis_url_secret_version_id    = module.redis.redis_url_secret_version_id
+  function_secret_arn            = local.function_secret_arn
+  service_token_secret_arn       = local.service_token_secret_arn
+  license_key_secret_arn         = local.brainstore_license_key_secret_arn
+  license_key_secret_version     = local.brainstore_license_key_secret_version
+  license_key_kms_key_arn        = local.brainstore_license_key_kms_key_arn
+  custom_ca_bundle_secret_arn    = var.custom_ca_bundle_secret_arn
+  custom_ca_bundle_kms_key_arn   = var.custom_ca_bundle_kms_key_arn
 
   custom_tags = local.all_custom_tags
 }
