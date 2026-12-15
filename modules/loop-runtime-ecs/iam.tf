@@ -206,10 +206,11 @@ resource "aws_iam_role_policy" "kms_access" {
   role = aws_iam_role.task.id
 
   lifecycle {
+    # try() covers Terraform 1.10 and 1.11, which evaluate both sides of || and &&.
     precondition {
-      condition = var.code_bundle_s3_bucket_kms_key_arn == null || (
-        can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.code_bundle_s3_bucket_kms_key_arn)) &&
-        split(":", var.code_bundle_s3_bucket_kms_key_arn)[3] == data.aws_region.current.region
+      condition = var.code_bundle_s3_bucket_kms_key_arn == null || try(
+        can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.code_bundle_s3_bucket_kms_key_arn)) && split(":", var.code_bundle_s3_bucket_kms_key_arn)[3] == data.aws_region.current.region,
+        false
       )
       error_message = "code_bundle_s3_bucket_kms_key_arn must be a KMS key in this deployment's region. The code bundle bucket must be in that region too, because Lambda creates quarantine functions from it."
     }
