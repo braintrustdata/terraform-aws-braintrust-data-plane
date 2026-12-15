@@ -15,7 +15,7 @@ plane may serve multiple teams. Unrelated workloads belong in other accounts.
 | To review | Read |
 | --- | --- |
 | Role capabilities and trust limits | This page |
-| Released bootstrap template and offline rendering | [Bootstrap package](bootstrap/README.md) |
+| Released bootstrap template and reference SCP | [Bootstrap package](bootstrap/README.md) |
 | Policy attachments, IAM delegation, names, and inputs | [Policy guide](policies/README.md) |
 | Principals, session attribution, and trust | [Trust guide](trust-policies/README.md) |
 | Organization controls | [Guardrail guide](guardrails/README.md) |
