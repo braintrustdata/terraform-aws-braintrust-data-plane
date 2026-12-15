@@ -34,8 +34,9 @@ module "braintrust-data-plane" {
   # btql_audit_logs_strict_org_ids      = []
   # btql_audit_logs_best_effort_org_ids = []
 
-  # The optional Loop runtime is disabled by default.
-  enable_voice_sessions  = false
+  # Hosted voice sessions are enabled by default.
+  # enable_voice_sessions = false
+
   enable_loop_runtime    = false
   enable_sandbox_service = true
   # Use a dedicated KMS key with a compatible Loop runtime to preserve the sandbox CA across restores.

@@ -29,6 +29,20 @@ run "rejects_whitespace_quarantine_proxy_url" {
   ]
 }
 
+run "rejects_brainstore_dedicated_compute_with_external_eks" {
+  command = plan
+
+  variables {
+    use_deployment_mode_external_eks    = true
+    enable_eks_pod_identity             = true
+    enable_brainstore_dedicated_compute = true
+  }
+
+  expect_failures = [
+    var.enable_brainstore_dedicated_compute,
+  ]
+}
+
 run "rejects_brainstore_burst_readers_with_external_eks" {
   command = plan
 
@@ -109,5 +123,75 @@ run "rejects_invalid_cloudwatch_retention" {
 
   expect_failures = [
     var.main_vpc_flow_log,
+  ]
+}
+
+run "rejects_existing_redis_without_host" {
+  command = plan
+
+  variables {
+    create_redis        = false
+    existing_redis_host = null
+    existing_redis_port = 6379
+  }
+
+  expect_failures = [
+    var.existing_redis_host,
+  ]
+}
+
+run "rejects_existing_redis_host_when_module_creates_redis" {
+  command = plan
+
+  variables {
+    create_redis        = true
+    existing_redis_host = "redis.example.internal"
+  }
+
+  expect_failures = [
+    var.existing_redis_host,
+  ]
+}
+
+run "rejects_existing_redis_port_when_module_creates_redis" {
+  command = plan
+
+  variables {
+    create_redis        = true
+    existing_redis_port = 6379
+  }
+
+  expect_failures = [
+    var.existing_redis_port,
+  ]
+}
+
+run "rejects_replication_group_with_existing_redis" {
+  command = plan
+
+  variables {
+    create_redis                = false
+    existing_redis_host         = "redis.example.internal"
+    existing_redis_port         = 6379
+    use_redis_replication_group = true
+  }
+
+  expect_failures = [
+    var.use_redis_replication_group,
+  ]
+}
+
+run "rejects_subnet_group_with_existing_redis" {
+  command = plan
+
+  variables {
+    create_redis                           = false
+    existing_redis_host                    = "redis.example.internal"
+    existing_redis_port                    = 6379
+    existing_elasticache_subnet_group_name = "shared-redis-subnets"
+  }
+
+  expect_failures = [
+    var.existing_elasticache_subnet_group_name,
   ]
 }

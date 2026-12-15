@@ -1,28 +1,34 @@
 output "redis_endpoint" {
-  value = local.create_legacy_redis_cluster ? aws_elasticache_cluster.main[0].cache_nodes[0].address : aws_elasticache_replication_group.main[0].primary_endpoint_address
+  value = var.create_redis ? (
+    local.create_legacy_redis_cluster ? aws_elasticache_cluster.main[0].cache_nodes[0].address : aws_elasticache_replication_group.main[0].primary_endpoint_address
+  ) : var.existing_redis_host
 }
 
 output "redis_port" {
-  value       = local.create_legacy_redis_cluster ? aws_elasticache_cluster.main[0].cache_nodes[0].port : aws_elasticache_replication_group.main[0].port
-  description = "Redis port"
+  value = var.create_redis ? (
+    local.create_legacy_redis_cluster ? aws_elasticache_cluster.main[0].cache_nodes[0].port : aws_elasticache_replication_group.main[0].port
+  ) : var.existing_redis_port
+  description = "Redis port. The existing endpoint's port when create_redis is false."
 }
 
 output "redis_arn" {
-  value       = local.create_legacy_redis_cluster ? aws_elasticache_cluster.main[0].arn : aws_elasticache_replication_group.main[0].arn
-  description = "Redis ARN"
+  value = var.create_redis ? (
+    local.create_legacy_redis_cluster ? aws_elasticache_cluster.main[0].arn : aws_elasticache_replication_group.main[0].arn
+  ) : null
+  description = "ARN of the module Redis cluster or replication group, or null when create_redis is false."
 }
 
 output "monitoring_target" {
-  description = "ElastiCache target identifiers for CloudWatch monitoring."
-  value = {
+  description = "ElastiCache target identifiers for CloudWatch monitoring, or null when create_redis is false."
+  value = var.create_redis ? {
     cache_cluster_id = local.create_legacy_redis_cluster ? aws_elasticache_cluster.main[0].cluster_id : one(aws_elasticache_replication_group.main[0].member_clusters)
     cache_node_id    = "0001"
-  }
+  } : null
 }
 
 output "redis_security_group_id" {
-  value       = local.elasticache_security_group_ids[0]
-  description = "The ID of the first security group for the Elasticache instance"
+  value       = var.create_redis ? local.elasticache_security_group_ids[0] : null
+  description = "ID of the module Redis security group, or null when create_redis is false. This module does not manage an existing Redis security group."
 }
 
 output "redis_url_secret_arn" {

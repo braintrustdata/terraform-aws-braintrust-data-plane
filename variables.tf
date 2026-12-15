@@ -641,21 +641,77 @@ variable "DANGER_disable_database_deletion_protection" {
 }
 
 ## Redis
+variable "create_redis" {
+  type        = bool
+  description = "Whether this module creates and manages ElastiCache Redis (the default). Set to false to use an existing Redis endpoint for cache and Brainstore transaction ids via existing_redis_host and existing_redis_port. The module then creates no ElastiCache cluster, replication group, subnet group, security group, or ingress rules. It still stores redis://host:port in the Redis URL secret so API, gateway, Brainstore, and Lambda clients keep one connection string. This module does not modify the existing Redis security group. Allow TCP on existing_redis_port from api_security_group_id (API tasks and service Lambdas), brainstore_security_group_id, and gateway_task_security_group_id. When Loop is enabled, also allow the Loop Runtime task security group. When support shell access is enabled, also allow remote_support_security_group_id. Set this to false only on a new stack's first apply. Setting it to false on a stack that already applied the module Redis destroys that cluster. This module does not import an existing cluster."
+  default     = true
+}
+
+variable "existing_redis_host" {
+  type        = string
+  description = "Hostname of an existing Redis endpoint when create_redis is false. No scheme and no port. The caller owns the endpoint; this module only stores redis://host:port in the Redis URL secret. Must be null when create_redis is true."
+  default     = null
+
+  validation {
+    condition     = var.create_redis ? var.existing_redis_host == null : var.existing_redis_host != null
+    error_message = "existing_redis_host is required when create_redis is false, and must be null when create_redis is true."
+  }
+
+  validation {
+    condition = var.existing_redis_host == null || (
+      trimspace(var.existing_redis_host) == var.existing_redis_host &&
+      length(var.existing_redis_host) <= 253 &&
+      can(regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$", var.existing_redis_host))
+    )
+    error_message = "existing_redis_host must be a hostname with no scheme and no port."
+  }
+}
+
+variable "existing_redis_port" {
+  type        = number
+  description = "Port of an existing Redis endpoint when create_redis is false. An integer from 1 to 65535. Must be null when create_redis is true."
+  default     = null
+
+  validation {
+    condition     = var.create_redis ? var.existing_redis_port == null : var.existing_redis_port != null
+    error_message = "existing_redis_port is required when create_redis is false, and must be null when create_redis is true."
+  }
+
+  validation {
+    condition = var.existing_redis_port == null || (
+      var.existing_redis_port >= 1 &&
+      var.existing_redis_port <= 65535 &&
+      var.existing_redis_port == floor(var.existing_redis_port)
+    )
+    error_message = "existing_redis_port must be an integer from 1 to 65535."
+  }
+}
+
 variable "existing_elasticache_subnet_group_name" {
   type        = string
   default     = null
-  description = "Existing ElastiCache subnet group name to use for either Redis mode. Must belong to the data plane VPC. When null, the module creates a subnet group from the private subnets. Changing the subnet group name on an existing Redis deployment replaces Redis."
+  description = "Existing ElastiCache subnet group name to use for either Redis mode. Must belong to the data plane VPC. When null, the module creates a subnet group from the private subnets. Changing the subnet group name on an existing Redis deployment replaces Redis. Must be null when create_redis is false."
 
   validation {
     condition     = var.existing_elasticache_subnet_group_name == null ? true : trimspace(var.existing_elasticache_subnet_group_name) != ""
     error_message = "existing_elasticache_subnet_group_name must be null or a non-empty subnet group name."
   }
+
+  validation {
+    condition     = var.create_redis || var.existing_elasticache_subnet_group_name == null
+    error_message = "existing_elasticache_subnet_group_name must be null when create_redis is false."
+  }
 }
 
 variable "use_redis_replication_group" {
-  description = "Use an ElastiCache replication group instead of the legacy single-node ElastiCache cluster. Existing deployments should leave this false until following the documented Redis migration procedure."
+  description = "Use an ElastiCache replication group instead of the legacy single-node ElastiCache cluster. Existing deployments should leave this false until following the documented Redis migration procedure. Must be false when create_redis is false. An existing Redis endpoint is a plaintext redis://host:port URL."
   type        = bool
   default     = false
+
+  validation {
+    condition     = var.create_redis || !var.use_redis_replication_group
+    error_message = "use_redis_replication_group must be false when create_redis is false. An existing Redis endpoint is a plaintext redis://host:port URL."
+  }
 }
 
 variable "redis_instance_type" {
@@ -907,6 +963,44 @@ variable "url_security_allow_cidrs" {
   description = "Optional comma-separated CIDR ranges that Braintrust backend URL-security validation may allow even if private or reserved. Hard-blocked metadata, link-local, multicast, unspecified, and future-use ranges remain blocked."
   type        = string
   default     = ""
+}
+
+variable "enable_brainstore_dedicated_compute" {
+  type        = bool
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Not supported with external EKS or create_iam = false. Terraform doesn't track the pools the API creates, so delete every pool before setting this back to false or destroying the deployment. Otherwise the apply fails, because AWS won't delete the pools cluster or its capacity providers while pool services remain."
+  default     = false
+
+  validation {
+    condition     = !var.enable_brainstore_dedicated_compute || !var.use_deployment_mode_external_eks
+    error_message = "enable_brainstore_dedicated_compute is not supported with use_deployment_mode_external_eks = true."
+  }
+
+  validation {
+    condition     = !var.enable_brainstore_dedicated_compute || var.override_brainstore_iam_role_trust_policy == null
+    error_message = "enable_brainstore_dedicated_compute is not supported with override_brainstore_iam_role_trust_policy: the pool reader ECS tasks must be able to assume the Brainstore role."
+  }
+}
+
+variable "brainstore_dedicated_compute_max_instances_per_size" {
+  type        = number
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Maximum hosts in each pool size ASG."
+  default     = 8
+
+  validation {
+    condition     = var.brainstore_dedicated_compute_max_instances_per_size >= 1
+    error_message = "brainstore_dedicated_compute_max_instances_per_size must be at least 1."
+  }
+}
+
+variable "brainstore_dedicated_compute_alb_count" {
+  type        = number
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Number of internal pool ALBs, each holding about 99 pools. Lowering it deletes the highest-numbered ALBs and the pool routes on them."
+  default     = 1
+
+  validation {
+    condition     = var.brainstore_dedicated_compute_alb_count >= 1 && var.brainstore_dedicated_compute_alb_count <= 99 && floor(var.brainstore_dedicated_compute_alb_count) == var.brainstore_dedicated_compute_alb_count
+    error_message = "brainstore_dedicated_compute_alb_count must be a whole number from 1 to 99."
+  }
 }
 
 variable "enable_loop_runtime" {
@@ -1292,12 +1386,24 @@ variable "enable_private_dataplane" {
 
 variable "enable_voice_sessions" {
   type        = bool
-  description = "Enable hosted voice session creation and WebSocket connections on the background API ECS pool. Requires data plane release version 2.24.0 or later. Not supported with external EKS."
-  default     = false
+  description = "Enable hosted voice session creation and WebSocket connections on the background API ECS pool. Defaults to enabled, except with external EKS, which does not support it, or when braintrust_api_version_override is set. Requires API version 2.24.0 or later."
+  default     = null
 
   validation {
-    condition     = !var.enable_voice_sessions || !var.use_deployment_mode_external_eks
+    condition     = var.enable_voice_sessions != true || !var.use_deployment_mode_external_eks
     error_message = "This module does not configure hosted voice for external EKS."
+  }
+
+  # Older images lack the voice routes and the VoiceSlotUtilizationPercent metric.
+  # A scale-in-enabled target tracking policy without data blocks background scale-in.
+  # Tags that are not vX.Y versions, such as commit SHAs, are not checked.
+  validation {
+    condition = var.enable_voice_sessions != true || try(
+      tonumber(regex("^v?([0-9]+)\\.([0-9]+)\\.", var.braintrust_api_version_override)[0]) * 1000
+      + tonumber(regex("^v?([0-9]+)\\.([0-9]+)\\.", var.braintrust_api_version_override)[1]) >= 2024,
+      true
+    )
+    error_message = "Hosted voice requires API v2.24.0 or later. Upgrade braintrust_api_version_override or set enable_voice_sessions = false."
   }
 }
 

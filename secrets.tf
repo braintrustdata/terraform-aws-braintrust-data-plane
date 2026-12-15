@@ -15,6 +15,9 @@ locals {
   service_token_keyring_secret_arn = try(var.service_token_secret_keys.secret_arn, null)
   function_secret_key              = !var.use_deployment_mode_external_eks && var.function_secret_keys != null ? data.aws_secretsmanager_secret_version.function_secret_keys[0].secret_string : module.services_common.function_tools_secret_key
   service_token_secret_key         = !var.use_deployment_mode_external_eks && var.service_token_secret_keys != null ? data.aws_secretsmanager_secret_version.service_token_secret_keys[0].secret_string : module.services_common.function_tools_secret_key
+  # The secrets that hold those keys, for consumers that inject them by ARN.
+  function_secret_arn      = local.function_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.function_keyring_secret_arn
+  service_token_secret_arn = local.service_token_keyring_secret_arn == null ? module.services_common.function_tools_secret_arn : local.service_token_keyring_secret_arn
 }
 
 resource "aws_secretsmanager_secret" "database_url_override" {

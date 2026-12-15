@@ -176,7 +176,6 @@ variable "enable_scheduled_jobs" {
   default     = true
 }
 
-
 variable "kms_key_arn" {
   description = "KMS key ARN to use for encrypting resources. If not provided, the default AWS managed key is used. DO NOT change this after deployment. If you do, prior S3 objects will no longer be readable."
   type        = string

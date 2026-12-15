@@ -120,7 +120,7 @@ output "rds_security_group_id" {
 
 output "redis_security_group_id" {
   value       = module.redis.redis_security_group_id
-  description = "ID of the security group for the Elasticache instance"
+  description = "ID of the security group for the module Redis instance, or null when create_redis is false."
 }
 
 output "loop_runtime_task_security_group_id" {
@@ -255,7 +255,7 @@ output "postgres_database_secret_arn" {
 
 output "redis_arn" {
   value       = module.redis.redis_arn
-  description = "ARN of the Redis instance"
+  description = "ARN of the module Redis instance, or null when create_redis is false."
 }
 
 output "api_url" {
