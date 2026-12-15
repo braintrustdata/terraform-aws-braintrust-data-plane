@@ -264,8 +264,10 @@ Leave this input `null` (the default) for organization-scoped private ingestion.
 
 ## Hosted voice sessions
 
-Hosted voice sessions are disabled by default. Set `enable_voice_sessions = true`
-to enable them. Voice requires data plane release version 2.24.0 or later.
+Hosted voice sessions are enabled by default, except with external EKS or when
+`braintrust_api_version_override` is set. A pinned stack opts in with
+`enable_voice_sessions = true`, which requires API v2.24.0 or later. Set
+`enable_voice_sessions = false` to disable voice.
 
 Session creation (`POST /v1/project/*/simulated_user/*/session`) and WebSocket
 connections (`GET /v1/voice_session/*/connect`) use the existing background API

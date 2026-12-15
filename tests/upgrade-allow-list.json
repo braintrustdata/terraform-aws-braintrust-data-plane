@@ -1,22 +1,20 @@
 {
   "allowed_changes": [
     {
-      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore",
-      "actions": ["update"],
-      "changed_attributes": ["user_data"],
-      "reason": "Install off-CPU profiling packages from the shared Brainstore EC2 startup script."
+      "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\"(POST:/v1/project/\\*/simulated_user/\\*/session|GET:/v1/voice_session/\\*/connect)\"\\]",
+      "actions": ["create"],
+      "reason": "Both voice routes go to the existing background API target group."
     },
     {
-      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore_fast_reader\\[0\\]",
-      "actions": ["update"],
-      "changed_attributes": ["user_data"],
-      "reason": "Install off-CPU profiling packages from the shared Brainstore EC2 startup script."
+      "address": "module\\.api_ecs\\[0\\]\\.aws_appautoscaling_policy\\.braintrust_api_background_voice_slots\\[0\\]",
+      "actions": ["create"],
+      "reason": "Adds the voice occupancy scaling policy to the background API pool."
     },
     {
-      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore_writer\\[0\\]",
+      "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api_background",
       "actions": ["update"],
-      "changed_attributes": ["user_data"],
-      "reason": "Install off-CPU profiling packages from the shared Brainstore EC2 startup script."
+      "changed_attributes": ["container_definitions"],
+      "reason": "The background API container receives VOICE_SESSION_WS_BASE_URL and a 120-second stop timeout. The mock reports an update, but container_definitions is ForceNew in the AWS provider, so a live plan registers a new revision and rolls the background service."
     }
   ]
 }

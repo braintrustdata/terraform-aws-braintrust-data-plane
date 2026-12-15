@@ -1267,12 +1267,24 @@ variable "enable_private_dataplane" {
 
 variable "enable_voice_sessions" {
   type        = bool
-  description = "Enable hosted voice session creation and WebSocket connections on the background API ECS pool. Requires data plane release version 2.24.0 or later. Not supported with external EKS."
-  default     = false
+  description = "Enable hosted voice session creation and WebSocket connections on the background API ECS pool. Defaults to enabled, except with external EKS, which does not support it, or when braintrust_api_version_override is set. Requires API version 2.24.0 or later."
+  default     = null
 
   validation {
-    condition     = !var.enable_voice_sessions || !var.use_deployment_mode_external_eks
+    condition     = var.enable_voice_sessions != true || !var.use_deployment_mode_external_eks
     error_message = "This module does not configure hosted voice for external EKS."
+  }
+
+  # Older images lack the voice routes and the VoiceSlotUtilizationPercent metric.
+  # A scale-in-enabled target tracking policy without data blocks background scale-in.
+  # Tags that are not vX.Y versions, such as commit SHAs, are not checked.
+  validation {
+    condition = var.enable_voice_sessions != true || try(
+      tonumber(regex("^v?([0-9]+)\\.([0-9]+)\\.", var.braintrust_api_version_override)[0]) * 1000
+      + tonumber(regex("^v?([0-9]+)\\.([0-9]+)\\.", var.braintrust_api_version_override)[1]) >= 2024,
+      true
+    )
+    error_message = "Hosted voice requires API v2.24.0 or later. Upgrade braintrust_api_version_override or set enable_voice_sessions = false."
   }
 }
 
