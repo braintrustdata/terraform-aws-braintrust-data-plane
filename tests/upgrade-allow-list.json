@@ -1,14 +1,11 @@
 {
   "allowed_changes": [
     {
-      "address": "module\\.main_vpc\\[0\\]\\.aws_security_group\\.vpc_endpoints_tls\\[0\\]",
+      "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\"POST:/v1/ingest/vercel/logs\"\\]",
       "actions": [
-        "update"
+        "create"
       ],
-      "changed_attributes": [
-        "ingress"
-      ],
-      "reason": "Allow API tasks to reach the existing private endpoints through their security group during subnet rotation."
+      "reason": "POST /v1/ingest/vercel/logs gets its own ingest listener rule. Apply creates it. Until then the path falls through to the default API, which serves the same handler."
     }
   ]
 }
