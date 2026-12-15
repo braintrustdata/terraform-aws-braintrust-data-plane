@@ -34,6 +34,9 @@ module "braintrust-data-plane" {
   # btql_audit_logs_strict_org_ids      = []
   # btql_audit_logs_best_effort_org_ids = []
 
+  # Set to false to disable integration execution.
+  # enable_integrations = false
+
   # The optional Loop runtime is disabled by default.
   enable_voice_sessions  = false
   enable_loop_runtime    = false
