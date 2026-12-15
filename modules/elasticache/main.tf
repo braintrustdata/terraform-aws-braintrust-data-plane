@@ -7,6 +7,14 @@ locals {
   create_redis_replication_group = var.use_redis_replication_group
   create_legacy_redis_cluster    = !var.use_redis_replication_group
 
+  # Redis keeps its long-standing default. Valkey starts on a current release
+  # because Redis OSS version strings are not valid Valkey versions.
+  default_redis_engine_versions = {
+    redis  = "7.0"
+    valkey = "8.2"
+  }
+  redis_engine_version = coalesce(var.redis_version, local.default_redis_engine_versions[var.redis_engine])
+
   legacy_redis_endpoint = try(
     "redis://${aws_elasticache_cluster.main[0].cache_nodes[0].address}:${aws_elasticache_cluster.main[0].cache_nodes[0].port}",
     null
@@ -37,7 +45,7 @@ resource "aws_elasticache_cluster" "main" {
   engine             = "redis"
   node_type          = var.redis_instance_type
   num_cache_nodes    = 1
-  engine_version     = var.redis_version
+  engine_version     = local.redis_engine_version
   subnet_group_name  = local.elasticache_subnet_group_name
   security_group_ids = local.elasticache_security_group_ids
   apply_immediately  = var.apply_immediately
@@ -50,8 +58,8 @@ resource "aws_elasticache_replication_group" "main" {
   replication_group_id = "${var.deployment_name}-redis-rg"
   description          = "${var.deployment_name} redis"
 
-  engine            = "redis"
-  engine_version    = var.redis_version
+  engine            = var.redis_engine
+  engine_version    = local.redis_engine_version
   node_type         = var.redis_instance_type
   apply_immediately = var.apply_immediately
 

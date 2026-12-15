@@ -400,6 +400,7 @@ module "redis" {
   )
   loop_runtime_security_groups = local.loop_runtime_authorized_security_groups
   use_redis_replication_group  = var.use_redis_replication_group
+  redis_engine                 = var.redis_engine
   redis_instance_type          = var.redis_instance_type
   redis_version                = var.redis_version
   apply_immediately            = var.redis_apply_immediately
