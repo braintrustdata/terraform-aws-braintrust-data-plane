@@ -55,16 +55,38 @@ variable "existing_brainstore_s3_bucket_arn" {
   }
 }
 
+variable "create_code_bundle_s3_bucket" {
+  type        = bool
+  description = "Whether this module creates and manages the code bundle S3 bucket. Set false only on a new stack's first apply, for a bucket this module has never managed. On a stack that omitted this input or previously set it true, false destroys the module-managed bucket."
+  default     = true
+}
+
+variable "existing_code_bundle_s3_bucket_arn" {
+  type        = string
+  description = "ARN of a caller-provided code bundle S3 bucket to consume when create_code_bundle_s3_bucket is false. The module reads the bucket but does not manage its lifecycle, policy, encryption, versioning, CORS, or access configuration."
+  default     = null
+
+  validation {
+    condition     = var.create_code_bundle_s3_bucket ? var.existing_code_bundle_s3_bucket_arn == null : var.existing_code_bundle_s3_bucket_arn != null
+    error_message = "existing_code_bundle_s3_bucket_arn must be set when create_code_bundle_s3_bucket is false, and must be null when create_code_bundle_s3_bucket is true."
+  }
+}
+
 variable "s3_additional_allowed_origins" {
-  description = "Additional CORS origins applied to both the code bundle and lambda responses buckets. Merged with any bucket-specific values from s3_code_bundle_additional_allowed_origins and s3_lambda_responses_additional_allowed_origins. Supports wildcards in the domain name."
+  description = "Additional CORS origins applied to the lambda responses bucket and, when this module creates it, the code bundle bucket. An existing code bundle bucket is not modified. Supports wildcards in the domain name."
   type        = list(string)
   default     = []
 }
 
 variable "s3_code_bundle_additional_allowed_origins" {
-  description = "Additional CORS origins for the code bundle bucket. Supports wildcards in the domain name."
+  description = "Additional CORS origins for the code bundle bucket when this module creates it. Rejected when create_code_bundle_s3_bucket is false. Supports wildcards in the domain name."
   type        = list(string)
   default     = []
+
+  validation {
+    condition     = var.create_code_bundle_s3_bucket || length(var.s3_code_bundle_additional_allowed_origins) == 0
+    error_message = "s3_code_bundle_additional_allowed_origins applies only when this module creates the code bundle bucket. Set CORS on the existing bucket directly."
+  }
 }
 
 variable "s3_lambda_responses_additional_allowed_origins" {

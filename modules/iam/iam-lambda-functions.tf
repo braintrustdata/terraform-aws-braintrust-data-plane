@@ -60,18 +60,22 @@ resource "aws_iam_role_policy" "automation_cron_topic_map_report_read" {
         Effect   = "Allow"
         Resource = "${var.created_resources.code_bundle_s3_bucket_arn}/bundles/topic_maps/*/*.report.json"
       },
-      # The code bundle bucket uses SSE-KMS with this key.
+      # The code bundle bucket uses SSE-KMS with the deployment key, and with
+      # existing_code_bundle_s3_bucket_kms_key_arn when the caller sets one.
+      # That key is in the deployment region.
       {
-        Sid      = "AllowKMSDecryptTopicMapReports"
-        Action   = ["kms:Decrypt"]
-        Effect   = "Allow"
-        Resource = local.kms_key_arn
+        Sid    = "AllowKMSDecryptTopicMapReports"
+        Action = ["kms:Decrypt"]
+        Effect = "Allow"
+        # A string when the caller key is unset, so the default policy JSON stays
+        # the same. A list only when that key is set. Both shapes are valid IAM.
+        Resource = jsondecode(local.existing_code_bundle_s3_bucket_kms_key_arn != null ? jsonencode([local.kms_key_arn, local.existing_code_bundle_s3_bucket_kms_key_arn]) : jsonencode(local.kms_key_arn))
         Condition = {
           StringEquals = {
             "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
           }
         }
-      }
+      },
     ]
   })
 }
