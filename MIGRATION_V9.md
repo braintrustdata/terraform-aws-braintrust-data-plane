@@ -2,7 +2,7 @@
 
 Upgrade this module **one major version at a time**. Apply [v8.0.0](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane/releases/tag/v8.0.0) before v9. v8.0.0 still creates the database at `module.database`.
 
-Leave `create_database` unset or set it to `true` to keep the managed database. The module address stays `module.database`. Terraform automatically adds a `[0]` index to the instance, parameter group, snapshot suffix, credentials and URL secrets, and their versions. Confirm the plan shows address moves without replacement for those resources.
+Leave `create_database` unset or set it to `true` to keep the managed database. The module address stays `module.database`. Seven `moved` blocks in `modules/database/moved_state.tf` add a `[0]` index to the instance, parameter group, snapshot suffix, credentials and URL secrets, and their versions. Confirm the plan shows address moves without replacement for those resources.
 
 ## Existing database
 
