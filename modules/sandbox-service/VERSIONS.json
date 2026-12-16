@@ -1,5 +1,5 @@
 {
-    "sandbox-service": "b6fd6e1e45109f4ad3d5a9f3af8123a5bd944b5a-x86_64",
-    "codex-runtime": "sha256:3a80bad1cd7dad67786a23456c637ab4f1c64c707989ecdb945e49117c405dd2",
-    "sandbox-service-chart": "0.1.0-6387fe82edce006d6d6a435e6ab162e50646dc8c"
+    "sandbox-service": "dd23ea94862004ff8cbbeab53ab2ab62fa21f010-x86_64",
+    "codex-runtime": "sha256:2e827c50ae3600289cf866bae70ceb33ccf2dd25fb36aab4600098a08136ed05",
+    "sandbox-service-chart": "0.1.0-dd23ea94862004ff8cbbeab53ab2ab62fa21f010"
 }

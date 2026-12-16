@@ -20,12 +20,12 @@ locals {
   namespace            = "braintrust-sandbox"
   hostname             = "nodes.${var.deployment_name}.sandbox.internal"
   helm_values = {
-    hostname              = local.hostname
-    image                 = "public.ecr.aws/braintrust/sandbox-service:${local.version_tag}"
-    replicas              = 1
-    filesystemRetention   = true
+    hostname            = local.hostname
+    image               = "public.ecr.aws/braintrust/sandbox-service@sha256:6936acc3f1c6cbe6ea5d95599b9ae243957bc756b933985d64fa3df84ff370fd"
+    replicas            = 1
+    filesystemRetention = true
     # Repository toolchains and Bazel use the guest home on the root disk.
-    rootDiskSizeGiB        = 32
+    rootDiskSizeGiB       = 32
     checkpointStore       = "s3://${var.checkpoint_bucket_id}/sandbox-filesystems"
     workerEnv             = [{ name = "AWS_REGION", value = data.aws_region.current.region }]
     workerNodeReaderGroup = "braintrust:sandbox-worker-node-readers"
@@ -34,11 +34,11 @@ locals {
     # pool lets the controller drain workers left on a replaced pool before
     # Terraform deletes it.
     workerNodeSelector = { "eks.amazonaws.com/nodegroup" = aws_eks_node_group.workers.node_group_name }
-    # A busy pool's drain usually fits the release installer's 780-second wait
-    # with node scale-up and worker startup. Otherwise the apply fails with the
-    # old pool still running, and a retry resumes the wait.
+    # Keep the current controller and wait indefinitely for active sandboxes
+    # to drain instead of forcing worker retirement.
     controller = {
-      env = [{ name = "SANDBOX_SERVICE_WORKER_DRAIN_TIMEOUT_SECONDS", value = "600" }]
+      image = "public.ecr.aws/braintrust/sandbox-service:c109d36e1c29493373198681d595078520058293-x86_64"
+      env   = [{ name = "SANDBOX_SERVICE_WORKER_DRAIN_TIMEOUT_SECONDS", value = "0" }]
     }
     env = [
       { name = "BRAINSTORE_LICENSE_KEY", valueFrom = { secretKeyRef = { name = "sandbox-telemetry", key = "license-key" } } },
