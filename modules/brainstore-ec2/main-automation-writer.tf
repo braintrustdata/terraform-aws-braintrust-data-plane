@@ -51,6 +51,7 @@ resource "aws_launch_template" "brainstore_automation_writer" {
     brainstore_version_override                   = var.version_override == null ? "" : var.version_override
     brainstore_release_version                    = local.brainstore_release_version
     cloudwatch_asg_metrics                        = true
+    cloudwatch_statsd_address                     = var.automation_writer_queue_autoscaling ? local.automation_writer_statsd_endpoint : ""
     monitoring_telemetry                          = var.monitoring_telemetry
     is_dedicated_reader_node                      = "false"
     is_dedicated_writer_node                      = "true"
@@ -167,6 +168,8 @@ resource "aws_autoscaling_group" "brainstore_automation_writer" {
   target_group_arns         = [aws_lb_target_group.brainstore_automation_writer[0].arn]
   # Check minimum ELB readiness only at creation; updates may retain a scaled-out pool.
   min_elb_capacity = local.automation_writer_min_capacity
+  # Queue autoscaling alarms compare in-service, desired, and total capacity.
+  enabled_metrics = var.automation_writer_queue_autoscaling ? ["GroupInServiceInstances", "GroupDesiredCapacity", "GroupTotalInstances"] : null
   launch_template {
     id      = aws_launch_template.brainstore_automation_writer[0].id
     version = aws_launch_template.brainstore_automation_writer[0].latest_version
@@ -204,7 +207,7 @@ resource "aws_autoscaling_group" "brainstore_automation_writer" {
 }
 
 resource "aws_autoscaling_policy" "brainstore_automation_writer_cpu_target" {
-  count                     = local.has_automation_writer_nodes ? 1 : 0
+  count                     = local.has_automation_writer_nodes && !var.automation_writer_queue_autoscaling ? 1 : 0
   name                      = "${var.deployment_name}-brainstore-automation-writer-cpu-target"
   autoscaling_group_name    = aws_autoscaling_group.brainstore_automation_writer[0].name
   policy_type               = "TargetTrackingScaling"
@@ -221,7 +224,7 @@ resource "aws_autoscaling_policy" "brainstore_automation_writer_cpu_target" {
 }
 
 resource "aws_autoscaling_policy" "brainstore_automation_writer_memory_target" {
-  count                     = local.has_automation_writer_nodes ? 1 : 0
+  count                     = local.has_automation_writer_nodes && !var.automation_writer_queue_autoscaling ? 1 : 0
   name                      = "${var.deployment_name}-brainstore-automation-writer-memory-target"
   autoscaling_group_name    = aws_autoscaling_group.brainstore_automation_writer[0].name
   policy_type               = "TargetTrackingScaling"
@@ -243,4 +246,243 @@ resource "aws_autoscaling_policy" "brainstore_automation_writer_memory_target" {
     target_value     = var.automation_writer_target_memory_utilization
     disable_scale_in = false
   }
+}
+
+resource "aws_autoscaling_policy" "brainstore_automation_writer_queue_scale_out" {
+  count                     = local.has_automation_writer_nodes && var.automation_writer_queue_autoscaling ? 1 : 0
+  name                      = "${var.deployment_name}-brainstore-automation-writer-queue-scale-out"
+  autoscaling_group_name    = aws_autoscaling_group.brainstore_automation_writer[0].name
+  policy_type               = "StepScaling"
+  adjustment_type           = "PercentChangeInCapacity"
+  estimated_instance_warmup = 900
+  metric_aggregation_type   = "Minimum"
+
+  step_adjustment {
+    metric_interval_lower_bound = 0
+    scaling_adjustment          = 25
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "brainstore_automation_writer_queue_scale_out" {
+  count               = local.has_automation_writer_nodes && var.automation_writer_queue_autoscaling ? 1 : 0
+  alarm_name          = "${var.deployment_name}-brainstore-automation-writer-queue-scale-out"
+  alarm_description   = "Add automation writer capacity when more than 30000 automation segments stay queued for 15 minutes."
+  alarm_actions       = [aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out[0].arn]
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 30000
+  evaluation_periods  = 3
+  datapoints_to_alarm = 3
+  treat_missing_data  = "notBreaching"
+  namespace           = "CWAgent"
+  metric_name         = "brainstore_automation_queued_segments"
+  period              = 300
+  statistic           = "Minimum"
+
+  dimensions = {
+    AutoScalingGroupName = aws_autoscaling_group.brainstore_automation_writer[0].name
+  }
+
+  tags = local.common_tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "brainstore_automation_writer_executor_scale_out" {
+  count               = local.has_automation_writer_nodes && var.automation_writer_queue_autoscaling ? 1 : 0
+  alarm_name          = "${var.deployment_name}-brainstore-automation-writer-executor-scale-out"
+  alarm_description   = "Add automation writer capacity when every in-service node has less than 10 percent of query executor capacity free in 10 of 15 minutes."
+  alarm_actions       = [aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out[0].arn]
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 15
+  datapoints_to_alarm = 10
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "saturated"
+    expression  = "IF((FILL(instances,0)>0) AND (FILL(instances,0)==FILL(desired,-1)) AND (FILL(instances,0)==FILL(total,-1)) AND (DATAPOINT_COUNT(headroom)==instances), MAX(FILL(headroom,0))<10, 0)"
+    return_data = true
+  }
+
+  metric_query {
+    id          = "headroom"
+    expression  = "SELECT MAX(brainstore_automation_autoscaling_executor_headroom_percent) FROM CWAgent WHERE AutoScalingGroupName = '${aws_autoscaling_group.brainstore_automation_writer[0].name}' AND metric_type = 'gauge' GROUP BY instance_id"
+    period      = 60
+    return_data = false
+  }
+
+  metric_query {
+    id          = "instances"
+    return_data = false
+
+    metric {
+      namespace   = "AWS/AutoScaling"
+      metric_name = "GroupInServiceInstances"
+      period      = 60
+      stat        = "Minimum"
+      dimensions = {
+        AutoScalingGroupName = aws_autoscaling_group.brainstore_automation_writer[0].name
+      }
+    }
+  }
+
+  metric_query {
+    id          = "desired"
+    return_data = false
+
+    metric {
+      namespace   = "AWS/AutoScaling"
+      metric_name = "GroupDesiredCapacity"
+      period      = 60
+      stat        = "Maximum"
+      dimensions = {
+        AutoScalingGroupName = aws_autoscaling_group.brainstore_automation_writer[0].name
+      }
+    }
+  }
+
+  metric_query {
+    id          = "total"
+    return_data = false
+
+    metric {
+      namespace   = "AWS/AutoScaling"
+      metric_name = "GroupTotalInstances"
+      period      = 60
+      stat        = "Maximum"
+      dimensions = {
+        AutoScalingGroupName = aws_autoscaling_group.brainstore_automation_writer[0].name
+      }
+    }
+  }
+
+  tags = local.common_tags
+}
+
+resource "aws_autoscaling_policy" "brainstore_automation_writer_queue_scale_in" {
+  count                  = local.has_automation_writer_nodes && var.automation_writer_queue_autoscaling ? 1 : 0
+  name                   = "${var.deployment_name}-brainstore-automation-writer-queue-scale-in"
+  autoscaling_group_name = aws_autoscaling_group.brainstore_automation_writer[0].name
+  policy_type            = "SimpleScaling"
+  adjustment_type        = "ChangeInCapacity"
+  scaling_adjustment     = -1
+  cooldown               = 900
+}
+
+resource "aws_cloudwatch_metric_alarm" "brainstore_automation_writer_queue_scale_in" {
+  count               = local.has_automation_writer_nodes && var.automation_writer_queue_autoscaling ? 1 : 0
+  alarm_name          = "${var.deployment_name}-brainstore-automation-writer-queue-scale-in"
+  alarm_description   = "Remove one automation writer after 30 minutes when projected segment worker utilization and projected five-minute average utilization of the busiest query executor pool both stay below 70 percent."
+  alarm_actions       = [aws_autoscaling_policy.brainstore_automation_writer_queue_scale_in[0].arn]
+  comparison_operator = "LessThanThreshold"
+  threshold           = 70
+  evaluation_periods  = 6
+  datapoints_to_alarm = 6
+  treat_missing_data  = "notBreaching"
+
+  metric_query {
+    id          = "eligible"
+    expression  = "(FILL(instances,0)>1) AND (FILL(instances,0)==FILL(desired,-1)) AND (FILL(instances,0)==FILL(total,-1)) AND (FILL(reports,0)>=4*FILL(instances,0)) AND (DATAPOINT_COUNT(headroom)>0)"
+    return_data = false
+  }
+
+  metric_query {
+    id          = "segment_utilization"
+    expression  = "FILL(utilization,100)"
+    return_data = false
+  }
+
+  metric_query {
+    id          = "query_utilization"
+    expression  = "100-MIN(FILL(headroom,100))"
+    return_data = false
+  }
+
+  metric_query {
+    id          = "projected"
+    expression  = "IF(eligible,MAX([segment_utilization,query_utilization])*instances/(instances-1),100)"
+    return_data = true
+  }
+
+  metric_query {
+    id          = "headroom"
+    expression  = "SELECT AVG(brainstore_automation_autoscaling_executor_headroom_percent) FROM CWAgent WHERE AutoScalingGroupName = '${aws_autoscaling_group.brainstore_automation_writer[0].name}' AND metric_type = 'gauge' GROUP BY instance_id"
+    period      = 300
+    return_data = false
+  }
+
+  metric_query {
+    id          = "utilization"
+    return_data = false
+
+    metric {
+      namespace   = "CWAgent"
+      metric_name = "brainstore_automation_autoscaling_utilization"
+      period      = 300
+      stat        = "Average"
+      dimensions = {
+        AutoScalingGroupName = aws_autoscaling_group.brainstore_automation_writer[0].name
+      }
+    }
+  }
+
+  metric_query {
+    id          = "reports"
+    return_data = false
+
+    metric {
+      namespace   = "CWAgent"
+      metric_name = "brainstore_automation_autoscaling_utilization"
+      period      = 300
+      stat        = "SampleCount"
+      dimensions = {
+        AutoScalingGroupName = aws_autoscaling_group.brainstore_automation_writer[0].name
+      }
+    }
+  }
+
+  metric_query {
+    id          = "instances"
+    return_data = false
+
+    metric {
+      namespace   = "AWS/AutoScaling"
+      metric_name = "GroupInServiceInstances"
+      period      = 300
+      stat        = "Minimum"
+      dimensions = {
+        AutoScalingGroupName = aws_autoscaling_group.brainstore_automation_writer[0].name
+      }
+    }
+  }
+
+  metric_query {
+    id          = "desired"
+    return_data = false
+
+    metric {
+      namespace   = "AWS/AutoScaling"
+      metric_name = "GroupDesiredCapacity"
+      period      = 300
+      stat        = "Maximum"
+      dimensions = {
+        AutoScalingGroupName = aws_autoscaling_group.brainstore_automation_writer[0].name
+      }
+    }
+  }
+
+  metric_query {
+    id          = "total"
+    return_data = false
+
+    metric {
+      namespace   = "AWS/AutoScaling"
+      metric_name = "GroupTotalInstances"
+      period      = 300
+      stat        = "Maximum"
+      dimensions = {
+        AutoScalingGroupName = aws_autoscaling_group.brainstore_automation_writer[0].name
+      }
+    }
+  }
+
+  tags = local.common_tags
 }

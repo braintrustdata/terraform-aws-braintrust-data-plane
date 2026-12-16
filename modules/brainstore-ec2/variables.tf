@@ -326,6 +326,12 @@ variable "automation_writer_target_memory_utilization" {
   }
 }
 
+variable "automation_writer_queue_autoscaling" {
+  type        = bool
+  description = "Scale dedicated automation writers on automation queue depth and query executor headroom instead of CPU and memory. Enable only with a Brainstore version that emits the automation autoscaling metrics."
+  default     = false
+}
+
 variable "automation_writer_instance_type" {
   type        = string
   description = "The instance type to use for the Brainstore automation writer nodes"
