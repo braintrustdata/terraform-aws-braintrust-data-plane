@@ -281,18 +281,8 @@ module "braintrust-data-plane" {
   #     valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:launchdarkly-XyZ123"
   #   }
   # ]
-  # loop_runtime_extra_secrets = [
-  #   {
-  #     name      = "LOOP_EXTRA_TOKEN"
-  #     valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:loop-extra-AbCdEf"
-  #   }
-  # ]
-  # brainstore_extra_secrets = [
-  #   {
-  #     name      = "BRAINSTORE_EXTRA_TOKEN"
-  #     valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:brainstore-extra-AbCdEf"
-  #   }
-  # ]
+  # loop_runtime_extra_secrets and brainstore_extra_secrets use the same
+  # list of name and valueFrom pairs shown above.
   # brainstore_extra_env_vars = {}
   #
   # brainstore_extra_env_vars_writer = {}
