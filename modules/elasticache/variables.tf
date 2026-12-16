@@ -74,7 +74,7 @@ variable "existing_redis_host" {
   }
 
   validation {
-    condition = var.existing_redis_host == null || (
+    condition = var.existing_redis_host == null ? true : (
       trimspace(var.existing_redis_host) == var.existing_redis_host &&
       length(var.existing_redis_host) <= 253 &&
       can(regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$", var.existing_redis_host))
@@ -94,7 +94,7 @@ variable "existing_redis_port" {
   }
 
   validation {
-    condition = var.existing_redis_port == null || (
+    condition = var.existing_redis_port == null ? true : (
       var.existing_redis_port >= 1 &&
       var.existing_redis_port <= 65535 &&
       var.existing_redis_port == floor(var.existing_redis_port)
