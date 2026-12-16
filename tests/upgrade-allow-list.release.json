@@ -2,6 +2,11 @@
   "base_ref": "v7.3.0",
   "allowed_changes": [
     {
+      "address": "output\\.code_bundle_s3_bucket_arn",
+      "actions": ["create"],
+      "reason": "The module exposes the code bundle bucket ARN for both the module-owned bucket and a caller-provided one."
+    },
+    {
       "address": "module\\.main_vpc\\[0\\]\\.aws_security_group\\.vpc_endpoints_tls\\[0\\]",
       "actions": [
         "update"
@@ -88,13 +93,13 @@
       "reason": "main #422 holds the API ECS services until the database migration invocation finishes."
     },
     {
-      "address": "module\\.database\\.aws_db_instance\\.main",
+      "address": "module\\.database\\.aws_db_instance\\.main\\[0\\]",
       "actions": ["update"],
       "changed_attributes": ["apply_immediately"],
       "reason": "main #515 sets apply_immediately explicitly. The default, false, matches the provider default."
     },
     {
-      "address": "module\\.database\\.aws_db_parameter_group\\.main",
+      "address": "module\\.database\\.aws_db_parameter_group\\.main\\[0\\]",
       "actions": ["update"],
       "changed_attributes": ["parameter"],
       "reason": "main #524 sets apply_method on every default parameter. The values don't change, and immediate is already how RDS applies these dynamic parameters."

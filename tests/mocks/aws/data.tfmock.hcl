@@ -24,6 +24,14 @@ mock_data "aws_partition" {
   }
 }
 
+# An unpinned bucket_region is a random string. The code bundle preflight
+# compares it with the deployment region, which these tests pin to us-east-1.
+mock_data "aws_s3_bucket" {
+  defaults = {
+    bucket_region = "us-east-1"
+  }
+}
+
 mock_data "aws_region" {
   defaults = {
     name   = "us-east-1"

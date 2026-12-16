@@ -349,6 +349,12 @@ variable "custom_ca_bundle_kms_key_arn" {
   default     = null
 }
 
+variable "database_credentials_kms_key_arn" {
+  type        = string
+  description = "Optional ARN of the customer-managed KMS key encrypting a caller-provided database credentials secret. When set, the Brainstore role is granted kms:Decrypt for Secrets Manager."
+  default     = null
+}
+
 variable "existing_brainstore_license_key_secret" {
   description = "Existing license secret and optional KMS key. Leave null when the root module created the secret and passes it in created_resources."
   type = object({
@@ -368,6 +374,33 @@ variable "existing_brainstore_s3_bucket_kms_key_arn" {
   type        = string
   description = "Optional ARN of the KMS key that encrypts a caller-provided Brainstore bucket. The shared API and Brainstore roles may use it."
   default     = null
+}
+
+variable "existing_code_bundle_s3_bucket_arn" {
+  type        = string
+  description = "ARN of an existing code bundle S3 bucket in the deployment region. Leave null when the root module created the bucket and passes it in created_resources. Lambda creates quarantine functions from this bucket, so it must be in the deployment region."
+  default     = null
+
+  validation {
+    condition     = var.existing_code_bundle_s3_bucket_arn == null || can(regex("^arn:aws[a-zA-Z-]*:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.existing_code_bundle_s3_bucket_arn))
+    error_message = "existing_code_bundle_s3_bucket_arn must be a valid S3 bucket ARN of the form arn:aws:s3:::<bucket-name>."
+  }
+}
+
+variable "existing_code_bundle_s3_bucket_kms_key_arn" {
+  type        = string
+  description = "Optional ARN of the KMS key that encrypts a caller-provided code bundle bucket. The key must be in the deployment region. The shared API and Brainstore roles may use it, and AutomationCron may decrypt with it through S3 in that region. Leave null when the bucket uses SSE-S3."
+  default     = null
+
+  # try() covers Terraform 1.10 and 1.11, which evaluate both sides of || and &&.
+  # A null or short value would otherwise reach split and stop the plan.
+  validation {
+    condition = var.existing_code_bundle_s3_bucket_kms_key_arn == null || try(
+      can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.existing_code_bundle_s3_bucket_kms_key_arn)) && split(":", var.existing_code_bundle_s3_bucket_kms_key_arn)[3] == var.region,
+      false
+    )
+    error_message = "existing_code_bundle_s3_bucket_kms_key_arn must be a KMS key ARN in the deployment region. The code bundle bucket must be in that region too, because Lambda creates quarantine functions from it."
+  }
 }
 
 variable "existing_attachment_s3_bucket_arn" {
@@ -402,13 +435,13 @@ variable "existing_quarantine_vpc_id" {
 
 variable "use_postgres_connection_override" {
   type        = bool
-  description = "Whether the root module's postgres_connection_override is set. The override itself is sensitive, so only this flag comes in. When true, the Postgres URL secret is the override secret, not the module's database URL secret."
+  description = "Whether the Postgres URL secret is the assembled secret. The root sets this when postgres_connection_override is set or create_database is false. When true, that secret is DatabaseUrlOverride, not the module database URL secret."
   default     = false
 }
 
 variable "postgres_connection_override_credentials_secret_arn" {
   type        = string
-  description = "The credentials_secret_arn of postgres_connection_override, when it sets one. The ARN isn't sensitive. A customer-managed key on that secret must be kms_key_arn. Used when iam_owner is \"customer\", because that call has no created_resources. Leave null when the override doesn't set one."
+  description = "The caller's database credentials secret ARN: postgres_connection_override.credentials_secret_arn, or existing_postgres_connection.credentials_secret_arn when create_database is false. The ARN isn't sensitive. A customer-managed key on an override secret must be kms_key_arn. A customer-managed key on an existing-database secret is database_credentials_kms_key_arn. Used when iam_owner is \"customer\", because that call has no created_resources. Leave null when the module created the credentials secret."
   default     = null
 }
 
@@ -495,7 +528,7 @@ variable "ai_gateway_usage_signing_key" {
 variable "created_resources" {
   description = <<-EOT
     Exact ARNs of the KMS key, secrets, buckets and quarantine VPC the root module created. An attribute stays null when its resource doesn't exist.
-    database_secret_arn is the exception: when postgres_connection_override sets credentials_secret_arn, the root module passes the caller's secret, which it didn't create.
+    database_secret_arn is the exception: when postgres_connection_override or an existing database sets a caller credentials secret, the root module passes that secret, which it didn't create.
     Every policy that needs one of these waits for all of them, because Terraform tracks the whole object as one value. Keep only resources here that can't depend on any role in this module. Anything that can goes in its own input.
     Only the managed call (iam_owner = "braintrust") passes this. A role's precondition that checks one of these ARNs runs only then. A standalone run (iam_owner = "customer") leaves it empty and scopes by prefix, alias and tag instead.
   EOT

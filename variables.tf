@@ -515,6 +515,72 @@ variable "postgres_connection_override" {
     )
     error_message = "postgres_connection_override.credentials_secret_arn must be null or a non-empty string."
   }
+
+  validation {
+    condition     = var.postgres_connection_override == null || var.create_database
+    error_message = "postgres_connection_override requires create_database. Set existing_postgres_connection when create_database is false."
+  }
+}
+
+variable "create_database" {
+  type        = bool
+  description = <<-EOT
+    Whether this module creates and manages the Postgres RDS instance. The default is true.
+    Set to false on a new deployment to use a caller-provided instance via existing_postgres_connection.
+    Switching to false on a managed deployment plans to delete the database and its supporting resources.
+    RDS deletion protection does not protect the credentials and URL secrets or ingress rules.
+    Schema migrations run independently. See the README for both migration controls.
+    With create_database = false, the module creates no RDS instance, subnet group, parameter group, security group, or credentials secret.
+    It does not modify the existing instance, its password, its parameter group, or its security groups.
+    The caller allows this module's API and Brainstore security groups to reach that instance.
+    postgres_connection_override applies only when this module creates the database, for example to point services at an RDS proxy in front of that instance.
+  EOT
+  default     = true
+}
+
+variable "existing_postgres_connection" {
+  description = <<-EOT
+    Caller-provided Postgres endpoint and credentials secret, required when create_database is false.
+    The secret must contain JSON fields named "username" and "password".
+    credentials_kms_key_arn is the customer-managed key encrypting that secret, when it is not the default Secrets Manager key.
+    The module reads the secret and writes a connection URL secret of its own. It does not write a new version of the caller secret.
+  EOT
+  type = object({
+    host                    = string
+    port                    = optional(number, 5432)
+    credentials_secret_arn  = string
+    credentials_kms_key_arn = optional(string)
+  })
+  default = null
+
+  validation {
+    condition     = var.create_database ? var.existing_postgres_connection == null : var.existing_postgres_connection != null
+    error_message = "existing_postgres_connection is required when create_database is false, and must be null when create_database is true."
+  }
+
+  validation {
+    condition     = var.existing_postgres_connection == null || try(trimspace(var.existing_postgres_connection.host), "") != ""
+    error_message = "existing_postgres_connection.host must be a non-empty string."
+  }
+
+  validation {
+    condition = var.existing_postgres_connection == null || (
+      try(var.existing_postgres_connection.port, 0) == floor(try(var.existing_postgres_connection.port, 0)) &&
+      try(var.existing_postgres_connection.port, 0) >= 1 &&
+      try(var.existing_postgres_connection.port, 0) <= 65535
+    )
+    error_message = "existing_postgres_connection.port must be an integer between 1 and 65535."
+  }
+
+  validation {
+    condition     = var.existing_postgres_connection == null ? true : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$", try(var.existing_postgres_connection.credentials_secret_arn, "")))
+    error_message = "existing_postgres_connection.credentials_secret_arn must be a Secrets Manager secret ARN."
+  }
+
+  validation {
+    condition     = try(var.existing_postgres_connection.credentials_kms_key_arn, null) == null ? true : can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.existing_postgres_connection.credentials_kms_key_arn))
+    error_message = "existing_postgres_connection.credentials_kms_key_arn must be a complete KMS key ARN."
+  }
 }
 
 variable "postgres_multi_az" {
@@ -1825,15 +1891,20 @@ variable "whitelisted_origins" {
 }
 
 variable "s3_additional_allowed_origins" {
-  description = "Additional CORS origins applied to both the code bundle and lambda responses buckets. Merged with any bucket-specific values from s3_code_bundle_additional_allowed_origins and s3_lambda_responses_additional_allowed_origins. Supports wildcards in the domain name."
+  description = "Additional CORS origins applied to the lambda responses bucket and, when this module creates it, the code bundle bucket. An existing code bundle bucket is not modified. Merged with any bucket-specific values from s3_code_bundle_additional_allowed_origins and s3_lambda_responses_additional_allowed_origins. Supports wildcards in the domain name."
   type        = list(string)
   default     = []
 }
 
 variable "s3_code_bundle_additional_allowed_origins" {
-  description = "Additional CORS origins for the code bundle bucket only. Supports wildcards in the domain name."
+  description = "Additional CORS origins for the code bundle bucket when this module creates it. Rejected when create_code_bundle_s3_bucket is false, because the caller owns that bucket's CORS. Supports wildcards in the domain name."
   type        = list(string)
   default     = []
+
+  validation {
+    condition     = var.create_code_bundle_s3_bucket || length(var.s3_code_bundle_additional_allowed_origins) == 0
+    error_message = "s3_code_bundle_additional_allowed_origins applies only when this module creates the code bundle bucket. Set CORS on the existing bucket directly."
+  }
 }
 
 variable "s3_lambda_responses_additional_allowed_origins" {
@@ -2070,7 +2141,7 @@ variable "lambda_version_tag_override" {
 
 variable "invoke_database_migrations" {
   type        = bool
-  description = "Invoke MigrateDatabaseFunction during apply when its version changes. The function stays deployed either way. Set false to skip that call. Apply does not migrate the database in that mode."
+  description = "Invoke MigrateDatabaseFunction during apply when its version changes. The function stays deployed either way. Set false to skip that call. To also skip migrations at API startup, set BRAINTRUST_SKIP_DB_MIGRATIONS to true in braintrust_api_extra_env_vars."
   default     = true
 }
 
@@ -2422,6 +2493,44 @@ variable "existing_brainstore_s3_bucket_arn" {
   validation {
     condition     = var.existing_brainstore_s3_bucket_arn == null ? true : can(regex("^arn:aws[a-zA-Z-]*:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.existing_brainstore_s3_bucket_arn))
     error_message = "existing_brainstore_s3_bucket_arn must be a valid S3 bucket ARN of the form arn:aws:s3:::<bucket-name>."
+  }
+}
+
+variable "create_code_bundle_s3_bucket" {
+  type        = bool
+  description = "Whether this module creates and manages the code bundle S3 bucket (the default). Set to false only on a new stack's first apply, with existing_code_bundle_s3_bucket_arn, for a bucket this module has never managed. Setting false on a stack that omitted this input, or previously set it to true, destroys the module-managed bucket. S3 refuses to delete a non-empty bucket, so the apply fails after the bucket's managed configuration is already gone."
+  default     = true
+}
+
+variable "existing_code_bundle_s3_bucket_arn" {
+  type        = string
+  description = "ARN of a code bundle S3 bucket this module has never managed, consumed when create_code_bundle_s3_bucket is false on a new stack's first apply. The bucket must be in the deployment region, because Lambda creates quarantine functions from it. Terraform reads the bucket during plan and rejects it when it is in another region. The identity that runs Terraform needs permission to read the bucket and its region. The bucket's lifecycle and CORS are owned by the caller, and it must allow the Braintrust origins. Pointing this at a bucket the module already created does not keep that bucket."
+  default     = null
+
+  validation {
+    condition     = var.create_code_bundle_s3_bucket ? var.existing_code_bundle_s3_bucket_arn == null : var.existing_code_bundle_s3_bucket_arn != null
+    error_message = "existing_code_bundle_s3_bucket_arn is required when create_code_bundle_s3_bucket is false, and must be null when create_code_bundle_s3_bucket is true."
+  }
+
+  validation {
+    condition     = var.existing_code_bundle_s3_bucket_arn == null ? true : can(regex("^arn:aws[a-zA-Z-]*:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.existing_code_bundle_s3_bucket_arn))
+    error_message = "existing_code_bundle_s3_bucket_arn must be a valid S3 bucket ARN of the form arn:aws:s3:::<bucket-name>."
+  }
+}
+
+variable "existing_code_bundle_s3_bucket_kms_key_arn" {
+  type        = string
+  description = "Optional ARN of the KMS key that encrypts the caller-provided code bundle bucket. The key and the bucket must be in the deployment region. When set, the Brainstore, API, Loop runtime, and AutomationCron roles are granted permission to use this key. Only valid together with existing_code_bundle_s3_bucket_arn. Leave null when the bucket uses SSE-S3 (AES256). An empty string is rejected."
+  default     = null
+
+  validation {
+    condition     = var.existing_code_bundle_s3_bucket_kms_key_arn == null || can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.existing_code_bundle_s3_bucket_kms_key_arn))
+    error_message = "existing_code_bundle_s3_bucket_kms_key_arn must be a complete KMS key ARN in the deployment region, of the form arn:aws:kms:<region>:<account-id>:key/<key-id>. An empty string is not allowed."
+  }
+
+  validation {
+    condition     = var.existing_code_bundle_s3_bucket_kms_key_arn == null || var.existing_code_bundle_s3_bucket_arn != null
+    error_message = "existing_code_bundle_s3_bucket_kms_key_arn requires existing_code_bundle_s3_bucket_arn to be set."
   }
 }
 
