@@ -743,7 +743,7 @@ groups that call Redis:
   use this group.
 - `brainstore_security_group_id` for Brainstore instances.
 - `gateway_task_security_group_id` for gateway tasks.
-- The Loop Runtime task security group, when `enable_loop_runtime` is true.
+- `loop_runtime_task_security_group_id` for Loop runtime tasks, when `enable_loop_runtime` is true.
 - `remote_support_security_group_id`, when
   `enable_braintrust_support_shell_access` is true.
 
