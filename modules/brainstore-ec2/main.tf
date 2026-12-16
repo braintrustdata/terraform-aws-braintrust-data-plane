@@ -54,10 +54,11 @@ locals {
   # Strip :json-key:version-stage:version-id. An empty json key keeps the whole secret.
   extra_secret_id_pattern = "^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+"
   extra_secret_fetches = [for s in var.extra_secrets : {
-    name       = s.name
-    secret_id  = regex(local.extra_secret_id_pattern, s.valueFrom)
-    json_key   = try(split(":", trimprefix(s.valueFrom, regex(local.extra_secret_id_pattern, s.valueFrom)))[1], "")
-    version_id = try(split(":", trimprefix(s.valueFrom, regex(local.extra_secret_id_pattern, s.valueFrom)))[3], "")
+    name          = s.name
+    secret_id     = regex(local.extra_secret_id_pattern, s.valueFrom)
+    json_key      = try(split(":", trimprefix(s.valueFrom, regex(local.extra_secret_id_pattern, s.valueFrom)))[1], "")
+    version_stage = try(split(":", trimprefix(s.valueFrom, regex(local.extra_secret_id_pattern, s.valueFrom)))[2], "")
+    version_id    = try(split(":", trimprefix(s.valueFrom, regex(local.extra_secret_id_pattern, s.valueFrom)))[3], "")
   }]
 }
 

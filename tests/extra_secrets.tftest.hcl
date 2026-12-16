@@ -267,3 +267,20 @@ run "extra_secrets_rejects_non_arn" {
     var.ai_gateway_extra_secrets,
   ]
 }
+
+run "brainstore_rejects_both_version_stage_and_id" {
+  command = plan
+
+  variables {
+    deployment_name        = "bt-test"
+    braintrust_org_name    = "test-org"
+    primary_org_name       = "test-org"
+    brainstore_license_key = "test-license"
+    brainstore_extra_secrets = [{
+      name      = "EXAMPLE_TOKEN"
+      valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:example-AbCdEf::AWSPREVIOUS:01234567-89ab-cdef-0123-456789abcdef"
+    }]
+  }
+
+  expect_failures = [var.brainstore_extra_secrets]
+}

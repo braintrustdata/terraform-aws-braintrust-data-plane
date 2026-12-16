@@ -123,14 +123,14 @@ variable "extra_secrets" {
     name      = string
     valueFrom = string
   }))
-  description = "Extra secrets fetched at boot into /etc/brainstore.env on every Brainstore EC2 role. valueFrom is a Secrets Manager ARN, optionally with :json-key:stage:version-id. Boot honors a JSON key and a version id, and does not honor a version stage. The secret must use the deployment KMS key or the default Secrets Manager key."
+  description = "Extra secrets fetched at boot into /etc/brainstore.env on every Brainstore EC2 role. valueFrom is a Secrets Manager ARN, optionally with :json-key:stage:version-id. Specify a version stage or a version ID, never both. Omit both to use AWSCURRENT. The secret must use the deployment KMS key or the default Secrets Manager key."
   default     = []
 
   validation {
     condition = alltrue([
-      for s in var.extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom))
+      for s in var.extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+(:[^:]*:([^:]*:|:[^:]*))?$", s.valueFrom))
     ])
-    error_message = "extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id."
+    error_message = "extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id. Set at most one of stage and version-id."
   }
 
   validation {

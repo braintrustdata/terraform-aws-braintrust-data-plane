@@ -204,6 +204,10 @@ get_secret_value_with_retry() {
   local version_args=()
   if [ -n "$version_id" ]; then
     version_args=(--version-id "$version_id")
+%{ if length(extra_secrets) > 0 ~}
+  elif [ -n "$${3:-}" ]; then
+    version_args=(--version-stage "$3")
+%{ endif ~}
   fi
 
   for attempt in 1 2 3 4 5; do
@@ -295,12 +299,12 @@ EOF
 
 %{ if length(extra_secrets) > 0 ~}
 append_extra_secret() {
-  local name="$1" secret_id="$2" version_id="$3" json_key="$4" value
+  local name="$1" secret_id="$2" version_id="$3" json_key="$4" version_stage="$5" value
   # A Docker env-file name must stay on one line and cannot contain '='.
   [[ -n "$name" && "$name" != *$'\n'* && "$name" != *$'\r'* && "$name" != *=* ]] || return 1
   # Preserve trailing newlines through command substitution. Strip only the
   # newline added by AWS CLI text output and our sentinel.
-  value=$(get_secret_value_with_retry "$secret_id" "$version_id" && printf .) || return 1
+  value=$(get_secret_value_with_retry "$secret_id" "$version_id" "$version_stage" && printf .) || return 1
   value="$${value%$'\n'.}"
 
   if [[ -n "$json_key" ]]; then
@@ -322,7 +326,8 @@ append_extra_secret() {
 if ! append_extra_secret '${replace(secret.name, "'", "'\\''")}' \
     '${replace(secret.secret_id, "'", "'\\''")}' \
     '${replace(secret.version_id, "'", "'\\''")}' \
-    '${replace(secret.json_key, "'", "'\\''")}'; then
+    '${replace(secret.json_key, "'", "'\\''")}' \
+    '${replace(secret.version_stage, "'", "'\\''")}'; then
   echo "Failed to load Brainstore extra secret. Check the secret selector and single-line value." >&2
   exit 1
 fi

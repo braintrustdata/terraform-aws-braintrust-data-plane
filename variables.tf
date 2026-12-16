@@ -2435,7 +2435,7 @@ variable "brainstore_extra_env_vars" {
 }
 
 variable "brainstore_extra_secrets" {
-  description = "Extra secrets for Brainstore EC2 nodes and dedicated compute pools. Each entry is a name plus a Secrets Manager valueFrom ARN, optionally with :json-key:stage:version-id. Every EC2 role fetches them at boot into /etc/brainstore.env. EC2 boot honors a JSON key and a version id, and does not honor a version stage. Dedicated compute pools pass valueFrom through to ECS. Burst readers use brainstore_burst_reader_extra_secrets. The secret must use the deployment KMS key or the default Secrets Manager key."
+  description = "Extra secrets for Brainstore EC2 nodes and dedicated compute pools. Each entry is a name plus a Secrets Manager valueFrom ARN, optionally with :json-key:stage:version-id. Every EC2 role fetches them at boot into /etc/brainstore.env. Specify a version stage or a version ID, never both. Omit both to use AWSCURRENT. Dedicated compute pools pass valueFrom through to ECS. Burst readers use brainstore_burst_reader_extra_secrets. The secret must use the deployment KMS key or the default Secrets Manager key."
   type = list(object({
     name      = string
     valueFrom = string
@@ -2444,9 +2444,9 @@ variable "brainstore_extra_secrets" {
 
   validation {
     condition = alltrue([
-      for s in var.brainstore_extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom))
+      for s in var.brainstore_extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+(:[^:]*:([^:]*:|:[^:]*))?$", s.valueFrom))
     ])
-    error_message = "brainstore_extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id."
+    error_message = "brainstore_extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id. Set at most one of stage and version-id."
   }
 
   validation {

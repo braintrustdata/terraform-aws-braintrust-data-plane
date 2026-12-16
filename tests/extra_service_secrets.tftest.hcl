@@ -131,25 +131,49 @@ run "brainstore_ec2_parses_extra_secrets" {
         name      = "WHOLE_SECRET"
         valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:whole-AbCdEf:::01234567-89ab-cdef-0123-456789abcdef"
       },
+      {
+        name      = "PREVIOUS_KEY"
+        valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:example-AbCdEf:key:AWSPREVIOUS:"
+      },
+      {
+        name      = "CURRENT_SECRET"
+        valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:example-AbCdEf"
+      },
     ]
   }
 
   assert {
     condition = local.extra_secret_fetches == [
       {
-        name       = "EXAMPLE_SDK_KEY"
-        secret_id  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:example-AbCdEf"
-        json_key   = "sdk-key"
-        version_id = ""
+        name          = "EXAMPLE_SDK_KEY"
+        secret_id     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:example-AbCdEf"
+        json_key      = "sdk-key"
+        version_stage = ""
+        version_id    = ""
       },
       {
-        name       = "WHOLE_SECRET"
-        secret_id  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:whole-AbCdEf"
-        json_key   = ""
-        version_id = "01234567-89ab-cdef-0123-456789abcdef"
+        name          = "WHOLE_SECRET"
+        secret_id     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:whole-AbCdEf"
+        json_key      = ""
+        version_stage = ""
+        version_id    = "01234567-89ab-cdef-0123-456789abcdef"
+      },
+      {
+        name          = "PREVIOUS_KEY"
+        secret_id     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:example-AbCdEf"
+        json_key      = "key"
+        version_stage = "AWSPREVIOUS"
+        version_id    = ""
+      },
+      {
+        name          = "CURRENT_SECRET"
+        secret_id     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:example-AbCdEf"
+        json_key      = ""
+        version_stage = ""
+        version_id    = ""
       },
     ]
-    error_message = "Brainstore EC2 must split each valueFrom into the secret ARN, JSON key, and version id."
+    error_message = "Brainstore EC2 must split each valueFrom into the secret ARN, JSON key, version stage, and version ID."
   }
 }
 
