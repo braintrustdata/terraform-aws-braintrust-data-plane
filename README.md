@@ -518,6 +518,15 @@ or Loop fails while the bucket holds checkpoints until they are explicitly remov
 `sandbox_checkpoint_retention_days` defaults to 14 and expires checkpoint objects
 without expiring shared base-image chunks. Expired checkpoints start fresh
 sandboxes. Drain workers before removing the fleet.
+Set `existing_sandbox_filesystems_bucket_arn` to keep using a checkpoint bucket
+this module has never managed. The module then creates no bucket and does not
+change its encryption, ownership, policy, or lifecycle. The installer and worker
+role still use `s3://<bucket>/sandbox-filesystems`. That full URI identifies the
+checkpoint store, so a different bucket name does not restore those checkpoints.
+Leave `existing_sandbox_filesystems_bucket_kms_key_arn` unset for an SSE-S3
+(AES256) bucket. Set it to grant the worker role use of that key only. Setting
+the bucket ARN on a stack that already created its checkpoint bucket destroys
+the module-managed bucket.
 For optional private operator access, set `sandbox_service_operator_role_arn`
 and authorize the operator host through `sandbox_service_authorized_security_groups`.
 Managed subnet ACLs admit operator hosts in the application subnets; callers

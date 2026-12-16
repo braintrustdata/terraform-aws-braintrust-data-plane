@@ -48,6 +48,23 @@ locals {
     : split(":::", var.existing_code_bundle_s3_bucket_arn)[1]
   )
 
+  # Checkpoint bucket identity. The URI s3://<id>/sandbox-filesystems is the
+  # store identity, so an existing bucket keeps its name.
+  sandbox_filesystems_bucket_arn = (
+    var.create_sandbox_filesystems_bucket
+    ? aws_s3_bucket.sandbox_filesystems[0].arn
+    : var.existing_sandbox_filesystems_bucket_arn
+  )
+  sandbox_filesystems_bucket_id = (
+    var.create_sandbox_filesystems_bucket
+    ? aws_s3_bucket.sandbox_filesystems[0].id
+    : (
+      var.existing_sandbox_filesystems_bucket_arn == null
+      ? null
+      : split(":::", var.existing_sandbox_filesystems_bucket_arn)[1]
+    )
+  )
+
   # Object presence is known at plan time even when .bucket is unknown until apply
   # (e.g. destination bucket created in the same configuration).
   s3_server_access_logging_enabled = var.s3_server_access_logging != null

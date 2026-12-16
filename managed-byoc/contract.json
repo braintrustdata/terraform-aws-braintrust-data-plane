@@ -12,6 +12,10 @@
   ],
   "export_files": [
     "README.md",
+    "bootstrap/README.md",
+    "bootstrap/cloudformation.template.json",
+    "bootstrap/customer-service-control-policy.json",
+    "bootstrap/manifest.json",
     "contract.json",
     "diagnostics.md",
     "guardrails/README.md",

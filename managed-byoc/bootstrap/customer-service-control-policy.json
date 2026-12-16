@@ -1,0 +1,68 @@
+{
+  "Statement": [
+    {
+      "Action": "organizations:LeaveOrganization",
+      "Effect": "Deny",
+      "Resource": "*",
+      "Sid": "ProtectOrganizationMembership"
+    },
+    {
+      "Action": "s3:PutAccountPublicAccessBlock",
+      "Effect": "Deny",
+      "Resource": "*",
+      "Sid": "ProtectAccountPublicAccessBlock"
+    },
+    {
+      "Action": [
+        "access-analyzer:DeleteAnalyzer",
+        "cloudtrail:DeleteTrail",
+        "cloudtrail:StopLogging",
+        "config:DeleteConfigurationRecorder",
+        "config:DeleteDeliveryChannel",
+        "config:StopConfigurationRecorder",
+        "guardduty:DeleteDetector",
+        "guardduty:DisassociateFromAdministratorAccount",
+        "guardduty:DisassociateFromMasterAccount",
+        "securityhub:DisableSecurityHub",
+        "securityhub:DisassociateFromAdministratorAccount",
+        "securityhub:DisassociateFromMasterAccount"
+      ],
+      "Effect": "Deny",
+      "Resource": "*",
+      "Sid": "ProtectSecurityServices"
+    },
+    {
+      "Action": [
+        "kms:ScheduleKeyDeletion",
+        "rds:DeleteDBSnapshot",
+        "s3:DeleteBucket"
+      ],
+      "Effect": "Deny",
+      "Resource": [
+        "arn:aws:kms:*:*:key/*",
+        "arn:aws:rds:*:*:snapshot:*-main-final-snapshot-*",
+        "arn:aws:s3:::*-brainstore-*",
+        "arn:aws:s3:::\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-fs-*"
+      ],
+      "Sid": "ProtectRetainedData"
+    },
+    {
+      "Action": [
+        "ec2:ModifyImageAttribute",
+        "ec2:ModifySnapshotAttribute",
+        "rds:ModifyDBClusterSnapshotAttribute",
+        "rds:ModifyDBSnapshotAttribute"
+      ],
+      "Effect": "Deny",
+      "Resource": "*",
+      "Sid": "DenySnapshotAndImageSharing"
+    },
+    {
+      "Action": "s3express:DeleteBucket",
+      "Effect": "Deny",
+      "Resource": "arn:aws:s3express:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:bucket/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore-\u003cACCOUNT_ID\u003e--*--x-s3",
+      "Sid": "ProtectRetainedBrainstoreExpressBucket"
+    }
+  ],
+  "Version": "2012-10-17"
+}
