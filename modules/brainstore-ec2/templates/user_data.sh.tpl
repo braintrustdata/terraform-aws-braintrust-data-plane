@@ -296,6 +296,8 @@ EOF
 %{ if length(extra_secrets) > 0 ~}
 append_extra_secret() {
   local name="$1" secret_id="$2" version_id="$3" json_key="$4" value
+  # A Docker env-file name must stay on one line and cannot contain '='.
+  [[ -n "$name" && "$name" != *$'\n'* && "$name" != *$'\r'* && "$name" != *=* ]] || return 1
   # Preserve trailing newlines through command substitution. Strip only the
   # newline added by AWS CLI text output and our sentinel.
   value=$(get_secret_value_with_retry "$secret_id" "$version_id" && printf .) || return 1
@@ -316,7 +318,11 @@ append_extra_secret() {
 }
 
 %{ for secret in extra_secrets ~}
-if ! append_extra_secret ${jsonencode(secret.name)} "${secret.secret_id}" "${secret.version_id}" ${jsonencode(secret.json_key)}; then
+# Single-quote each argument and escape embedded quotes before Bash parses it.
+if ! append_extra_secret '${replace(secret.name, "'", "'\\''")}' \
+    '${replace(secret.secret_id, "'", "'\\''")}' \
+    '${replace(secret.version_id, "'", "'\\''")}' \
+    '${replace(secret.json_key, "'", "'\\''")}'; then
   echo "Failed to load Brainstore extra secret. Check the secret selector and single-line value." >&2
   exit 1
 fi
