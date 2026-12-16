@@ -644,21 +644,77 @@ variable "DANGER_disable_database_deletion_protection" {
 }
 
 ## Redis
+variable "create_redis" {
+  type        = bool
+  description = "Whether this module creates and manages ElastiCache Redis (the default). Set to false to use an existing Redis endpoint for cache and Brainstore transaction ids via existing_redis_host and existing_redis_port. The module then creates no ElastiCache cluster, replication group, subnet group, security group, or ingress rules. It still stores redis://host:port in the Redis URL secret so API, gateway, Brainstore, and Lambda clients keep one connection string. This module does not modify the existing Redis security group. Allow TCP on existing_redis_port from api_security_group_id (API tasks and service Lambdas), brainstore_security_group_id, and gateway_task_security_group_id. When Loop is enabled, also allow loop_runtime_task_security_group_id. When support shell access is enabled, also allow remote_support_security_group_id. Set this to false only on a new stack's first apply. Setting it to false on a stack that already applied the module Redis destroys that cluster. This module does not import an existing cluster."
+  default     = true
+}
+
+variable "existing_redis_host" {
+  type        = string
+  description = "Hostname of an existing Redis endpoint when create_redis is false. No scheme and no port. The caller owns the endpoint; this module only stores redis://host:port in the Redis URL secret. Must be null when create_redis is true."
+  default     = null
+
+  validation {
+    condition     = var.create_redis ? var.existing_redis_host == null : var.existing_redis_host != null
+    error_message = "existing_redis_host is required when create_redis is false, and must be null when create_redis is true."
+  }
+
+  validation {
+    condition = var.existing_redis_host == null ? true : (
+      trimspace(var.existing_redis_host) == var.existing_redis_host &&
+      length(var.existing_redis_host) <= 253 &&
+      can(regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$", var.existing_redis_host))
+    )
+    error_message = "existing_redis_host must be a hostname with no scheme and no port."
+  }
+}
+
+variable "existing_redis_port" {
+  type        = number
+  description = "Port of an existing Redis endpoint when create_redis is false. An integer from 1 to 65535. Must be null when create_redis is true."
+  default     = null
+
+  validation {
+    condition     = var.create_redis ? var.existing_redis_port == null : var.existing_redis_port != null
+    error_message = "existing_redis_port is required when create_redis is false, and must be null when create_redis is true."
+  }
+
+  validation {
+    condition = var.existing_redis_port == null ? true : (
+      var.existing_redis_port >= 1 &&
+      var.existing_redis_port <= 65535 &&
+      var.existing_redis_port == floor(var.existing_redis_port)
+    )
+    error_message = "existing_redis_port must be an integer from 1 to 65535."
+  }
+}
+
 variable "existing_elasticache_subnet_group_name" {
   type        = string
   default     = null
-  description = "Existing ElastiCache subnet group name to use for either Redis mode. Must belong to the data plane VPC. When null, the module creates a subnet group from the private subnets. Changing the subnet group name on an existing Redis deployment replaces Redis."
+  description = "Existing ElastiCache subnet group name to use for either Redis mode. Must belong to the data plane VPC. When null, the module creates a subnet group from the private subnets. Changing the subnet group name on an existing Redis deployment replaces Redis. Must be null when create_redis is false."
 
   validation {
     condition     = var.existing_elasticache_subnet_group_name == null ? true : trimspace(var.existing_elasticache_subnet_group_name) != ""
     error_message = "existing_elasticache_subnet_group_name must be null or a non-empty subnet group name."
   }
+
+  validation {
+    condition     = var.create_redis || var.existing_elasticache_subnet_group_name == null
+    error_message = "existing_elasticache_subnet_group_name must be null when create_redis is false."
+  }
 }
 
 variable "use_redis_replication_group" {
-  description = "Use an ElastiCache replication group instead of the legacy single-node ElastiCache cluster. Existing deployments should leave this false until following the documented Redis migration procedure."
+  description = "Use an ElastiCache replication group instead of the legacy single-node ElastiCache cluster. Existing deployments should leave this false until following the documented Redis migration procedure. Must be false when create_redis is false. An existing Redis endpoint is a plaintext redis://host:port URL."
   type        = bool
   default     = false
+
+  validation {
+    condition     = var.create_redis || !var.use_redis_replication_group
+    error_message = "use_redis_replication_group must be false when create_redis is false. An existing Redis endpoint is a plaintext redis://host:port URL."
+  }
 }
 
 variable "redis_instance_type" {
@@ -1811,6 +1867,12 @@ variable "disable_billing_telemetry_aggregation" {
   default     = false
 }
 
+variable "enable_scheduled_jobs" {
+  type        = bool
+  description = "Enable the automation, billing, and catchup schedules. The functions stay deployed either way. Set false to create those schedules disabled, so nothing invokes the functions."
+  default     = true
+}
+
 variable "billing_telemetry_log_level" {
   description = "Log level for billing telemetry. Defaults to 'error' if empty, or unspecified."
   type        = string
@@ -2188,6 +2250,12 @@ variable "brainstore_automation_writer_target_memory_utilization" {
     condition     = var.brainstore_automation_writer_target_memory_utilization >= 1 && var.brainstore_automation_writer_target_memory_utilization <= 100
     error_message = "brainstore_automation_writer_target_memory_utilization must be between 1 and 100."
   }
+}
+
+variable "brainstore_automation_writer_queue_autoscaling" {
+  type        = bool
+  description = "Scale dedicated Brainstore automation writers on automation queue depth and query executor headroom instead of CPU and memory. When true, brainstore_automation_writer_target_cpu_utilization and brainstore_automation_writer_target_memory_utilization are unused. Enable only with a Brainstore version that emits the automation autoscaling metrics."
+  default     = false
 }
 
 variable "brainstore_automation_writer_instance_type" {

@@ -1,0 +1,19 @@
+{
+  "schema_version": "braintrust.byoc.aws-bootstrap-package/v1",
+  "identity_model": "customer-three-role-per-data-plane-license/v1",
+  "inputs": [
+    "ACCOUNT_ID",
+    "REGION",
+    "BOOTSTRAP_IDENTIFIER",
+    "MANAGED_RESOURCE_PREFIX",
+    "DEPLOYMENT_PRINCIPAL_ARN",
+    "OBSERVER_PRINCIPAL_ARN",
+    "STATE_BUCKET",
+    "OPERATION_LOG_BUCKET",
+    "METRIC_RECEIVER_ACCOUNT_ID"
+  ],
+  "files": {
+    "cloudformation.template.json": "2e421eed4f5b0d2b36126edf33b67556bafe5ad1777443e54cbd2dfd6a4a7077",
+    "customer-service-control-policy.json": "64226ea1c3585b4f9ce912b7b1e004d349e070d65785dddfcf4097785af42b85"
+  }
+}
