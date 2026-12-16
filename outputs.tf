@@ -115,7 +115,7 @@ output "rds_security_group_id" {
 
 output "redis_security_group_id" {
   value       = module.redis.redis_security_group_id
-  description = "ID of the security group for the Elasticache instance"
+  description = "ID of the security group for the module Redis instance, or null when create_redis is false."
 }
 
 output "lambda_security_group_id" {
@@ -166,6 +166,11 @@ output "gateway_url" {
 output "gateway_task_security_group_id" {
   value       = local.create_ai_gateway ? module.gateway_ecs[0].task_security_group_id : null
   description = "ID of the security group for ECS gateway tasks"
+}
+
+output "loop_runtime_task_security_group_id" {
+  value       = local.create_loop_runtime ? module.loop_runtime_ecs[0].task_security_group_id : null
+  description = "Security group ID of Loop runtime tasks. Null when Loop is disabled."
 }
 
 output "api_ecs_service_name" {
@@ -245,7 +250,7 @@ output "postgres_database_secret_arn" {
 
 output "redis_arn" {
   value       = module.redis.redis_arn
-  description = "ARN of the Redis instance"
+  description = "ARN of the module Redis instance, or null when create_redis is false."
 }
 
 output "api_url" {

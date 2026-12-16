@@ -49,6 +49,12 @@ output "lambda_security_group_id" {
   value       = aws_security_group.lambda.id
 }
 
+output "automation_cron_redis_url" {
+  description = "REDIS_URL rendered on the automation cron function."
+  value       = aws_lambda_function.automation_cron.environment[0].variables["REDIS_URL"]
+  sensitive   = true
+}
+
 output "quarantine_lambda_security_group_id" {
   description = "The ID of the security group for the quarantine Lambda functions"
   value       = var.quarantine_lambda_security_group_id
