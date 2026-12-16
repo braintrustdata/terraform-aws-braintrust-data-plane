@@ -22,7 +22,7 @@ locals {
   helm_values = {
     hostname            = local.hostname
     image               = "public.ecr.aws/braintrust/sandbox-service@sha256:6936acc3f1c6cbe6ea5d95599b9ae243957bc756b933985d64fa3df84ff370fd"
-    replicas            = 1
+    replicas            = 4
     filesystemRetention = true
     # Repository toolchains and Bazel use the guest home on the root disk.
     rootDiskSizeGiB       = 32
