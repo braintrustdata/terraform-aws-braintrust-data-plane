@@ -21,7 +21,7 @@ locals {
   hostname             = "nodes.${var.deployment_name}.sandbox.internal"
   helm_values = {
     hostname            = local.hostname
-    image               = "public.ecr.aws/braintrust/sandbox-service@sha256:86d32e2114db772d409f3d8984641f8622014d3bdeb617e12f265d80107684b8"
+    image               = "public.ecr.aws/braintrust/sandbox-service@sha256:1a9c84c61d8171c20cdd711971e10856ba73d661e1ba6885f6351ef513df0f6a"
     replicas            = 4
     filesystemRetention = true
     # Repository toolchains and Bazel use the guest home on the root disk.
@@ -30,6 +30,7 @@ locals {
     workerEnv = [
       { name = "AWS_REGION", value = data.aws_region.current.region },
       { name = "SANDBOX_SERVICE_TEMPLATE_IDLE_RETENTION_SECONDS", value = "79200" },
+      { name = "SANDBOX_SERVICE_TEMPLATE_RENEWAL", value = "true" },
     ]
     workerNodeReaderGroup = "braintrust:sandbox-worker-node-readers"
     gitResources          = true
