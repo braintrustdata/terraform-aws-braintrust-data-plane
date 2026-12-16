@@ -231,7 +231,9 @@ The module creates the code bundle bucket. Leave `create_code_bundle_s3_bucket` 
 
 Set it to `false`, and set `existing_code_bundle_s3_bucket_arn`, only on a new stack's first apply, for a bucket this module has never managed. The bucket must be in the deployment region, because Lambda creates quarantine functions from it. The module then creates no bucket, lifecycle, policy, encryption, versioning, CORS, ABAC, or public-access resources. The caller owns those, and the bucket must allow the Braintrust origins. `s3_code_bundle_additional_allowed_origins` is rejected in this mode. `s3_additional_allowed_origins` still applies to the lambda responses bucket and does not change the existing code bundle bucket.
 
-Managed IAM grants that bucket's ARN. A standalone `modules/iam` call does too, when `existing_code_bundle_s3_bucket_arn` is set. `existing_code_bundle_s3_bucket_kms_key_arn` must be a key in the deployment region. Leave the key unset for SSE-S3.
+Use a bucket that holds only this deployment's code bundles and attachments. The API role gets the same whole-bucket read, write, and delete access it has on a module-created code bundle bucket.
+
+Managed IAM grants that bucket's ARN. A standalone `modules/iam` call does too, when it is given the same `existing_code_bundle_s3_bucket_arn`, and the same `existing_code_bundle_s3_bucket_kms_key_arn` when that key is set. Both are in the IAM inputs hash, so the data-plane plan fails until the standalone call matches. The key must be in the deployment region. Leave it unset for SSE-S3.
 
 The bucket ARN has no region. During plan, Terraform reads the bucket and rejects it when its region is not the deployment region. The identity that runs Terraform needs permission to read the bucket and its region.
 
