@@ -526,8 +526,11 @@ variable "create_database" {
   type        = bool
   description = <<-EOT
     Whether this module creates and manages the Postgres RDS instance. The default is true.
-    Set to false to use a caller-provided instance via existing_postgres_connection.
-    The module then creates no RDS instance, subnet group, parameter group, security group, or credentials secret.
+    Set to false on a new deployment to use a caller-provided instance via existing_postgres_connection.
+    Switching to false on a managed deployment plans to delete the database and its supporting resources.
+    RDS deletion protection does not protect the credentials and URL secrets or ingress rules.
+    Schema migrations run independently. See the README for both migration controls.
+    With create_database = false, the module creates no RDS instance, subnet group, parameter group, security group, or credentials secret.
     It does not modify the existing instance, its password, its parameter group, or its security groups.
     The caller allows this module's API and Brainstore security groups to reach that instance.
     postgres_connection_override applies only when this module creates the database, for example to point services at an RDS proxy in front of that instance.
@@ -2076,7 +2079,7 @@ variable "lambda_version_tag_override" {
 
 variable "invoke_database_migrations" {
   type        = bool
-  description = "Invoke MigrateDatabaseFunction during apply when its version changes. The function stays deployed either way. Set false to skip that call. Apply does not migrate the database in that mode."
+  description = "Invoke MigrateDatabaseFunction during apply when its version changes. The function stays deployed either way. Set false to skip that call. To also skip migrations at API startup, set BRAINTRUST_SKIP_DB_MIGRATIONS to true in braintrust_api_extra_env_vars."
   default     = true
 }
 

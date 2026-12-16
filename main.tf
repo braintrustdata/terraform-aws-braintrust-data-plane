@@ -84,7 +84,7 @@ locals {
     var.create_database
     ? coalesce(
       try(var.postgres_connection_override.credentials_secret_arn, null),
-      module.database[0].postgres_database_secret_arn,
+      module.database.postgres_database_secret_arn,
     )
     : var.existing_postgres_connection.credentials_secret_arn
   )
@@ -95,13 +95,13 @@ locals {
     var.create_database
     ? coalesce(
       try(var.postgres_connection_override.host, null),
-      module.database[0].postgres_database_address,
+      module.database.postgres_database_address,
     )
     : var.existing_postgres_connection.host
   )
   postgres_port = (
     var.create_database
-    ? module.database[0].postgres_database_port
+    ? module.database.postgres_database_port
     : var.existing_postgres_connection.port
   )
   database_credentials_kms_key_arn = var.create_database ? null : var.existing_postgres_connection.credentials_kms_key_arn
@@ -119,12 +119,12 @@ locals {
   database_url_secret_arn = (
     local.use_assembled_database_url
     ? aws_secretsmanager_secret.database_url_override[0].arn
-    : module.database[0].postgres_database_url_secret_arn
+    : module.database.postgres_database_url_secret_arn
   )
   database_url_secret_version_id = (
     local.use_assembled_database_url
     ? aws_secretsmanager_secret_version.database_url_override[0].version_id
-    : module.database[0].postgres_database_url_secret_version_id
+    : module.database.postgres_database_url_secret_version_id
   )
 
   # API ECS and the private gateway are always created outside external EKS mode.
@@ -367,7 +367,7 @@ module "quarantine_vpc" {
 
 module "database" {
   source                              = "./modules/database"
-  count                               = var.create_database ? 1 : 0
+  create_database                     = var.create_database
   deployment_name                     = var.deployment_name
   postgres_instance_type              = var.postgres_instance_type
   multi_az                            = var.postgres_multi_az

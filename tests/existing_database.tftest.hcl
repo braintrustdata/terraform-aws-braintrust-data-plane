@@ -34,8 +34,8 @@ run "module_owned_database_is_default" {
   }
 
   assert {
-    condition     = length(module.database) == 1
-    error_message = "the default plan must create the database module"
+    condition     = module.database.postgres_database_identifier == "${var.deployment_name}-main"
+    error_message = "the default plan must create the managed instance"
   }
 
   assert {
@@ -74,8 +74,8 @@ run "existing_database_plans_without_creating_one" {
   }
 
   assert {
-    condition     = length(module.database) == 0
-    error_message = "an existing database must not create the database module"
+    condition     = alltrue([for value in module.database : value == null])
+    error_message = "all managed database outputs must be null for a caller-provided instance"
   }
 
   assert {
@@ -173,4 +173,38 @@ run "rejects_override_without_a_module_database" {
   }
 
   expect_failures = [var.postgres_connection_override]
+}
+
+run "disabled_database_omits_all_managed_resources" {
+  command = plan
+  module { source = "./modules/database" }
+
+  variables {
+    create_database              = false
+    vpc_id                       = "vpc-0123456789abcdef0"
+    database_subnet_ids          = ["subnet-11111111111111111", "subnet-22222222222222222"]
+    postgres_storage_iops        = null
+    postgres_storage_throughput  = null
+    monitoring_role_arn          = "arn:aws:iam::123456789012:role/test-monitoring"
+    authorized_security_groups   = { API = "sg-11111111111111111" }
+    loop_runtime_security_groups = { Loop = "sg-22222222222222222" }
+  }
+
+  assert {
+    condition = (
+      length(aws_db_instance.main) == 0 &&
+      length(aws_db_parameter_group.main) == 0 &&
+      length(random_id.snapshot_suffix) == 0 &&
+      length(data.aws_secretsmanager_random_password.database_secret) == 0 &&
+      length(aws_secretsmanager_secret.database_secret) == 0 &&
+      length(aws_secretsmanager_secret_version.database_secret) == 0 &&
+      length(aws_secretsmanager_secret.database_url) == 0 &&
+      length(aws_secretsmanager_secret_version.database_url) == 0 &&
+      length(aws_db_subnet_group.main) == 0 &&
+      length(aws_security_group.rds) == 0 &&
+      length(aws_vpc_security_group_ingress_rule.rds_allow_ingress_from_authorized_security_groups) == 0 &&
+      length(aws_vpc_security_group_ingress_rule.rds_allow_ingress_from_loop_runtime_security_groups) == 0
+    )
+    error_message = "Disabling database creation must omit the database, passwords, secrets and networking."
+  }
 }

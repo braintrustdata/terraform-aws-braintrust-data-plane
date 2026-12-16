@@ -123,7 +123,9 @@ External EKS creates no license secret because Helm owns license delivery.
 
 ## Existing Postgres database
 
-Set `create_database = false` to use an RDS instance this module does not create. `postgres_connection_override` does not do this: it only changes the host or credentials of the instance the module still creates, which is how a deployment points services at RDS Proxy.
+**Use `create_database = false` only for a database this module has never managed.** Switching it off on a managed deployment plans to destroy the RDS instance, its credentials and URL secrets, and associated network resources. Passing the same endpoint and secret back through `existing_postgres_connection` does not transfer ownership. RDS deletion protection can block instance deletion while Terraform still removes secrets or ingress rules.
+
+Set `create_database = false` on a new deployment to use an existing RDS instance. `postgres_connection_override` does not do this: it only changes the host or credentials of the instance the module still creates, which is how a deployment points services at RDS Proxy.
 
 ```hcl
 create_database = false
@@ -134,6 +136,15 @@ existing_postgres_connection = {
 ```
 
 The secret must contain JSON `username` and `password` fields, and it must be in the same account and region as the deployment. Terraform reads it while planning, so the identity that runs Terraform needs `secretsmanager:GetSecretValue` on that secret. Set `credentials_kms_key_arn` when a customer-managed key encrypts it, and allow that same identity `kms:Decrypt` on the key. The secret policy and the key policy have to allow the identity too. The module reads that secret, stores a connection URL in a secret of its own, and grants Brainstore and the bastion `GetSecretValue` on the caller secret. It does not write a new version of the caller secret and does not change the instance, its password, its parameter group, or its security groups.
+
+**Schema migrations still run by default.** If another deployment manages the shared schema, disable both the migration Lambda invocation and API startup migrations. Merge these settings into your module call and confirm the database already has the schema required by your API version.
+
+```hcl
+invoke_database_migrations = false
+braintrust_api_extra_env_vars = {
+  BRAINTRUST_SKIP_DB_MIGRATIONS = "true"
+}
+```
 
 `postgres_instance_type`, the other `postgres_*` sizing inputs, `database_subnet_ids`, `existing_database_subnet_group_name`, and `database_authorized_security_groups` apply only when `create_database` is true.
 
@@ -148,7 +159,7 @@ The caller opens the port set by `existing_postgres_connection.port` (default 54
 
 The [CloudWatch module](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane-cloudwatch) still requires `monitoring_contract` version 2 and builds RDS alarms from the module-owned instance id and storage size. Leave its RDS alarms off when `create_database` is false. Those fields are null in that mode, and the CloudWatch module does not skip them.
 
-Upgrading from v8 to v9 moves `module.database` to `module.database[0]` in place. See [Migrating from v8 to v9](MIGRATION_V9.md). Downgrading to v8 after that apply recreates the RDS instance.
+Leave `create_database` at its default of `true` to retain a module-managed database. See [Migrating from v8 to v9](MIGRATION_V9.md) for the resource address changes and downgrade risks.
 
 ### Creating database ingress rules in the same apply
 

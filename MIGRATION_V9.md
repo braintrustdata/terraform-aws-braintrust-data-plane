@@ -2,11 +2,15 @@
 
 Upgrade this module **one major version at a time**. Apply [v8.0.0](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane/releases/tag/v8.0.0) before v9. v8.0.0 still creates the database at `module.database`.
 
-v9 makes that module optional. A module-created database moves from `module.database` to `module.database[0]`. A `moved` block keeps that apply in place. Leave `create_database` unset, or set it to `true`, and the instance is not replaced.
+Leave `create_database` unset or set it to `true` to keep the managed database. The module address stays `module.database`. Terraform automatically adds a `[0]` index to the instance, parameter group, snapshot suffix, credentials and URL secrets, and their versions. Confirm the plan shows address moves without replacement for those resources.
 
 ## Existing database
 
+**Do not switch a module-managed database to `create_database = false`.** Terraform plans to destroy the instance and its supporting resources even if you supply the same endpoint and credentials secret. RDS deletion protection does not protect the secrets or ingress rules.
+
 `create_database = false` with `existing_postgres_connection` uses a database this module does not create. The module does not import that instance and does not change it. The caller opens the database port for the security groups listed under [Existing Postgres database](README.md#existing-postgres-database). The credentials secret must be in the deployment account and region, and the Terraform identity must be able to read it during plan.
+
+Schema migrations still run by default. If another deployment owns migrations, set `invoke_database_migrations = false` and set `BRAINTRUST_SKIP_DB_MIGRATIONS = "true"` in `braintrust_api_extra_env_vars`. Verify schema compatibility before starting services.
 
 The CloudWatch companion module's RDS alarms still expect a module-owned instance. Leave those alarms off in this mode.
 
@@ -30,6 +34,6 @@ Leave `create_code_bundle_s3_bucket` unset on a stack that already let the modul
 
 ## Rollback
 
-v8 has no reverse `moved` block for the database address. After a v9 apply, a v8 plan destroys `module.database[0]` and creates `module.database`, which recreates the RDS instance. Do not downgrade to v8 after this apply.
+Terraform can remove the new database resource indexes automatically for a module-managed database. The overall v9 downgrade remains unsafe. A deployment using a caller-provided database also cannot use that option on v8.
 
 v8 has no reverse `moved` blocks for the code bundle bucket addresses. After a v9 apply, a v8 plan destroys the `[0]` bucket resources and creates the unindexed ones. That deletes the module-owned bucket and creates an empty one. Do not downgrade to v8 after this apply.
