@@ -311,7 +311,19 @@ variable "redis_port" {
 
 variable "redis_security_group_id" {
   type        = string
-  description = "Security group ID of the dedicated gateway ElastiCache instance."
+  description = "Security group ID of the module Redis instance. Null when the stack uses an existing Redis endpoint and manage_redis_ingress is false."
+  nullable    = true
+
+  validation {
+    condition     = var.manage_redis_ingress || var.redis_security_group_id == null
+    error_message = "redis_security_group_id must be null when manage_redis_ingress is false."
+  }
+}
+
+variable "manage_redis_ingress" {
+  type        = bool
+  description = "Create the ingress rule from gateway tasks to the module Redis security group. Set false for an existing Redis endpoint, which has no module Redis security group. The rule count uses this flag because the security group id is unknown until apply when the module creates Redis."
+  default     = true
 }
 
 variable "custom_tags" {
