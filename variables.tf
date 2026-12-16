@@ -1078,6 +1078,17 @@ variable "sandbox_checkpoint_retention_days" {
   description = "Days before Sandbox Service checkpoint objects expire. Shared base-image chunks are retained; expired checkpoints start a fresh sandbox. Applies only to a bucket this module creates."
 }
 
+variable "create_sandbox_filesystems_bucket" {
+  type        = bool
+  default     = null
+  description = "Set false when supplying a checkpoint bucket ARN that is unknown until apply. By default, Sandbox Service creates a bucket only when no existing ARN is supplied. Never switch a module-managed bucket to caller ownership with this input."
+
+  validation {
+    condition     = var.create_sandbox_filesystems_bucket == null ? true : var.create_sandbox_filesystems_bucket == (var.existing_sandbox_filesystems_bucket_arn == null)
+    error_message = "Set create_sandbox_filesystems_bucket to false with an existing bucket ARN, or true without one."
+  }
+}
+
 variable "existing_sandbox_filesystems_bucket_arn" {
   type        = string
   description = "ARN of a Sandbox Service checkpoint bucket this module has never managed. Requires Loop Runtime and create_sandbox_service. The module then creates no checkpoint bucket and does not manage that bucket's encryption, ownership, policy, or lifecycle. Workers and the installer keep the URI s3://<bucket>/sandbox-filesystems; that URI is the checkpoint store identity. Setting this on a stack that already applied a module-created checkpoint bucket destroys that bucket. S3 refuses to delete a nonempty bucket, so the apply fails after the bucket's managed configuration is already gone."

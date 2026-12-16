@@ -91,11 +91,15 @@ Filesystem retention uses a dedicated encrypted private S3 bucket and a worker
 Pod Identity scoped to its checkpoint prefix. Workers receive no API or
 Brainstore bucket permissions. Checkpoints restore the last completed filesystem
 state; they do not transfer Lambda files or preserve running process memory.
-The bucket has no force-delete setting. Turning off `create_sandbox_service` or
-Loop deletes a bucket this module created, so a nonempty bucket fails that apply
-until its contents are explicitly removed. A bucket supplied with
-`existing_sandbox_filesystems_bucket_arn` stays with its owner. Checkpoint objects expire after `sandbox_checkpoint_retention_days`
-(14 by default); shared base-image chunks do not expire.
+
+For a module-created bucket, `sandbox_checkpoint_retention_days` expires checkpoint
+objects after 14 days by default and keeps shared base-image chunks. Turning off
+`create_sandbox_service` or Loop deletes the bucket. S3 blocks that deletion until
+the bucket is empty.
+
+For a bucket supplied through `existing_sandbox_filesystems_bucket_arn`, the caller
+owns the bucket and must configure retention. The module leaves the bucket and
+its lifecycle rules in place when the fleet is removed.
 
 The root's `create_sandbox_service` deploys this module, `enable_sandbox_service`
 switches Loop's backend to it, and `create_loop_runtime_microvm = false` removes

@@ -444,14 +444,19 @@ module "redis" {
 module "storage" {
   source = "./modules/storage"
 
-  deployment_name                                = var.deployment_name
-  kms_key_arn                                    = local.kms_key_arn
-  create_brainstore_s3_bucket                    = var.create_brainstore_s3_bucket
-  existing_brainstore_s3_bucket_arn              = var.existing_brainstore_s3_bucket_arn
-  create_code_bundle_s3_bucket                   = var.create_code_bundle_s3_bucket
-  existing_code_bundle_s3_bucket_arn             = var.existing_code_bundle_s3_bucket_arn
-  brainstore_s3_bucket_retention_days            = var.brainstore_s3_bucket_retention_days
-  create_sandbox_filesystems_bucket              = local.create_sandbox_service && var.existing_sandbox_filesystems_bucket_arn == null
+  deployment_name                     = var.deployment_name
+  kms_key_arn                         = local.kms_key_arn
+  create_brainstore_s3_bucket         = var.create_brainstore_s3_bucket
+  existing_brainstore_s3_bucket_arn   = var.existing_brainstore_s3_bucket_arn
+  create_code_bundle_s3_bucket        = var.create_code_bundle_s3_bucket
+  existing_code_bundle_s3_bucket_arn  = var.existing_code_bundle_s3_bucket_arn
+  brainstore_s3_bucket_retention_days = var.brainstore_s3_bucket_retention_days
+  # Keep count known when the caller creates its bucket in the same apply.
+  create_sandbox_filesystems_bucket = local.create_sandbox_service && (
+    var.create_sandbox_filesystems_bucket != null
+    ? var.create_sandbox_filesystems_bucket
+    : var.existing_sandbox_filesystems_bucket_arn == null
+  )
   existing_sandbox_filesystems_bucket_arn        = var.existing_sandbox_filesystems_bucket_arn
   sandbox_checkpoint_retention_days              = var.sandbox_checkpoint_retention_days
   brainstore_locks_s3_path                       = var.brainstore_locks_s3_path
