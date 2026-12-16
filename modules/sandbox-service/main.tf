@@ -49,7 +49,8 @@ locals {
     # Loop Runtime requests its built-in default sandbox size, so the prewarm
     # pool uses the same size to serve those requests.
     prewarmTemplates = [{
-      image                = local.sandbox_image
+      # Keep the existing worker template until a controlled rollout.
+      image                = "public.ecr.aws/braintrust/codex-runtime@sha256:3a80bad1cd7dad67786a23456c637ab4f1c64c707989ecdb945e49117c405dd2"
       resources            = { vcpu_count = 1, memory_mib = 2048 }
       mounts               = []
       durable_file_systems = []
