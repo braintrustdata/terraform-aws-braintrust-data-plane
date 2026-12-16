@@ -392,10 +392,12 @@ variable "existing_code_bundle_s3_bucket_kms_key_arn" {
   description = "Optional ARN of the KMS key that encrypts a caller-provided code bundle bucket. The key must be in the deployment region. The shared API and Brainstore roles may use it, and AutomationCron may decrypt with it through S3 in that region. Leave null when the bucket uses SSE-S3."
   default     = null
 
+  # try() covers Terraform 1.10 and 1.11, which evaluate both sides of || and &&.
+  # A null or short value would otherwise reach split and stop the plan.
   validation {
-    condition = var.existing_code_bundle_s3_bucket_kms_key_arn == null || (
-      can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.existing_code_bundle_s3_bucket_kms_key_arn)) &&
-      split(":", var.existing_code_bundle_s3_bucket_kms_key_arn)[3] == var.region
+    condition = var.existing_code_bundle_s3_bucket_kms_key_arn == null || try(
+      can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.existing_code_bundle_s3_bucket_kms_key_arn)) && split(":", var.existing_code_bundle_s3_bucket_kms_key_arn)[3] == var.region,
+      false
     )
     error_message = "existing_code_bundle_s3_bucket_kms_key_arn must be a KMS key ARN in the deployment region. The code bundle bucket must be in that region too, because Lambda creates quarantine functions from it."
   }
