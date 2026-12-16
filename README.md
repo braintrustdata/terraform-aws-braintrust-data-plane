@@ -150,6 +150,32 @@ The [CloudWatch module](https://github.com/braintrustdata/terraform-aws-braintru
 
 Upgrading from v8 to v9 moves `module.database` to `module.database[0]` in place. See [Migrating from v8 to v9](MIGRATION_V9.md). Downgrading to v8 after that apply recreates the RDS instance.
 
+### Creating database ingress rules in the same apply
+
+If Terraform creates the ingress rules and starts the data plane in one apply, the migration function and Brainstore can try to connect before the rules exist. Make the database host depend on the rules. For a deployment with Loop and support shell access disabled, add these resources alongside your `module "data_plane"` block:
+
+```hcl
+resource "aws_vpc_security_group_ingress_rule" "database" {
+  for_each = {
+    api        = module.data_plane.api_security_group_id
+    brainstore = module.data_plane.brainstore_security_group_id
+  }
+
+  security_group_id            = var.database_security_group_id
+  referenced_security_group_id = each.value
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+}
+
+resource "terraform_data" "database_ready" {
+  input      = var.database_host
+  depends_on = [aws_vpc_security_group_ingress_rule.database]
+}
+```
+
+Inside `existing_postgres_connection`, replace the literal host above with `host = terraform_data.database_ready.output`. Use the security group of the endpoint you connect to and match both rule ports to the database port. If you enable Loop or support shell access, include their security groups in `for_each`. This orders rule creation before startup. It does not test connectivity.
+
 ## Module Configuration
 
 All module input variables and outputs are documented inline in the module's Terraform files (see `variables.tf`, `outputs.tf`, and the submodules for details).
