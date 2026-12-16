@@ -348,10 +348,13 @@ resource "aws_iam_role_policy" "brainstore_kms_policy" {
           "kms:GenerateDataKey*",
           "kms:DescribeKey"
         ]
-        Resource = local.existing_brainstore_s3_bucket_kms_key_arn != null ? [
-          local.kms_key_arn,
-          local.existing_brainstore_s3_bucket_kms_key_arn,
-        ] : [local.kms_key_arn]
+        Resource = concat(
+          local.existing_brainstore_s3_bucket_kms_key_arn != null ? [
+            local.kms_key_arn,
+            local.existing_brainstore_s3_bucket_kms_key_arn,
+          ] : [local.kms_key_arn],
+          local.existing_code_bundle_s3_bucket_kms_key_arn != null ? [local.existing_code_bundle_s3_bucket_kms_key_arn] : [],
+        )
       }
     ]
   })

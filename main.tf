@@ -421,6 +421,8 @@ module "storage" {
   kms_key_arn                                    = local.kms_key_arn
   create_brainstore_s3_bucket                    = var.create_brainstore_s3_bucket
   existing_brainstore_s3_bucket_arn              = var.existing_brainstore_s3_bucket_arn
+  create_code_bundle_s3_bucket                   = var.create_code_bundle_s3_bucket
+  existing_code_bundle_s3_bucket_arn             = var.existing_code_bundle_s3_bucket_arn
   brainstore_s3_bucket_retention_days            = var.brainstore_s3_bucket_retention_days
   create_sandbox_filesystems_bucket              = local.create_sandbox_service
   sandbox_checkpoint_retention_days              = var.sandbox_checkpoint_retention_days
@@ -783,11 +785,12 @@ module "loop_runtime_ecs" {
   function_secret_keys_secret_arn = local.function_keyring_secret_arn
   service_token_secret_arn        = local.service_token_keyring_secret_arn
 
-  brainstore_s3_bucket_name        = module.storage.brainstore_bucket_id
-  brainstore_s3_bucket_arn         = module.storage.brainstore_bucket_arn
-  brainstore_s3_bucket_kms_key_arn = var.existing_brainstore_s3_bucket_kms_key_arn
-  code_bundle_bucket               = module.storage.code_bundle_bucket_id
-  code_bundle_bucket_arn           = module.storage.code_bundle_bucket_arn
+  brainstore_s3_bucket_name         = module.storage.brainstore_bucket_id
+  brainstore_s3_bucket_arn          = module.storage.brainstore_bucket_arn
+  brainstore_s3_bucket_kms_key_arn  = var.existing_brainstore_s3_bucket_kms_key_arn
+  code_bundle_bucket                = module.storage.code_bundle_bucket_id
+  code_bundle_bucket_arn            = module.storage.code_bundle_bucket_arn
+  code_bundle_s3_bucket_kms_key_arn = var.existing_code_bundle_s3_bucket_kms_key_arn
 
   brainstore_reader_url = local.loop_runtime_brainstore_reader_url
   ai_proxy_url          = local.loop_runtime_ai_proxy_url
@@ -1065,6 +1068,8 @@ module "iam" {
   existing_brainstore_license_key_secret     = var.existing_brainstore_license_key_secret
   existing_brainstore_s3_bucket_arn          = var.existing_brainstore_s3_bucket_arn
   existing_brainstore_s3_bucket_kms_key_arn  = var.existing_brainstore_s3_bucket_kms_key_arn
+  existing_code_bundle_s3_bucket_arn         = var.existing_code_bundle_s3_bucket_arn
+  existing_code_bundle_s3_bucket_kms_key_arn = var.existing_code_bundle_s3_bucket_kms_key_arn
   existing_attachment_s3_bucket_arn          = local.attachment_s3_bucket_arn
   existing_attachment_s3_bucket_kms_key_arn  = local.attachment_s3_bucket_kms_key_arn
   external_attachment_s3_bucket_arns         = var.external_attachment_s3_bucket_arns
@@ -1209,6 +1214,20 @@ resource "terraform_data" "external_iam_requirements" {
 # Cross-input checks for private mode that can't be variable validations, for the
 # same reason as above: modules/iam reads enable_private_dataplane, and the ALB
 # certificate, CloudFront certificate or WAF ACL are often created in the same apply.
+# Quarantine functions are created from objects in this bucket, so it has to be
+# in the deployment region. A check block would only warn. This fails the plan.
+# Nothing else depends on it, so the lookup does not delay IAM or the services.
+resource "terraform_data" "existing_code_bundle_bucket_region" {
+  count = var.create_code_bundle_s3_bucket ? 0 : 1
+
+  lifecycle {
+    precondition {
+      condition     = data.aws_s3_bucket.existing_code_bundle[0].bucket_region == data.aws_region.current.region
+      error_message = "The code bundle bucket is in ${data.aws_s3_bucket.existing_code_bundle[0].bucket_region}. It must be in ${data.aws_region.current.region}, because Lambda creates quarantine functions from it."
+    }
+  }
+}
+
 resource "terraform_data" "private_dataplane_requirements" {
   count = var.enable_private_dataplane ? 1 : 0
 

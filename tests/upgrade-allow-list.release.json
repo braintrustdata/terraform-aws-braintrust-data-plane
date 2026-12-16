@@ -2,6 +2,11 @@
   "base_ref": "v7.3.0",
   "allowed_changes": [
     {
+      "address": "output\\.code_bundle_s3_bucket_arn",
+      "actions": ["create"],
+      "reason": "The module exposes the code bundle bucket ARN for both the module-owned bucket and a caller-provided one."
+    },
+    {
       "address": "module\\.main_vpc\\[0\\]\\.aws_security_group\\.vpc_endpoints_tls\\[0\\]",
       "actions": [
         "update"

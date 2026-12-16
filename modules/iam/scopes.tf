@@ -85,10 +85,11 @@ locals {
 
 # Flags. Each is true when the module, not the caller, creates the resource.
 locals {
-  kms_key_is_module_created           = local.caller_kms_key_arn == null
-  brainstore_bucket_is_module_created = local.existing_brainstore_s3_bucket_arn == null
-  license_secret_is_module_created    = var.existing_brainstore_license_key_secret == null
-  database_secret_is_module_created   = local.postgres_connection_override_credentials_secret_arn == null
+  kms_key_is_module_created            = local.caller_kms_key_arn == null
+  brainstore_bucket_is_module_created  = local.existing_brainstore_s3_bucket_arn == null
+  code_bundle_bucket_is_module_created = local.existing_code_bundle_s3_bucket_arn == null
+  license_secret_is_module_created     = var.existing_brainstore_license_key_secret == null
+  database_secret_is_module_created    = local.postgres_connection_override_credentials_secret_arn == null
 }
 
 # Module-created resources, as patterns. A list is empty when the caller supplies
@@ -99,7 +100,7 @@ locals {
   license_secret_arn_patterns       = local.license_secret_is_module_created ? [local.scoped_secret_arns.brainstore_license_key] : []
   module_brainstore_bucket_arns     = local.brainstore_bucket_is_module_created ? [local.scoped_bucket_arns.brainstore, "${local.scoped_bucket_arns.brainstore}/*"] : []
   lambda_responses_bucket_arns      = [local.scoped_bucket_arns.lambda_responses, "${local.scoped_bucket_arns.lambda_responses}/*"]
-  code_bundle_bucket_arns           = [local.scoped_bucket_arns.code_bundle, "${local.scoped_bucket_arns.code_bundle}/*"]
+  code_bundle_bucket_arns           = local.code_bundle_bucket_is_module_created ? [local.scoped_bucket_arns.code_bundle, "${local.scoped_bucket_arns.code_bundle}/*"] : []
 
   # kms:Decrypt through Secrets Manager on the module-created key. Empty when the
   # caller supplies the key, which each policy then lists beside its other keys.
@@ -124,13 +125,14 @@ locals {
 # Caller-supplied resources, as exact ARNs with no scope condition. A list is
 # empty when the module creates the resource instead.
 locals {
-  existing_license_secret_arns    = local.license_secret_is_module_created ? [] : [var.existing_brainstore_license_key_secret.arn]
-  existing_brainstore_bucket_arns = local.brainstore_bucket_is_module_created ? [] : [local.existing_brainstore_s3_bucket_arn, "${local.existing_brainstore_s3_bucket_arn}/*"]
-  existing_attachment_bucket_arns = local.existing_attachment_s3_bucket_arn == null ? [] : [local.existing_attachment_s3_bucket_arn, "${local.existing_attachment_s3_bucket_arn}/*"]
+  existing_license_secret_arns     = local.license_secret_is_module_created ? [] : [var.existing_brainstore_license_key_secret.arn]
+  existing_brainstore_bucket_arns  = local.brainstore_bucket_is_module_created ? [] : [local.existing_brainstore_s3_bucket_arn, "${local.existing_brainstore_s3_bucket_arn}/*"]
+  existing_code_bundle_bucket_arns = local.code_bundle_bucket_is_module_created ? [] : [local.existing_code_bundle_s3_bucket_arn, "${local.existing_code_bundle_s3_bucket_arn}/*"]
+  existing_attachment_bucket_arns  = local.existing_attachment_s3_bucket_arn == null ? [] : [local.existing_attachment_s3_bucket_arn, "${local.existing_attachment_s3_bucket_arn}/*"]
 
   # compact() drops the null and empty entries, so a caller input that is unset leaves no entry.
   caller_kms_key_arns                  = compact([local.caller_kms_key_arn])
-  caller_kms_key_arns_with_bucket_keys = compact([local.caller_kms_key_arn, local.existing_brainstore_s3_bucket_kms_key_arn])
+  caller_kms_key_arns_with_bucket_keys = compact([local.caller_kms_key_arn, local.existing_brainstore_s3_bucket_kms_key_arn, local.existing_code_bundle_s3_bucket_kms_key_arn])
 
   # The caller-supplied lists that one policy joins, named so the policy reads as a sentence.
   api_ecs_caller_secret_arns     = compact(concat([local.function_secret_keys_secret_arn, local.service_token_secret_keys_secret_arn, local.custom_ca_bundle_secret_arn], local.existing_license_secret_arns, local.braintrust_api_extra_secret_arns))
@@ -138,7 +140,7 @@ locals {
   gateway_module_secret_arns     = concat(local.observability_secret_arn_patterns, local.license_secret_arn_patterns)
   gateway_caller_secret_arns     = concat(local.existing_license_secret_arns, local.ai_gateway_extra_secret_arns)
   gateway_caller_kms_key_arns    = compact(concat(local.caller_kms_key_arns, [local.brainstore_license_key_kms_key_arn]))
-  api_handler_caller_bucket_arns = concat(local.existing_brainstore_bucket_arns, local.existing_attachment_bucket_arns)
+  api_handler_caller_bucket_arns = concat(local.existing_brainstore_bucket_arns, local.existing_code_bundle_bucket_arns, local.existing_attachment_bucket_arns)
 }
 
 # modules/iam/iam-api-ecs.tf: aws_iam_role_policy.api_ecs_task_execution_secrets
@@ -351,12 +353,18 @@ locals {
         Action   = local.s3_object_actions
         Resource = local.existing_brainstore_bucket_arns
       }],
-      [{
+      local.code_bundle_bucket_is_module_created ? [{
         Sid       = "AllowReadCodeBundles"
         Effect    = "Allow"
         Action    = ["s3:GetObject", "s3:ListBucket"]
         Resource  = local.code_bundle_bucket_arns
         Condition = local.bucket_account_condition
+      }] : [],
+      local.code_bundle_bucket_is_module_created ? [] : [{
+        Sid      = "AllowReadCallerCodeBundle"
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:ListBucket"]
+        Resource = local.existing_code_bundle_bucket_arns
       }],
     )
   })
@@ -471,12 +479,18 @@ locals {
   customer_automation_cron_topic_map_report_read_policy = jsonencode({
     Version = "2012-10-17"
     Statement = concat(
-      [{
+      local.code_bundle_bucket_is_module_created ? [{
         Sid       = "AllowReadTopicMapReports"
         Action    = ["s3:GetObject"]
         Effect    = "Allow"
         Resource  = "${local.scoped_bucket_arns.code_bundle}/bundles/topic_maps/*/*.report.json"
         Condition = local.bucket_account_condition
+      }] : [],
+      local.code_bundle_bucket_is_module_created ? [] : [{
+        Sid      = "AllowReadCallerTopicMapReports"
+        Action   = ["s3:GetObject"]
+        Effect   = "Allow"
+        Resource = "${local.existing_code_bundle_s3_bucket_arn}/bundles/topic_maps/*/*.report.json"
       }],
       # The code bundle bucket uses SSE-KMS with this key.
       local.kms_key_is_module_created ? [{
@@ -491,6 +505,14 @@ locals {
         Action    = ["kms:Decrypt"]
         Effect    = "Allow"
         Resource  = local.caller_kms_key_arn
+        Condition = local.kms_via_s3_condition
+      }],
+      # The key is in the deployment region, the same region as the bucket.
+      local.existing_code_bundle_s3_bucket_kms_key_arn == null ? [] : [{
+        Sid       = "AllowKMSDecryptExternalCodeBundleKey"
+        Action    = ["kms:Decrypt"]
+        Effect    = "Allow"
+        Resource  = local.existing_code_bundle_s3_bucket_kms_key_arn
         Condition = local.kms_via_s3_condition
       }],
     )
