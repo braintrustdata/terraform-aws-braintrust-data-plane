@@ -168,6 +168,8 @@ Set both capacity inputs or neither. When both are unset, the minimum uses `brai
 
 `brainstore_automation_writer_target_cpu_utilization` and `brainstore_automation_writer_target_memory_utilization` both default to 50%, with a 900-second warmup. Both targets can be overridden. Either policy can scale out; both must agree to scale in. Autoscaling owns desired capacity after creation.
 
+Set `brainstore_automation_writer_queue_autoscaling = true` to scale on automation work instead of CPU and memory. Automation writers then publish queue and executor metrics to CloudWatch, and the CPU and memory targets are unused. The pool grows by 25% when more than 30,000 automation segments stay queued for 15 minutes, or when every node has less than 10% of query executor capacity free in 10 of 15 minutes. It shrinks by one instance at a time, at most every 15 minutes, when projected utilization with one fewer instance stays below 70% for 30 minutes. Enable it only with a Brainstore version that emits these metrics.
+
 #### Upgrade impact
 
 Existing enabled automation writer pools begin autoscaling on upgrade without configuration changes. For example, a legacy `brainstore_automation_writer_instance_count = 2` allows the pool to grow from 2 to 4 instances, potentially increasing EC2 costs. A legacy count of 0 remains disabled when both capacity inputs are unset.
