@@ -642,6 +642,11 @@ port taken from it. `use_redis_replication_group` must stay false, and
 create an ElastiCache cluster, replication group, subnet group, security
 group, or ingress rule.
 
+If you use the CloudWatch companion with an existing Redis endpoint, set
+`enable_elasticache_alarms = false` on the companion module and monitor Redis
+separately. The `monitoring_contract.elasticache` object keeps both fields,
+with `cache_cluster_id` and `cache_node_id` set to null.
+
 The module does not modify the existing Redis security group and does not
 import an existing cluster. When `create_redis` is false, the module creates
 no Redis ingress rules. Allow TCP on `existing_redis_port` from the security

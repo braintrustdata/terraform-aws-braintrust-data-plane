@@ -71,15 +71,21 @@ run "existing_redis_endpoint" {
     condition = (
       output.redis_arn == null &&
       output.redis_security_group_id == null &&
-      output.monitoring_contract.elasticache == null &&
       module.redis.redis_endpoint == "redis.example.internal" &&
       module.redis.redis_port == 6379 &&
       module.redis.redis_arn == null &&
       module.redis.redis_security_group_id == null &&
-      module.redis.monitoring_target == null &&
       nonsensitive(module.services[0].automation_cron_redis_url) == "redis://redis.example.internal:6379"
     )
-    error_message = "An existing Redis endpoint must publish the host and port, leave the cluster ARN, security group, and monitoring target null, and set automation cron REDIS_URL to redis://redis.example.internal:6379."
+    error_message = "An existing Redis endpoint must publish the host and port, leave the cluster ARN and security group null, and set automation cron REDIS_URL to redis://redis.example.internal:6379."
+  }
+
+  assert {
+    condition = (
+      output.monitoring_contract.elasticache.cache_cluster_id == null &&
+      output.monitoring_contract.elasticache.cache_node_id == null
+    )
+    error_message = "The CloudWatch companion reads both ElastiCache IDs even when alarms are disabled. Keep both fields present and null."
   }
 }
 
@@ -120,7 +126,8 @@ run "existing_redis_creates_no_elasticache" {
       output.redis_port == 6379 &&
       output.redis_arn == null &&
       output.redis_security_group_id == null &&
-      output.monitoring_target == null
+      output.monitoring_target.cache_cluster_id == null &&
+      output.monitoring_target.cache_node_id == null
     )
     error_message = "create_redis false must store redis://redis.example.internal:6379 and create no ElastiCache resources."
   }
@@ -152,6 +159,14 @@ run "managed_redis_url_uses_cluster_endpoint" {
       nonsensitive(aws_secretsmanager_secret_version.redis_url.secret_string) == "redis://${aws_elasticache_cluster.main[0].cache_nodes[0].address}:${aws_elasticache_cluster.main[0].cache_nodes[0].port}"
     )
     error_message = "Module-owned Redis must keep the Redis URL secret equal to the legacy cluster endpoint."
+  }
+
+  assert {
+    condition = (
+      output.monitoring_target.cache_cluster_id == aws_elasticache_cluster.main[0].cluster_id &&
+      output.monitoring_target.cache_node_id == "0001"
+    )
+    error_message = "Managed Redis must publish the cluster and node IDs for CloudWatch."
   }
 }
 

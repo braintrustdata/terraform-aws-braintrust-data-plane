@@ -19,11 +19,14 @@ output "redis_arn" {
 }
 
 output "monitoring_target" {
-  description = "ElastiCache target identifiers for CloudWatch monitoring, or null when create_redis is false."
+  description = "ElastiCache target identifiers for CloudWatch monitoring. Both IDs are null when create_redis is false."
   value = var.create_redis ? {
     cache_cluster_id = local.create_legacy_redis_cluster ? aws_elasticache_cluster.main[0].cluster_id : one(aws_elasticache_replication_group.main[0].member_clusters)
     cache_node_id    = "0001"
-  } : null
+    } : {
+    cache_cluster_id = null
+    cache_node_id    = null
+  }
 }
 
 output "redis_security_group_id" {
