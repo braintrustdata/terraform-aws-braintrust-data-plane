@@ -27,6 +27,10 @@ mock_provider "aws" {
   }
 }
 
+mock_provider "http" {
+  source = "./tests/mocks/http"
+}
+
 # Module-owned Redis is the default and must stay that way for existing stacks.
 run "module_owned_is_default" {
   command = plan
