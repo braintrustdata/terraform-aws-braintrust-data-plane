@@ -357,9 +357,23 @@ run "names_customer_policies_without_changing_the_config_hash" {
     enable_quarantine_pruner   = true
     existing_quarantine_vpc_id = "vpc-0123456789abcdef0"
     override_iam_names = {
+      "role.api_handler"              = { name = "example-api" }
       "policy.api_handler"            = { name = "example-api-policy" }
       "policy.api_handler_quarantine" = { name = "example-quarantine-policy" }
     }
+  }
+
+  # Give each policy a distinct ARN at plan time so a swapped attachment fails.
+  override_resource {
+    target          = aws_iam_policy.api_handler[0]
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:policy/example-api-policy" }
+  }
+
+  override_resource {
+    target          = aws_iam_policy.api_handler_quarantine[0]
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:policy/example-quarantine-policy" }
   }
 
   assert {
@@ -369,6 +383,41 @@ run "names_customer_policies_without_changing_the_config_hash" {
       && jsonencode(output.policy_inputs) == jsonencode(run.plans_standalone_call_without_created_resources.policy_inputs)
     )
     error_message = "Standalone policy names must change independently of the inputs used for the IAM configuration hash."
+  }
+
+  assert {
+    condition = (
+      aws_iam_role_policy_attachment.api_handler[0].role == "example-api"
+      && aws_iam_role_policy_attachment.api_handler[0].policy_arn == aws_iam_policy.api_handler[0].arn
+      && aws_iam_role_policy_attachment.api_handler_quarantine[0].role == "example-api"
+      && aws_iam_role_policy_attachment.api_handler_quarantine[0].policy_arn == aws_iam_policy.api_handler_quarantine[0].arn
+    )
+    error_message = "Both customer policies must attach to the customer API role using their respective ARNs."
+  }
+}
+
+run "skips_the_quarantine_policy_and_attachment_when_quarantine_is_disabled" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner             = "customer"
+    enable_quarantine_vpc = false
+    override_iam_names = {
+      "policy.api_handler"            = { name = "example-api-policy" }
+      "policy.api_handler_quarantine" = { name = "example-api-policy" }
+    }
+  }
+
+  # The unused name cannot collide with the only policy being created.
+  assert {
+    condition = (
+      aws_iam_policy.api_handler[0].name == "example-api-policy"
+      && length(aws_iam_role_policy_attachment.api_handler) == 1
+      && length(aws_iam_policy.api_handler_quarantine) == 0
+      && length(aws_iam_role_policy_attachment.api_handler_quarantine) == 0
+    )
+    error_message = "With quarantine disabled, only the API policy and its attachment should exist."
   }
 }
 
