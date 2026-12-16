@@ -34,8 +34,9 @@ module "braintrust-data-plane" {
   # btql_audit_logs_strict_org_ids      = []
   # btql_audit_logs_best_effort_org_ids = []
 
-  # The optional Loop runtime is disabled by default.
-  enable_voice_sessions  = false
+  # Hosted voice sessions are enabled by default.
+  # enable_voice_sessions = false
+
   enable_loop_runtime    = false
   enable_sandbox_service = true
   # Use a dedicated KMS key with a compatible Loop runtime to preserve the sandbox CA across restores.
@@ -140,6 +141,8 @@ module "braintrust-data-plane" {
   # Targets apply only when the automation writer pool is enabled.
   brainstore_automation_writer_target_cpu_utilization    = 50
   brainstore_automation_writer_target_memory_utilization = 50
+  # Set to true to scale on automation queue depth instead of CPU and memory.
+  brainstore_automation_writer_queue_autoscaling = false
 
   ### Redis configuration
   # Reuse a subnet group in the data plane VPC; null creates one (default).

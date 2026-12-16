@@ -12,6 +12,8 @@ locals {
   automation_writer_max_capacity = coalesce(var.automation_writer_max_capacity, local.automation_writer_min_capacity * 2)
   has_automation_writer_nodes    = local.automation_writer_min_capacity > 0
   has_fast_reader_nodes          = var.fast_reader_instance_count > 0
+  # The Datadog agent's DogStatsD listener owns 8125 when internal observability is on.
+  automation_writer_statsd_endpoint = "127.0.0.1:8135"
   # Extract bucket ID from ARN (format: arn:aws:s3:::bucket-name)
   brainstore_s3_bucket_id    = split(":::", var.brainstore_s3_bucket_arn)[1]
   lambda_responses_bucket_id = split(":::", var.lambda_responses_s3_bucket_arn)[1]
@@ -41,7 +43,10 @@ locals {
   }) : var.extra_env_vars_writer
   brainstore_automation_writer_extra_env_vars = merge(var.extra_env_vars_automation_writer, {
     BRAINSTORE_WRITER_LOOP_CONFIG = "include:automations"
-  })
+    }, var.automation_writer_queue_autoscaling ? {
+    BRAINSTORE_AUTOMATION_QUEUE_METRICS = "cloudwatch"
+    BRAINSTORE_STATSD_ENDPOINT          = local.automation_writer_statsd_endpoint
+  } : {})
   brainstore_reader_writer_extra_env_vars = local.has_automation_writer_nodes && !local.has_writer_nodes ? merge(var.extra_env_vars, {
     BRAINSTORE_WRITER_LOOP_CONFIG = "exclude:automations"
   }) : var.extra_env_vars
@@ -113,6 +118,7 @@ resource "aws_launch_template" "brainstore" {
     brainstore_version_override = var.version_override == null ? "" : var.version_override
     brainstore_release_version  = local.brainstore_release_version
     cloudwatch_asg_metrics      = false
+    cloudwatch_statsd_address   = ""
     monitoring_telemetry        = var.monitoring_telemetry
     # Important note: if there are no dedicated writer nodes, this node serves as a read/writer node
     is_dedicated_reader_node                      = local.has_writer_nodes ? "true" : "false"
