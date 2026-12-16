@@ -6,7 +6,6 @@ locals {
   brainstore_role_license_key_kms_key_arn          = local.create_brainstore_ec2 ? local.brainstore_license_key_kms_key_arn : null
   brainstore_role_custom_ca_bundle_secret          = local.create_brainstore_ec2 ? local.custom_ca_bundle_secret_arn : null
   brainstore_role_custom_ca_bundle_kms_key         = local.create_brainstore_ec2 ? local.custom_ca_bundle_kms_key_arn : null
-  brainstore_role_database_credentials_kms_key_arn = local.create_brainstore_ec2 ? local.database_credentials_kms_key_arn : null
   brainstore_role_function_keyring_secret_arn      = local.create_brainstore_ec2 ? local.function_secret_keys_secret_arn : null
   brainstore_role_service_token_keyring_secret_arn = local.create_brainstore_ec2 ? local.service_token_secret_keys_secret_arn : null
 }
@@ -224,12 +223,12 @@ resource "aws_iam_role_policy" "brainstore_secrets_access" {
           }
         }
       ],
-      local.brainstore_role_database_credentials_kms_key_arn == null ? [] : [
+      local.database_credentials_kms_key_arn == null ? [] : [
         {
           Sid      = "AllowKMSDecryptDatabaseCredentialsKeyForSecretsManager"
           Effect   = "Allow"
           Action   = "kms:Decrypt"
-          Resource = local.brainstore_role_database_credentials_kms_key_arn
+          Resource = local.database_credentials_kms_key_arn
           Condition = {
             StringEquals = {
               "kms:ViaService" = "secretsmanager.${data.aws_region.current.region}.amazonaws.com"
