@@ -118,11 +118,6 @@ output "redis_security_group_id" {
   description = "ID of the security group for the Elasticache instance"
 }
 
-output "loop_runtime_task_security_group_id" {
-  value       = local.create_loop_runtime ? module.loop_runtime_ecs[0].task_security_group_id : null
-  description = "Security group ID of Loop runtime tasks. Null when Loop is disabled. Allow this group to reach Postgres when create_database is false and enable_loop_runtime is true."
-}
-
 output "lambda_security_group_id" {
   value       = !var.use_deployment_mode_external_eks ? module.services[0].lambda_security_group_id : null
   description = "ID of the security group for the Lambda functions"
@@ -171,6 +166,11 @@ output "gateway_url" {
 output "gateway_task_security_group_id" {
   value       = local.create_ai_gateway ? module.gateway_ecs[0].task_security_group_id : null
   description = "ID of the security group for ECS gateway tasks"
+}
+
+output "loop_runtime_task_security_group_id" {
+  value       = local.create_loop_runtime ? module.loop_runtime_ecs[0].task_security_group_id : null
+  description = "Security group ID of Loop runtime tasks. Null when Loop is disabled."
 }
 
 output "api_ecs_service_name" {
