@@ -50,6 +50,15 @@ locals {
   brainstore_reader_writer_extra_env_vars = local.has_automation_writer_nodes && !local.has_writer_nodes ? merge(var.extra_env_vars, {
     BRAINSTORE_WRITER_LOOP_CONFIG = "exclude:automations"
   }) : var.extra_env_vars
+
+  # Strip :json-key:version-stage:version-id. An empty json key keeps the whole secret.
+  extra_secret_id_pattern = "^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+"
+  extra_secret_fetches = [for s in var.extra_secrets : {
+    name       = s.name
+    secret_id  = regex(local.extra_secret_id_pattern, s.valueFrom)
+    json_key   = try(split(":", trimprefix(s.valueFrom, regex(local.extra_secret_id_pattern, s.valueFrom)))[1], "")
+    version_id = try(split(":", trimprefix(s.valueFrom, regex(local.extra_secret_id_pattern, s.valueFrom)))[3], "")
+  }]
 }
 
 module "datadog_agent_telemetry" {
@@ -124,6 +133,7 @@ resource "aws_launch_template" "brainstore" {
     is_dedicated_reader_node                      = local.has_writer_nodes ? "true" : "false"
     is_dedicated_writer_node                      = "false"
     extra_env_vars                                = merge(local.brainstore_default_env_vars, local.brainstore_reader_writer_extra_env_vars)
+    extra_secrets                                 = local.extra_secret_fetches
     internal_observability_api_key_secret_arn     = var.internal_observability_api_key_secret_arn
     internal_observability_api_key_secret_version = var.internal_observability_api_key_secret_version
     internal_observability_env_name               = var.internal_observability_env_name

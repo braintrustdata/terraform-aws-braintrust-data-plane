@@ -392,6 +392,36 @@ variable "extra_env_vars" {
   }
 }
 
+variable "extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Extra ECS secrets for the Loop runtime container. valueFrom is a Secrets Manager ARN, optionally with :json-key:stage:version-id. The secret must use the deployment KMS key or the default Secrets Manager key."
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for s in var.extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom))
+    ])
+    error_message = "extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "BRAINSTORE_METADATA_URI",
+      "BRAINSTORE_WAL_URI",
+      "BRAINSTORE_XACT_MANAGER_URI",
+      "BRAINSTORE_REDIS_URI",
+      "BRAINSTORE_LOCKS_URI",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in extra_secrets."
+  }
+}
+
 # --- Observability ---
 variable "internal_observability_enabled" {
   type        = bool

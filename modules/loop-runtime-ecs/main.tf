@@ -140,7 +140,12 @@ locals {
     local.use_object_store_locks ? [] : [
       { name = "BRAINSTORE_LOCKS_URI", valueFrom = local.redis_url_secret_value_from },
     ],
+    var.extra_secrets,
   )
+
+  extra_secret_arns = distinct([
+    for s in var.extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
+  ])
 
   sandbox_tls_init_containers = var.sandbox_service == null ? [] : [{
     name      = "sandbox-tls-init"

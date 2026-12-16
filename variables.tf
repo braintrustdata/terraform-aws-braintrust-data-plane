@@ -1105,6 +1105,36 @@ variable "loop_runtime_extra_env_vars" {
   }
 }
 
+variable "loop_runtime_extra_secrets" {
+  description = "Extra ECS secrets for the Loop runtime container. Each entry is a name plus a Secrets Manager valueFrom ARN, optionally with :json-key:stage:version-id. The Loop task execution role gets GetSecretValue on each secret ARN. The secret must use the deployment KMS key or the default Secrets Manager key."
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  default = []
+
+  validation {
+    condition = alltrue([
+      for s in var.loop_runtime_extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom))
+    ])
+    error_message = "loop_runtime_extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.loop_runtime_extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "BRAINSTORE_METADATA_URI",
+      "BRAINSTORE_WAL_URI",
+      "BRAINSTORE_XACT_MANAGER_URI",
+      "BRAINSTORE_REDIS_URI",
+      "BRAINSTORE_LOCKS_URI",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in loop_runtime_extra_secrets."
+  }
+}
+
 variable "loop_runtime_microvm_minimum_memory_mib" {
   type        = number
   description = "Minimum memory in MiB for sandbox MicroVMs."
@@ -2402,6 +2432,36 @@ variable "brainstore_extra_env_vars" {
   type        = map(string)
   description = "Extra environment variables to set for Brainstore reader or dual use nodes"
   default     = {}
+}
+
+variable "brainstore_extra_secrets" {
+  description = "Extra secrets for Brainstore EC2 nodes and dedicated compute pools. Each entry is a name plus a Secrets Manager valueFrom ARN, optionally with :json-key:stage:version-id. Every EC2 role fetches them at boot into /etc/brainstore.env. EC2 boot honors a JSON key and a version id, and does not honor a version stage. Dedicated compute pools pass valueFrom through to ECS. Burst readers use brainstore_burst_reader_extra_secrets. The secret must use the deployment KMS key or the default Secrets Manager key."
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  default = []
+
+  validation {
+    condition = alltrue([
+      for s in var.brainstore_extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom))
+    ])
+    error_message = "brainstore_extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.brainstore_extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "BRAINSTORE_METADATA_URI",
+      "BRAINSTORE_WAL_URI",
+      "BRAINSTORE_REDIS_URI",
+      "BRAINSTORE_XACT_MANAGER_URI",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "BRAINTRUST_CUSTOM_CA_BUNDLE",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in brainstore_extra_secrets."
+  }
 }
 
 variable "brainstore_extra_env_vars_writer" {

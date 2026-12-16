@@ -808,6 +808,7 @@ module "loop_runtime_ecs" {
     BRAINTRUST_API_URL        = local.internal_api_url
     LOOP_RUNTIME_AI_PROXY_URL = local.loop_runtime_ai_proxy_url
   } : {})
+  extra_secrets = var.loop_runtime_extra_secrets
 
   internal_observability_enabled                = local.create_internal_observability_secret
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
@@ -1074,6 +1075,7 @@ module "iam" {
   ai_gateway_bedrock_assume_role_arns        = var.ai_gateway_bedrock_assume_role_arns
   braintrust_api_extra_secrets               = var.braintrust_api_extra_secrets
   ai_gateway_extra_secrets                   = var.ai_gateway_extra_secrets
+  brainstore_extra_secrets                   = var.brainstore_extra_secrets
   function_secret_keys                       = var.function_secret_keys
   service_token_secret_keys                  = var.service_token_secret_keys
   ai_gateway_usage_signing_key               = var.ai_gateway_usage_signing_key
@@ -1246,6 +1248,7 @@ module "brainstore" {
   version_override                              = var.brainstore_version_override
   skip_pg_for_brainstore_objects                = var.skip_pg_for_brainstore_objects
   extra_env_vars                                = var.brainstore_extra_env_vars
+  extra_secrets                                 = var.brainstore_extra_secrets
   extra_env_vars_writer                         = var.brainstore_extra_env_vars_writer
   writer_instance_count                         = var.brainstore_writer_instance_count
   writer_instance_type                          = var.brainstore_writer_instance_type
@@ -1413,6 +1416,7 @@ module "brainstore_pools" {
   monitoring_telemetry           = var.monitoring_telemetry
   skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
   extra_env_vars                 = var.brainstore_extra_env_vars
+  extra_secrets                  = var.brainstore_extra_secrets
 
   brainstore_s3_bucket_arn       = module.storage.brainstore_bucket_arn
   lambda_responses_s3_bucket_arn = module.storage.lambda_responses_bucket_arn

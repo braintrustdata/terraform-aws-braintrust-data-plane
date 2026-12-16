@@ -293,6 +293,35 @@ ${env_key}=${env_value}
 %{ endfor ~}
 EOF
 
+%{ if length(extra_secrets) > 0 ~}
+append_extra_secret() {
+  local name="$1" secret_id="$2" version_id="$3" json_key="$4" value
+  # Preserve trailing newlines through command substitution. Strip only the
+  # newline added by AWS CLI text output and our sentinel.
+  value=$(get_secret_value_with_retry "$secret_id" "$version_id" && printf .) || return 1
+  value="$${value%$'\n'.}"
+
+  if [[ -n "$json_key" ]]; then
+    # Validate before Bash can strip trailing newlines from the decoded field.
+    value=$(jq -ers --arg k "$json_key" '
+      select(length == 1) | .[0][$k] | select(. != null) | tostring
+      | select(contains("\n") or contains("\r") | not)
+    ' <<< "$value") || return 1
+  elif [[ "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+    # Pretty-printed JSON is safe only if it compacts to one document.
+    value=$(jq -cs 'select(length == 1) | .[0]' <<< "$value") || return 1
+    [[ -n "$value" ]] || return 1
+  fi
+  printf '%s=%s\n' "$name" "$value" >> /etc/brainstore.env
+}
+
+%{ for secret in extra_secrets ~}
+if ! append_extra_secret ${jsonencode(secret.name)} "${secret.secret_id}" "${secret.version_id}" ${jsonencode(secret.json_key)}; then
+  echo "Failed to load Brainstore extra secret. Check the secret selector and single-line value." >&2
+  exit 1
+fi
+%{ endfor ~}
+%{ endif ~}
 # ai_proxy_url_ssm_parameter is either a bare "<name>" or a version-pinned
 # "<name>:<version>" selector. When a version is pinned, it is baked into
 # user_data, so a value change (e.g. the API URL switching from HTTP to HTTPS)
