@@ -21,7 +21,7 @@ locals {
   hostname             = "nodes.${var.deployment_name}.sandbox.internal"
   helm_values = {
     hostname            = local.hostname
-    image               = "public.ecr.aws/braintrust/sandbox-service@sha256:1a9c84c61d8171c20cdd711971e10856ba73d661e1ba6885f6351ef513df0f6a"
+    image               = "public.ecr.aws/braintrust/sandbox-service@sha256:0573ac8b2cf907122b2f219e4fc897d1ff4d520f34a0f7f651cce7caa2768ee7"
     replicas            = 4
     filesystemRetention = true
     # Repository toolchains and Bazel use the guest home on the root disk.
