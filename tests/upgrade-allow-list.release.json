@@ -62,6 +62,11 @@
       "reason": "main #517 routes function invocations to the background API pool."
     },
     {
+      "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\"POST:/v1/ingest/vercel/logs\"\\]",
+      "actions": ["create"],
+      "reason": "POST /v1/ingest/vercel/logs gets its own ingest listener rule. Apply creates it. Until then the path falls through to the default API, which serves the same handler."
+    },
+    {
       "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\"(POST:/v1/project/\\*/simulated_user/\\*/session|GET:/v1/voice_session/\\*/connect)\"\\]",
       "actions": ["create"],
       "reason": "Both voice routes go to the existing background API target group."

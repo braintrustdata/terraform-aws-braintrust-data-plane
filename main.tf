@@ -1258,6 +1258,7 @@ module "brainstore" {
   automation_writer_max_capacity                = var.brainstore_automation_writer_max_capacity
   automation_writer_target_cpu_utilization      = var.brainstore_automation_writer_target_cpu_utilization
   automation_writer_target_memory_utilization   = var.brainstore_automation_writer_target_memory_utilization
+  automation_writer_queue_autoscaling           = var.brainstore_automation_writer_queue_autoscaling
   automation_writer_instance_type               = var.brainstore_automation_writer_instance_type
   extra_env_vars_automation_writer              = var.brainstore_extra_env_vars_automation_writer
   cache_file_size_automation_writer             = var.brainstore_cache_file_size_automation_writer
