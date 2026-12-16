@@ -153,6 +153,10 @@ brainstore_automation_writer_max_capacity = 2
 
 Upgrading an enabled pool also triggers a rolling instance refresh to publish ASG-level memory metrics. Equal bounds prevent autoscaling growth, but the existing rolling refresh preferences can still temporarily double capacity to preserve availability, incurring additional EC2 costs during the rollout.
 
+### Scheduled jobs
+
+Automation, billing, and catchup each have a schedule. `enable_scheduled_jobs` defaults to true. Set it to false to keep the functions deployed and leave those three schedules disabled. The quarantine pruner schedule is unchanged.
+
 ### Organization access configuration
 
 Prefer ID-based organization access for new deployments:
@@ -640,6 +644,50 @@ Switching to an external group also removes the old module-managed subnet group.
 Do not set this input to the module's own group name to transfer ownership: that
 would schedule the still-used group for deletion. Keeping the existing managed
 group requires leaving this input unset.
+
+### Existing Redis endpoint
+
+A new stack can use an existing Redis endpoint for cache and Brainstore
+transaction ids, and skip creating a second cluster:
+
+```hcl
+create_redis         = false
+existing_redis_host  = "redis.example.internal"
+existing_redis_port  = 6379
+```
+
+The endpoint is a hostname with no scheme and no port, on a port from 1 to
+65535. The module stores `redis://host:port` in the Redis URL secret. API,
+gateway, Brainstore, and Lambda clients keep using that secret or the host and
+port taken from it. `use_redis_replication_group` must stay false, and
+`existing_elasticache_subnet_group_name` must stay unset. This path does not
+create an ElastiCache cluster, replication group, subnet group, security
+group, or ingress rule.
+
+The module does not modify the existing Redis security group and does not
+import an existing cluster. When `create_redis` is false, the module creates
+no Redis ingress rules. Allow TCP on `existing_redis_port` from the security
+groups that call Redis:
+
+- `api_security_group_id` for API tasks and service Lambdas. Service Lambdas
+  use this group.
+- `brainstore_security_group_id` for Brainstore instances.
+- `gateway_task_security_group_id` for gateway tasks.
+- `loop_runtime_task_security_group_id` for Loop runtime tasks, when `enable_loop_runtime` is true.
+- `remote_support_security_group_id`, when
+  `enable_braintrust_support_shell_access` is true.
+
+Set `create_redis` to false only on a new stack's first apply. Setting it to
+false on a stack that already applied the module Redis destroys that cluster.
+
+An upgrade that still creates Redis moves the gateway ingress rule to
+`module.gateway_ecs[0].aws_vpc_security_group_ingress_rule.cache_allow_ingress_from_gateway_tasks[0]`.
+The rule is unchanged. The previous module revision reverses that index in
+place.
+
+A stack applied with `create_redis = false`, then planned with a module that
+does not have that input, creates its own ElastiCache cluster after the
+unsupported inputs are removed.
 
 ### Tagging and Naming
 
