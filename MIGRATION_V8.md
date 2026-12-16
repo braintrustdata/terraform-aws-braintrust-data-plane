@@ -46,8 +46,6 @@ Initialize the updated configuration and generate a plan using your [usual upgra
 
 Stop on any unexplained destroy or replacement, particularly for your database, workload buckets, or Brainstore fleets. Compare the diff with the [detailed plan reference](#what-changes-on-apply). Apply the reviewed plan once the changes match your configuration.
 
-Leave `create_code_bundle_s3_bucket` unset. An existing stack already has a module-managed code bundle bucket, including every stack that never set this input. Setting it to `false` on this upgrade destroys that bucket. See [Existing code bundle bucket](README.md#existing-code-bundle-bucket).
-
 ## 4. Verify the running deployment
 
 - Use the existing API endpoint to read a known dataset row and run a gateway inference request. If you use Loop or quarantine, run a sandbox command or a known scorer through the same path you used on v7.
