@@ -407,6 +407,9 @@ module "redis" {
     local.bastion_security_group,
   )
   loop_runtime_security_groups = local.loop_runtime_authorized_security_groups
+  create_redis                 = var.create_redis
+  existing_redis_host          = var.existing_redis_host
+  existing_redis_port          = var.existing_redis_port
   use_redis_replication_group  = var.use_redis_replication_group
   redis_instance_type          = var.redis_instance_type
   redis_version                = var.redis_version
@@ -591,6 +594,7 @@ module "gateway_ecs" {
   redis_url_secret_version_id = module.redis.redis_url_secret_version_id
   redis_port                  = module.redis.redis_port
   redis_security_group_id     = module.redis.redis_security_group_id
+  manage_redis_ingress        = var.create_redis
   target_group_arn            = module.gateway_alb[0].gateway_target_group_arn
   alb_security_group_id       = module.gateway_alb[0].gateway_alb_security_group_id
   gateway_http_listener_arn   = module.gateway_alb[0].gateway_http_listener_arn
