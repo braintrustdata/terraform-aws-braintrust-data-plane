@@ -21,13 +21,16 @@ locals {
   hostname             = "nodes.${var.deployment_name}.sandbox.internal"
   helm_values = {
     hostname            = local.hostname
-    image               = "public.ecr.aws/braintrust/sandbox-service@sha256:6936acc3f1c6cbe6ea5d95599b9ae243957bc756b933985d64fa3df84ff370fd"
+    image               = "public.ecr.aws/braintrust/sandbox-service@sha256:86d32e2114db772d409f3d8984641f8622014d3bdeb617e12f265d80107684b8"
     replicas            = 4
     filesystemRetention = true
     # Repository toolchains and Bazel use the guest home on the root disk.
-    rootDiskSizeGiB       = 32
-    checkpointStore       = "s3://${var.checkpoint_bucket_id}/sandbox-filesystems"
-    workerEnv             = [{ name = "AWS_REGION", value = data.aws_region.current.region }]
+    rootDiskSizeGiB = 32
+    checkpointStore = "s3://${var.checkpoint_bucket_id}/sandbox-filesystems"
+    workerEnv = [
+      { name = "AWS_REGION", value = data.aws_region.current.region },
+      { name = "SANDBOX_SERVICE_TEMPLATE_IDLE_RETENTION_SECONDS", value = "79200" },
+    ]
     workerNodeReaderGroup = "braintrust:sandbox-worker-node-readers"
     gitResources          = true
     # The chart already selects braintrust.io/workload. Pinning the current
@@ -49,13 +52,12 @@ locals {
     # Loop Runtime requests its built-in default sandbox size, so the prewarm
     # pool uses the same size to serve those requests.
     prewarmTemplates = [{
-      # Keep the existing worker template until a controlled rollout.
-      image                = "public.ecr.aws/braintrust/codex-runtime@sha256:3a80bad1cd7dad67786a23456c637ab4f1c64c707989ecdb945e49117c405dd2"
-      resources            = { vcpu_count = 1, memory_mib = 2048 }
+      image                = local.sandbox_image
+      resources            = { vcpu_count = 2, memory_mib = 4096 }
       mounts               = []
       durable_file_systems = []
-      policy               = { networking = { type = "disabled" }, credentials = [] }
-      default_workdir      = "/home/exo/workspace"
+      default_workdir      = "/tmp/exo-home/workspace"
+      tcp_ports            = [41255]
     }]
     externalDns = {
       enabled  = true
