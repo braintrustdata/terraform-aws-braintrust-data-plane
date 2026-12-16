@@ -2763,7 +2763,7 @@ variable "create_iam" {
 variable "override_iam_names" {
   type        = map(map(string))
   description = <<-EOT
-    External IAM mode only. Sparse name and path overrides for the roles and the Brainstore instance profile that the module looks up. The key is "role.<key>" or "instance_profile.brainstore", and an entry accepts "name" and "path". A field you leave out keeps its default, which comes from deployment_name. Pass the same map to modules/iam when your security team runs it on its own, so the names it creates are the names this module looks up. Must be empty when create_iam is true.
+    External IAM mode only. Role and profile keys ("role.<key>" and "instance_profile.brainstore") accept "name" and "path". Omitted fields keep their defaults. Pass the same map to the standalone modules/iam call. Only that call uses "policy.api_handler" and "policy.api_handler_quarantine", which accept "name" only. The root module looks up roles and the profile. Leave this map empty when create_iam is true.
     Example: { "role.api_handler" = { name = "example-api", path = "/security/" } }
   EOT
   default     = {}

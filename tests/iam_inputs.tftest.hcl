@@ -294,6 +294,7 @@ run "applies_sparse_name_and_path_overrides_to_lookups" {
     override_iam_names = {
       "role.api_handler"            = { name = "example-api", path = "/security/" }
       "instance_profile.brainstore" = { name = "example-brainstore-profile" }
+      "policy.api_handler"          = { name = "example-api-policy" }
     }
   }
 
@@ -344,6 +345,57 @@ run "applies_name_and_path_overrides_to_standalone_roles" {
     )
     error_message = "The names and paths that security creates must match the ones that infrastructure looks up."
   }
+}
+
+run "names_customer_policies_without_changing_the_config_hash" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                  = "customer"
+    enable_quarantine_vpc      = true
+    enable_quarantine_pruner   = true
+    existing_quarantine_vpc_id = "vpc-0123456789abcdef0"
+    override_iam_names = {
+      "policy.api_handler"            = { name = "example-api-policy" }
+      "policy.api_handler_quarantine" = { name = "example-quarantine-policy" }
+    }
+  }
+
+  assert {
+    condition = (
+      aws_iam_policy.api_handler[0].name == "example-api-policy"
+      && aws_iam_policy.api_handler_quarantine[0].name == "example-quarantine-policy"
+      && jsonencode(output.policy_inputs) == jsonencode(run.plans_standalone_call_without_created_resources.policy_inputs)
+    )
+    error_message = "Standalone policy names must change independently of the inputs used for the IAM configuration hash."
+  }
+}
+
+run "rejects_policy_paths" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner          = "customer"
+    override_iam_names = { "policy.api_handler" = { name = "example-api", path = "/security/" } }
+  }
+
+  expect_failures = [var.override_iam_names]
+}
+
+run "rejects_a_policy_name_that_collides_with_the_quarantine_default" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                  = "customer"
+    enable_quarantine_vpc      = true
+    existing_quarantine_vpc_id = "vpc-0123456789abcdef0"
+    override_iam_names         = { "policy.api_handler" = { name = "bt-test-apihandlerquarantinepolicy" } }
+  }
+
+  expect_failures = [data.aws_caller_identity.current]
 }
 
 run "leaves_role_paths_unset_without_an_override" {

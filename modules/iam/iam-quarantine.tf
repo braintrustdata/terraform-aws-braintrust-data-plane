@@ -71,7 +71,7 @@ resource "aws_iam_role_policy" "quarantine_function_deny_ec2" {
 resource "aws_iam_policy" "api_handler_quarantine" {
   count = var.create_iam && var.enable_quarantine_vpc ? 1 : 0
 
-  name = "${var.deployment_name}-APIHandlerQuarantinePolicy"
+  name = local.policy_names.api_handler_quarantine
   policy = jsonencode({ # nosemgrep
     Version = "2012-10-17"
     Statement = [
