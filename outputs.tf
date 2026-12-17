@@ -372,6 +372,11 @@ output "quarantine_api_url" {
   value       = local.quarantine_api_url
 }
 
+output "firecracker_release" {
+  description = "Configured Firecracker source revision and artifact pins."
+  value       = var.firecracker_release
+}
+
 output "sandbox_service_endpoint" {
   description = "Private Sandbox Service mTLS discovery URL."
   value       = local.create_sandbox_service ? module.sandbox_service[0].endpoint : null

@@ -959,6 +959,7 @@ variable "sandbox_service_existing_private_subnet_3_id" {
 variable "firecracker_release" {
   description = "Pins the runtime, workers, controller, guest, and Helm chart for a Firecracker deployment."
   type = object({
+    source_sha                 = string
     runtime_digest             = string
     worker_digest              = string
     controller_digest          = string
@@ -972,6 +973,7 @@ variable "firecracker_release" {
     condition = var.firecracker_release == null ? true : (
       var.create_sandbox_service && var.enable_sandbox_service && var.enable_loop_runtime &&
       !var.create_loop_runtime_microvm && var.loop_runtime_version_override == null &&
+      can(regex("^[0-9a-f]{40}$", var.firecracker_release.source_sha)) &&
       alltrue([
         for digest in [
           var.firecracker_release.runtime_digest,
@@ -981,7 +983,7 @@ variable "firecracker_release" {
         ] : can(regex("^sha256:[0-9a-f]{64}$", digest))
       ]) && trimspace(var.firecracker_release.chart_version) != ""
     )
-    error_message = "firecracker_release requires the Firecracker runtime alone, immutable OCI digests, and a chart version."
+    error_message = "firecracker_release requires the Firecracker runtime alone, a full source SHA, immutable OCI digests, and a chart version."
   }
 }
 
