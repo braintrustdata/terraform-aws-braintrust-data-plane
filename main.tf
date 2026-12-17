@@ -792,6 +792,8 @@ module "loop_runtime_ecs" {
   extra_env_vars = merge(var.loop_runtime_extra_env_vars, var.enable_private_dataplane ? {
     BRAINTRUST_API_URL        = local.internal_api_url
     LOOP_RUNTIME_AI_PROXY_URL = local.loop_runtime_ai_proxy_url
+    } : {}, try(var.firecracker_release.require_empty_worker_drain, false) ? {
+    SANDBOX_SERVICE_REQUIRE_EMPTY_WORKER_DRAIN = "true"
   } : {})
   buildbuddy_cache_secret_arn = var.loop_runtime_buildbuddy_cache_secret_arn
 
