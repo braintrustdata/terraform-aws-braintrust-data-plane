@@ -6,6 +6,16 @@ mock_provider "http" {
   source = "./tests/mocks/http"
 }
 
+# The shared HTTP mock returns the BrainstoreDeployment artifact, which the pool
+# artifact lookup rejects.
+override_data {
+  target = module.brainstore_pools[0].data.http.pool_deployment_artifact
+  values = {
+    status_code   = 200
+    response_body = "lambda/BrainstorePoolDeployment/versions/a1b2c3d4e5f6.zip"
+  }
+}
+
 variables {
   braintrust_org_name    = "test-org"
   primary_org_name       = "test-org"
