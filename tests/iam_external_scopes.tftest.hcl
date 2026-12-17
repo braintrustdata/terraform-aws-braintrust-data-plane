@@ -326,6 +326,34 @@ run "scopes_the_postgres_override_secrets_in_the_standalone_call" {
   }
 }
 
+run "grants_and_hashes_the_existing_database_credentials_key" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    use_postgres_connection_override                    = true
+    postgres_connection_override_credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:app-db-credentials-AbCdEf"
+    database_credentials_kms_key_arn                    = "arn:aws:kms:us-east-1:123456789012:key/66666666-6666-6666-6666-666666666666"
+  }
+
+  assert {
+    condition = (
+      contains(jsondecode(aws_iam_role_policy.api_ecs_task_execution_secrets[0].policy).Statement[0].Resource, "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/DatabaseUrlOverride-*")
+      && !contains(jsondecode(aws_iam_role_policy.api_ecs_task_execution_secrets[0].policy).Statement[0].Resource, "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/DatabaseUrl-*")
+      && jsondecode(aws_iam_role_policy.brainstore_secrets_access[0].policy).Statement[1].Resource == ["arn:aws:secretsmanager:us-east-1:123456789012:secret:app-db-credentials-AbCdEf"]
+      && jsondecode(aws_iam_role_policy.brainstore_secrets_access[0].policy).Statement[2] == {
+        Sid       = "AllowKMSDecryptDatabaseCredentialsKeyForSecretsManager"
+        Effect    = "Allow"
+        Action    = "kms:Decrypt"
+        Resource  = "arn:aws:kms:us-east-1:123456789012:key/66666666-6666-6666-6666-666666666666"
+        Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.us-east-1.amazonaws.com" } }
+      }
+      && output.policy_inputs.database_credentials_kms_key_arn == "arn:aws:kms:us-east-1:123456789012:key/66666666-6666-6666-6666-666666666666"
+    )
+    error_message = "A caller database key must be granted on the Brainstore role and included in the inputs hash."
+  }
+}
+
 # The managed call's keyring entries are covered in iam_roles.tftest.hcl and
 # license_brainstore_iam.tftest.hcl.
 run "grants_the_keyrings_by_exact_arn_in_the_standalone_call" {
