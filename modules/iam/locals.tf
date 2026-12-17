@@ -154,6 +154,7 @@ locals {
   existing_attachment_s3_bucket_arn                   = var.existing_attachment_s3_bucket_arn == "" ? null : var.existing_attachment_s3_bucket_arn
   existing_attachment_s3_bucket_kms_key_arn           = var.existing_attachment_s3_bucket_kms_key_arn == "" ? null : var.existing_attachment_s3_bucket_kms_key_arn
   postgres_connection_override_credentials_secret_arn = var.postgres_connection_override_credentials_secret_arn == "" ? null : var.postgres_connection_override_credentials_secret_arn
+  database_credentials_kms_key_arn                    = var.database_credentials_kms_key_arn == "" ? null : var.database_credentials_kms_key_arn
   function_secret_keys_secret_arn                     = try(var.function_secret_keys.secret_arn, null) == "" ? null : try(var.function_secret_keys.secret_arn, null)
   service_token_secret_keys_secret_arn                = try(var.service_token_secret_keys.secret_arn, null) == "" ? null : try(var.service_token_secret_keys.secret_arn, null)
   existing_brainstore_license_key_kms_key_arn         = try(var.existing_brainstore_license_key_secret.kms_key_arn, null) == "" ? null : try(var.existing_brainstore_license_key_secret.kms_key_arn, null)
@@ -230,6 +231,7 @@ locals {
     existing_attachment_s3_bucket_kms_key_arn           = local.existing_attachment_s3_bucket_kms_key_arn
     existing_quarantine_vpc_id                          = local.existing_quarantine_vpc_id
     postgres_connection_override_credentials_secret_arn = local.postgres_connection_override_credentials_secret_arn
+    database_credentials_kms_key_arn                    = local.database_credentials_kms_key_arn
     diagnostics_transcript_log_group_name               = var.diagnostics_transcript_log_group_name
     function_secret_keys_secret_arn                     = local.function_secret_keys_secret_arn
     service_token_secret_keys_secret_arn                = local.service_token_secret_keys_secret_arn

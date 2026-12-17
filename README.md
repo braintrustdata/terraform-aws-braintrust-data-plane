@@ -120,6 +120,72 @@ A secret rotation alone does not update tasks or instances before that apply.
 
 External EKS creates no license secret because Helm owns license delivery.
 
+## Existing Postgres database
+
+**Use `create_database = false` only for a database this module has never managed.** Switching it off on a managed deployment plans to destroy the RDS instance, its credentials and URL secrets, and associated network resources. Passing the same endpoint and secret back through `existing_postgres_connection` does not transfer ownership. RDS deletion protection can block instance deletion while Terraform still removes secrets or ingress rules.
+
+Set `create_database = false` on a new deployment to use an existing RDS instance. `postgres_connection_override` does not do this: it only changes the host or credentials of the instance the module still creates, which is how a deployment points services at RDS Proxy.
+
+```hcl
+create_database = false
+existing_postgres_connection = {
+  host                   = "database.example.internal"
+  credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-AbCdEf"
+}
+```
+
+The secret must contain JSON `username` and `password` fields, and it must be in the same account and region as the deployment. Terraform reads it while planning, so the identity that runs Terraform needs `secretsmanager:GetSecretValue` on that secret. Set `credentials_kms_key_arn` when a customer-managed key encrypts it, and allow that same identity `kms:Decrypt` on the key. The secret policy and the key policy have to allow the identity too. The module reads that secret, stores a connection URL in a secret of its own, and grants Brainstore and the bastion `GetSecretValue` on the caller secret. It does not write a new version of the caller secret and does not change the instance, its password, its parameter group, or its security groups.
+
+**Schema migrations still run by default.** If another deployment manages the shared schema, disable both the migration Lambda invocation and API startup migrations. Merge these settings into your module call and confirm the database already has the schema required by your API version.
+
+```hcl
+invoke_database_migrations = false
+braintrust_api_extra_env_vars = {
+  BRAINTRUST_SKIP_DB_MIGRATIONS = "true"
+}
+```
+
+`postgres_instance_type`, the other `postgres_*` sizing inputs, `database_subnet_ids`, `existing_database_subnet_group_name`, and `database_authorized_security_groups` apply only when `create_database` is true.
+
+The caller opens the port set by `existing_postgres_connection.port` (default 5432) on the existing instance for each security group this deployment actually uses:
+
+- `api_security_group_id`, for the API tasks, the database migration function, and the other Lambda functions in the main VPC
+- `brainstore_security_group_id`
+- `loop_runtime_task_security_group_id`, when `enable_loop_runtime` is true
+- `remote_support_security_group_id`, when `enable_braintrust_support_shell_access` is true
+
+`lambda_security_group_id` is not attached to the migration function or any other current Lambda. Those functions use `api_security_group_id`. The group remains so a module-created database can keep its existing ingress rule.
+
+The [CloudWatch module](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane-cloudwatch) still requires `monitoring_contract` version 2 and builds RDS alarms from the module-owned instance id and storage size. Leave its RDS alarms off when `create_database` is false. Those fields are null in that mode, and the CloudWatch module does not skip them.
+
+Leave `create_database` at its default of `true` to retain a module-managed database. The module address stays `module.database`. Seven resources gain a `[0]` index through explicit `moved` blocks. Review the plan for address moves without database or secret replacement.
+
+### Creating database ingress rules in the same apply
+
+If Terraform creates the ingress rules and starts the data plane in one apply, the migration function and Brainstore can try to connect before the rules exist. Make the database host depend on the rules. For a deployment with Loop and support shell access disabled, add these resources alongside your `module "data_plane"` block:
+
+```hcl
+resource "aws_vpc_security_group_ingress_rule" "database" {
+  for_each = {
+    api        = module.data_plane.api_security_group_id
+    brainstore = module.data_plane.brainstore_security_group_id
+  }
+
+  security_group_id            = var.database_security_group_id
+  referenced_security_group_id = each.value
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+}
+
+resource "terraform_data" "database_ready" {
+  input      = var.database_host
+  depends_on = [aws_vpc_security_group_ingress_rule.database]
+}
+```
+
+Inside `existing_postgres_connection`, replace the literal host above with `host = terraform_data.database_ready.output`. Use the security group of the endpoint you connect to and match both rule ports to the database port. If you enable Loop or support shell access, include their security groups in `for_each`. This orders rule creation before startup. It does not test connectivity.
+
 ## Module Configuration
 
 All module input variables and outputs are documented inline in the module's Terraform files (see `variables.tf`, `outputs.tf`, and the submodules for details).
