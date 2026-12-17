@@ -200,8 +200,8 @@ variable "custom_tags" {
 #     ai_gateway_bedrock_assume_role_arns, the EKS inputs and custom_tags. The root
 #     rejects or empties them in external mode, so security alone sets them.
 #   - Managed only, or selector: created_resources, brainstore_asg_names,
-#     brainstore_deployment_log_group_arn, enable_brainstore_ecs,
-#     create_gateway_usage_signing_key, create_iam and iam_owner.
+#     brainstore_deployment_log_group_arn, enable_brainstore_ecs, create_iam and
+#     iam_owner.
 #
 # Feature gates. These take the same values as the root module inputs of the same name.
 
@@ -495,26 +495,6 @@ variable "ai_gateway_extra_secrets" {
   }))
   description = "Extra ECS secrets for the gateway container. The gateway execution role gets GetSecretValue on each secret ARN."
   default     = []
-}
-
-variable "ai_gateway_usage_signing_key" {
-  description = "Existing Gateway usage signing configuration. Standalone IAM provisions the default signing key."
-  type = object({
-    arn = string
-  })
-  default = null
-
-  # The policy's count tests whether the object is set, so an empty ARN would create a policy with no resource.
-  validation {
-    condition     = var.ai_gateway_usage_signing_key == null || try(var.ai_gateway_usage_signing_key.arn != "", true)
-    error_message = "ai_gateway_usage_signing_key.arn must contain a signing key ARN when the input is set."
-  }
-}
-
-variable "create_gateway_usage_signing_key" {
-  description = "Create the Gateway usage signing key for a managed root call. Standalone IAM creates its key by default when no caller key is set."
-  type        = bool
-  default     = false
 }
 
 # Resources the root module has already created. The root passes exact values,

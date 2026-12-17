@@ -1,6 +1,8 @@
 locals {
-  cluster_name   = split("/", var.eks_cluster_arn)[1]
-  cluster_region = split(":", var.eks_cluster_arn)[3]
+  cluster_name       = split("/", var.eks_cluster_arn)[1]
+  cluster_region     = split(":", var.eks_cluster_arn)[3]
+  cluster_account_id = split(":", var.eks_cluster_arn)[4]
+  partition          = split(":", var.eks_cluster_arn)[1]
   common_tags = {
     BraintrustDeploymentName = var.deployment_name
   }
@@ -14,11 +16,22 @@ resource "aws_kms_key" "gateway_usage" {
   key_usage                = "SIGN_VERIFY"
   deletion_window_in_days  = 30
   tags                     = merge(local.common_tags, { Name = "${var.deployment_name}-gateway-usage" })
+
+  policy = jsonencode({ # nosemgrep
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "AllowAccountIAMPermissions"
+      Effect    = "Allow"
+      Principal = { AWS = "arn:${local.partition}:iam::${local.cluster_account_id}:root" }
+      Action    = "kms:*"
+      Resource  = "*"
+    }]
+  })
 }
 
 data "aws_kms_public_key" "gateway_usage" {
   region = local.cluster_region
-  key_id = aws_kms_key.gateway_usage.arn
+  key_id = aws_kms_key.gateway_usage.key_id
 }
 
 resource "aws_iam_role" "gateway" {
@@ -28,6 +41,7 @@ resource "aws_iam_role" "gateway" {
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
+      Sid       = "AllowGatewayPodIdentity"
       Effect    = "Allow"
       Principal = { Service = "pods.eks.amazonaws.com" }
       Action    = ["sts:AssumeRole", "sts:TagSession"]
@@ -49,6 +63,7 @@ resource "aws_iam_role_policy" "gateway_usage_signing" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
+      Sid      = "AllowSignUsageCredentials"
       Effect   = "Allow"
       Action   = "kms:Sign"
       Resource = aws_kms_key.gateway_usage.arn

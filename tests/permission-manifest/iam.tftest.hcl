@@ -265,7 +265,6 @@ run "iam_managed_ecs_mode" {
     s3_export_assume_role_arns                 = ["arn:aws:iam::210987654321:role/braintrust-export"]
     ai_gateway_bedrock_assume_role_arns        = ["arn:aws:iam::210987654321:role/braintrust-bedrock"]
     ai_gateway_bedrock_inference_profiles      = { "arn:aws-manifest:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-5-5" = ["arn:aws-manifest:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-5", "arn:aws-manifest:bedrock:us-west-2::foundation-model/anthropic.claude-opus-5-5"] }
-    ai_gateway_usage_signing_key               = { arn = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000007" }
     braintrust_api_extra_secrets               = [{ name = "API_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:api-extra-AbCdEf:token::" }]
     ai_gateway_extra_secrets                   = [{ name = "GATEWAY_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:gateway-extra-AbCdEf" }]
     function_secret_keys                       = { secret_arn = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf" }
@@ -293,7 +292,6 @@ run "iam_managed_without_assume_role_lists" {
   module { source = "./modules/iam" }
 
   variables {
-    create_gateway_usage_signing_key           = true
     deployment_name                            = "bt-manifest"
     region                                     = "us-east-1"
     account_id                                 = "123456789012"

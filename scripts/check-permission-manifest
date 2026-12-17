@@ -157,6 +157,10 @@ PROFILE_FILES = [
         [Profile("sandbox_service_cluster_and_installer", "sandbox-service")],
     ),
     GenerationFile(
+        "eks_gateway_signing.tftest.hcl",
+        [Profile("eks_gateway_usage_signing", "eks-gateway-signing")],
+    ),
+    GenerationFile(
         "brainstore_ecs.tftest.hcl",
         [Profile("brainstore_ecs_reader", "brainstore-ecs")],
     ),
@@ -390,7 +394,6 @@ SENTINELS = [
     (f"{SECRET}gateway-extra-AbCdEf", "${input:ai_gateway_extra_secret_arn}"),
     (f"{SECRET}function-keyring-AbCdEf", "${input:function_secret_keys_secret_arn}"),
     (f"{SECRET}service-token-keyring-AbCdEf", "${input:service_token_secret_keys_secret_arn}"),
-    (f"{KEY}00000000-0000-0000-0000-000000000007", "${input:ai_gateway_usage_signing_key_arn}"),
     # Module validation requires arn:aws:iam:: on these two, so they keep the real partition.
     ("arn:aws:iam::210987654321:role/braintrust-export", "${input:s3_export_assume_role_arn}"),
     ("arn:aws:iam::210987654321:role/braintrust-bedrock", "${input:ai_gateway_bedrock_assume_role_arn}"),
@@ -406,6 +409,13 @@ SENTINELS = [
 # Sentinels that only one generation file uses. In the other files the same literal
 # would hide a value that shouldn't be there, instead of failing as a leftover.
 FILE_SENTINELS = {
+    "eks_gateway_signing.tftest.hcl": [
+        ("gateway-signing-sa", "${input:gateway_service_account_name}"),
+        (
+            f"{KEY}00000000-0000-0000-0000-000000000009",
+            "${binding:eks_gateway_signing.aws_kms_key.gateway_usage.arn}",
+        ),
+    ],
     "vpc.tftest.hcl": [
         ("210987654321", "${input:s3_vpc_endpoint_resource_account_id}"),
     ],

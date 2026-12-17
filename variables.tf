@@ -805,14 +805,6 @@ variable "ai_gateway_alb_drop_invalid_header_fields" {
   default     = false
 }
 
-variable "ai_gateway_usage_signing_key" {
-  description = "Existing Gateway usage signing configuration. By default, the module creates a signing key with managed IAM or discovers the security stack's key with external IAM, and configures API trust."
-  type = object({
-    arn = string
-  })
-  default = null
-}
-
 variable "ai_gateway_extra_env_vars" {
   description = "Extra non-secret environment variables for the gateway ECS container. Do not put secret values here. Use ai_gateway_extra_secrets with Secrets Manager ARNs."
   type        = map(string)
@@ -1668,15 +1660,6 @@ variable "braintrust_api_extra_env_vars" {
   description = "Extra non-secret environment variables for the API ECS container. Do not put secret values here. Use braintrust_api_extra_secrets with Secrets Manager ARNs."
   type        = map(string)
   default     = {}
-
-  validation {
-    condition = (
-      !local.create_ai_gateway || local.use_default_gateway_usage_signing_key
-      || try(trimspace(var.braintrust_api_extra_env_vars["GATEWAY_USAGE_SIGNING_PUBLIC_KEY"]) != "", false)
-      || contains([for secret in var.braintrust_api_extra_secrets : secret.name], "GATEWAY_USAGE_SIGNING_PUBLIC_KEY")
-    )
-    error_message = "Gateway usage signing requires GATEWAY_USAGE_SIGNING_PUBLIC_KEY in braintrust_api_extra_env_vars or braintrust_api_extra_secrets when using caller-managed signing."
-  }
 
   validation {
     condition = length(setintersection(keys(var.braintrust_api_extra_env_vars), toset([

@@ -1,6 +1,9 @@
 mock_provider "aws" {
   mock_resource "aws_kms_key" {
-    defaults = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001" }
+    defaults = {
+      arn    = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001"
+      key_id = "00000000-0000-4000-8000-000000000001"
+    }
   }
 
   mock_data "aws_kms_public_key" {

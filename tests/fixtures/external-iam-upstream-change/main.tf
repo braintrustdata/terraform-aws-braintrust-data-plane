@@ -21,10 +21,6 @@ module "dataplane" {
   brainstore_license_key = "test-license"
 
   create_iam = false
-  ai_gateway_extra_env_vars = {
-    GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN = "arn:aws:kms:us-east-1:123456789012:key/customer-signer"
-  }
-  braintrust_api_extra_env_vars = { GATEWAY_USAGE_SIGNING_PUBLIC_KEY = "customer-public-key" }
 
   create_vpc                   = false
   existing_vpc_id              = "vpc-12345678"

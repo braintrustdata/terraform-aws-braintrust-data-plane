@@ -17,7 +17,7 @@ module "loop_runtime_sandbox_ca_key" {
 }
 
 data "aws_kms_public_key" "gateway_usage" {
-  count  = local.use_default_gateway_usage_signing_key ? 1 : 0
+  count  = local.create_ai_gateway ? 1 : 0
   key_id = module.iam.gateway_usage_signing_key_id
 }
 
@@ -115,19 +115,8 @@ locals {
   create_brainstore_ec2         = !var.use_deployment_mode_external_eks
   enable_internal_observability = trimspace(nonsensitive(var.internal_observability_api_key)) != ""
 
-  # Preserve deployments that supply their signing configuration through container overrides.
-  gateway_usage_signing_override_names = toset(["GATEWAY_USAGE_SIGNING_KEY_ARN", "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN"])
-  use_default_gateway_usage_signing_key = (
-    local.create_ai_gateway && var.ai_gateway_usage_signing_key == null
-    && length(setintersection(local.gateway_usage_signing_override_names, keys(var.ai_gateway_extra_env_vars))) == 0
-    && length(setintersection(local.gateway_usage_signing_override_names, [for secret in var.ai_gateway_extra_secrets : secret.name])) == 0
-    && !contains([for secret in var.braintrust_api_extra_secrets : secret.name], "GATEWAY_USAGE_SIGNING_PUBLIC_KEY")
-  )
-  create_gateway_usage_signing_key = local.use_default_gateway_usage_signing_key && var.create_iam
-  gateway_usage_signing_key = local.use_default_gateway_usage_signing_key ? {
-    arn = data.aws_kms_public_key.gateway_usage[0].arn
-  } : var.ai_gateway_usage_signing_key
-  gateway_usage_api_env_vars = local.use_default_gateway_usage_signing_key ? {
+  # Also trust hosted Gateways whose signing keys the API already accepts.
+  gateway_usage_api_env_vars = local.create_ai_gateway ? {
     GATEWAY_USAGE_SIGNING_PUBLIC_KEY = join(",", compact([
       try(trimspace(var.braintrust_api_extra_env_vars["GATEWAY_USAGE_SIGNING_PUBLIC_KEY"]), ""),
       data.aws_kms_public_key.gateway_usage[0].public_key,
@@ -642,7 +631,7 @@ module "gateway_ecs" {
   enable_execute_command                = var.ai_gateway_enable_execute_command
   org_name                              = var.braintrust_org_name
   allowed_org_ids                       = var.allowed_org_ids
-  usage_signing_key                     = local.gateway_usage_signing_key
+  usage_signing_key                     = { arn = data.aws_kms_public_key.gateway_usage[0].arn }
   braintrust_app_url                    = var.ai_gateway_braintrust_app_url
   braintrust_api_url                    = local.internal_api_url
   unsafe_url_request_mode               = var.unsafe_url_request_mode
@@ -958,7 +947,10 @@ module "api_ecs" {
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
   } : {})
-  extra_secrets = var.braintrust_api_extra_secrets
+  extra_secrets = [
+    for secret in var.braintrust_api_extra_secrets : secret
+    if secret.name != "GATEWAY_USAGE_SIGNING_PUBLIC_KEY"
+  ]
 
   # Quarantine VPC
   use_quarantine_vpc = var.enable_quarantine_vpc
@@ -1107,8 +1099,6 @@ module "iam" {
   ai_gateway_extra_secrets                   = var.ai_gateway_extra_secrets
   function_secret_keys                       = var.function_secret_keys
   service_token_secret_keys                  = var.service_token_secret_keys
-  ai_gateway_usage_signing_key               = var.ai_gateway_usage_signing_key
-  create_gateway_usage_signing_key           = local.create_gateway_usage_signing_key
 
   # A standalone run has no created_resources, so the child needs to know whether
   # the override is set and which credentials secret it names.

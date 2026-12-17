@@ -170,10 +170,7 @@ locals {
 }
 
 resource "aws_kms_key" "gateway_usage" {
-  count = (
-    var.create_iam && local.create_ai_gateway && var.ai_gateway_usage_signing_key == null
-    && (local.is_standalone_call || var.create_gateway_usage_signing_key)
-  ) ? 1 : 0
+  count = var.create_iam && local.create_ai_gateway ? 1 : 0
 
   description              = "Signs Gateway usage credentials for ${var.deployment_name}"
   customer_master_key_spec = "RSA_2048"
@@ -202,10 +199,7 @@ resource "aws_kms_alias" "gateway_usage" {
 }
 
 resource "aws_iam_role_policy" "gateway_task_usage_signing" {
-  # Gate on whether the key object is set, not on its ARN, which a caller may create in the same apply and so be unknown at plan.
-  count = var.create_iam && local.create_ai_gateway && (
-    var.ai_gateway_usage_signing_key != null || length(aws_kms_key.gateway_usage) > 0
-  ) ? 1 : 0
+  count = length(aws_kms_key.gateway_usage)
 
   name = "GatewayUsageSigning"
   role = aws_iam_role.gateway_task[0].id
@@ -216,7 +210,7 @@ resource "aws_iam_role_policy" "gateway_task_usage_signing" {
       Sid      = "AllowSignUsageCredentials"
       Effect   = "Allow"
       Action   = ["kms:Sign"]
-      Resource = var.ai_gateway_usage_signing_key != null ? local.ai_gateway_usage_signing_key_arn : aws_kms_key.gateway_usage[0].arn
+      Resource = aws_kms_key.gateway_usage[0].arn
       Condition = {
         StringEquals = {
           "kms:SigningAlgorithm" = "RSASSA_PKCS1_V1_5_SHA_256"
