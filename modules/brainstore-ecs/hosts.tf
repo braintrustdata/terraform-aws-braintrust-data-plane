@@ -43,9 +43,13 @@ resource "aws_launch_template" "host" {
   }
 
   user_data = base64gzip(templatefile("${path.module}/templates/user_data.sh.tpl", {
-    cache_dir           = local.cache_dir
-    cluster_name        = var.ecs_cluster_name
-    instance_attributes = jsonencode({ (local.fleet_attribute) = var.fleet_name })
+    cache_dir                  = local.cache_dir
+    cluster_name               = var.ecs_cluster_name
+    instance_attributes        = jsonencode({ (local.fleet_attribute) = var.fleet_name })
+    monitoring_telemetry       = var.monitoring_telemetry
+    aws_region                 = data.aws_region.current.region
+    license_key_secret_arn     = var.license_key_secret_arn
+    license_key_secret_version = var.license_key_secret_version
   }))
 
   tags = merge({

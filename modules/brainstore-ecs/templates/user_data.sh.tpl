@@ -74,3 +74,34 @@ EOF
 
 systemctl enable ecs
 systemctl start ecs --no-block
+%{ if trimspace(monitoring_telemetry) != "" ~}
+bash <<'PARCA' || echo 'Brainstore Parca startup failed' >&2
+set -euo pipefail
+test -r /sys/kernel/btf/vmlinux
+umask 077
+install -d -m 0700 /etc/brainstore-parca
+license_args=(--secret-id "${license_key_secret_arn}")
+%{ if license_key_secret_version != "" ~}
+license_args+=(--version-id "${license_key_secret_version}")
+%{ endif ~}
+AWS_RETRY_MODE=standard AWS_MAX_ATTEMPTS=5 timeout 90 aws secretsmanager get-secret-value \
+  --region "${aws_region}" "$${license_args[@]}" --query SecretString --output text \
+  > /etc/brainstore-parca/license
+grep -q . /etc/brainstore-parca/license
+cat > /etc/brainstore-parca/config.yaml <<'YAML'
+relabel_configs:
+  - source_labels: [comm]
+    regex: brainstore
+    action: keep
+YAML
+systemctl start docker
+timeout 120 docker run -d --restart unless-stopped --name brainstore-parca --privileged --pid host \
+  -v /sys/fs/bpf:/sys/fs/bpf -v /sys/fs/cgroup:/sys/fs/cgroup:ro \
+  -v /sys/kernel/debug:/sys/kernel/debug -v /run:/run:ro -v /boot:/boot:ro -v /lib/modules:/lib/modules:ro \
+  -v /etc/brainstore-parca:/etc/parca:ro \
+  public.ecr.aws/braintrust/parca-agent:braintrust-v0.49.1-1@sha256:51a5b1759572f06e4817d23ff57aa404ba01a34eca3b450158cf426b6217c7a8 \
+  --node="$(hostname)" --config-path=/etc/parca/config.yaml --http-address=127.0.0.1:7071 \
+  --remote-store-address=pulse.braintrust.dev:443 --remote-store-bearer-token-file=/etc/parca/license \
+  --off-cpu-threshold=0 --instrument-cuda-launch=false --debuginfo-upload-disable --analytics-opt-out
+PARCA
+%{ endif ~}
