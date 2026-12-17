@@ -8,6 +8,18 @@ variable "vpc_name" {
   type        = string
 }
 
+variable "endpoint_authorized_security_groups" {
+  type        = map(string)
+  default     = {}
+  description = "Named caller security groups authorized to connect to the private interface endpoints."
+}
+
+variable "api_task_secondary_cidr" {
+  type        = string
+  default     = null
+  description = "Optional private /19 IPv4 CIDR to split into three ECS API task subnets."
+}
+
 variable "vpc_cidr" {
   description = "CIDR block for the VPC"
   type        = string

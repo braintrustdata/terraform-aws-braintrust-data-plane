@@ -145,6 +145,8 @@ locals {
 
   merged_env_vars = merge(local.base_env_vars, var.extra_env_vars)
 
+  task_private_subnet_ids = length(var.task_private_subnet_ids) > 0 ? var.task_private_subnet_ids : var.private_subnet_ids
+
   api_env_overrides = {
     "braintrust-api"            = var.extra_env_vars_by_service.foreground
     "braintrust-api-ingest"     = var.extra_env_vars_by_service.ingest

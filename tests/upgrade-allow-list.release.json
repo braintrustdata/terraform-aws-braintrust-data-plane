@@ -2,6 +2,16 @@
   "base_ref": "v7.3.0",
   "allowed_changes": [
     {
+      "address": "module\\.main_vpc\\[0\\]\\.aws_security_group\\.vpc_endpoints_tls\\[0\\]",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "ingress"
+      ],
+      "reason": "Allow API tasks to reach the existing private endpoints through their security group during subnet rotation."
+    },
+    {
       "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],
@@ -50,6 +60,21 @@
       "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\"POST:/(function/invoke|v1/function/\\*/invoke)\"\\]",
       "actions": ["create"],
       "reason": "main #517 routes function invocations to the background API pool."
+    },
+    {
+      "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\"POST:/v1/ingest/vercel/logs\"\\]",
+      "actions": ["create"],
+      "reason": "POST /v1/ingest/vercel/logs gets its own ingest listener rule. Apply creates it. Until then the path falls through to the default API, which serves the same handler."
+    },
+    {
+      "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\"(POST:/v1/project/\\*/simulated_user/\\*/session|GET:/v1/voice_session/\\*/connect)\"\\]",
+      "actions": ["create"],
+      "reason": "Both voice routes go to the existing background API target group."
+    },
+    {
+      "address": "module\\.api_ecs\\[0\\]\\.aws_appautoscaling_policy\\.braintrust_api_background_voice_slots\\[0\\]",
+      "actions": ["create"],
+      "reason": "Adds the voice occupancy scaling policy to the background API pool."
     },
     {
       "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\".+\"\\]",

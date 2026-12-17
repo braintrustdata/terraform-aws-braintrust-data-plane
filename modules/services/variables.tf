@@ -164,6 +164,18 @@ variable "run_draft_migrations" {
   default     = false
 }
 
+variable "invoke_database_migrations" {
+  type        = bool
+  description = "Invoke MigrateDatabaseFunction during apply when its version changes. Set false to keep the function deployed and not call it. Apply does not migrate the database in that mode."
+  default     = true
+}
+
+variable "enable_scheduled_jobs" {
+  type        = bool
+  description = "Enable the automation, billing, and catchup schedules. The functions stay deployed either way. Set false to create those schedules disabled, so nothing invokes the functions."
+  default     = true
+}
+
 
 variable "kms_key_arn" {
   description = "KMS key ARN to use for encrypting resources. If not provided, the default AWS managed key is used. DO NOT change this after deployment. If you do, prior S3 objects will no longer be readable."

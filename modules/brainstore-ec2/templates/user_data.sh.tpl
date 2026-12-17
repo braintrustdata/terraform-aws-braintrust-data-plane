@@ -93,7 +93,15 @@ export AWS_DEFAULT_REGION=${aws_region}
 (
   set -e
   apt-get install -y ca-certificates curl unzip gnupg libc6 less
-  apt-get install -y --no-install-recommends groff
+  off_cpu_packages=(bpfcc-tools zstd)
+  kernel=$(uname -r)
+  if ! test -e "/lib/modules/$kernel/build/Makefile"; then
+    off_cpu_packages+=("linux-headers-$kernel")
+  fi
+  if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends groff "$${off_cpu_packages[@]}"; then
+    echo "Brainstore off-CPU dependency installation failed" >&2
+    apt-get install -y --no-install-recommends groff
+  fi
   aws_cli_install_dir=$(mktemp -d)
   trap 'rm -rf "$aws_cli_install_dir"' EXIT
   curl --fail --silent --show-error --location --retry 5 \
@@ -170,7 +178,12 @@ cat <<EOF > /opt/aws/amazon-cloudwatch-agent/bin/config.json
           {"name":"mem_total","unit":"Bytes"}
         ],
         "metrics_collection_interval": 60
-      }
+      }%{ if cloudwatch_statsd_address != "" },
+      "statsd": {
+        "service_address": "${cloudwatch_statsd_address}",
+        "metrics_collection_interval": 10,
+        "metrics_aggregation_interval": 10
+      }%{ endif }
     }
   }
 }

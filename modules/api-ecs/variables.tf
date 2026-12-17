@@ -222,6 +222,12 @@ variable "braintrust_api_event_loop_delay_autoscaling" {
   }
 }
 
+variable "task_private_subnet_ids" {
+  type        = list(string)
+  default     = []
+  description = "Dedicated private subnets for all ECS API tasks. When empty, tasks use the shared private subnets."
+}
+
 variable "braintrust_api_ingest_cpu" {
   type        = number
   description = "CPU units for the braintrust-api-ingest ECS task definition."
