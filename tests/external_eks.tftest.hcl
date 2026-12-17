@@ -31,6 +31,11 @@ run "external_eks_plans" {
   }
 
   assert {
+    condition     = length(aws_kms_key.gateway_usage) == 0 && length(data.aws_kms_public_key.gateway_usage) == 0
+    error_message = "External EKS must leave Gateway signing key management to the caller."
+  }
+
+  assert {
     condition     = !local.create_ai_gateway
     error_message = "External EKS must not enable Terraform gateway routes by default."
   }
@@ -97,6 +102,62 @@ run "standard_gateway_defaults" {
   assert {
     condition     = length(module.gateway_ecs) == 1 && local.create_ai_gateway && local.create_ecs_api
     error_message = "Standard deployments must create API ECS and the private gateway."
+  }
+
+  assert {
+    condition = (
+      aws_kms_key.gateway_usage[0].key_usage == "SIGN_VERIFY"
+      && aws_kms_key.gateway_usage[0].customer_master_key_spec == "RSA_2048"
+      && aws_kms_key.gateway_usage[0].tags.BraintrustDeploymentName == var.deployment_name
+      && contains(keys(local.gateway_usage_api_env_vars), "GATEWAY_USAGE_SIGNING_PUBLIC_KEY")
+    )
+    error_message = "The standard Gateway must use a dedicated, tagged KMS signing key and give the API its public key."
+  }
+}
+
+run "standard_gateway_uses_caller_owned_signing_key" {
+  command = plan
+
+  variables {
+    use_deployment_mode_external_eks = false
+    ai_gateway_usage_signing_key     = { arn = "arn:aws:kms:us-east-1:123456789012:key/caller-owned" }
+    braintrust_api_extra_env_vars    = { GATEWAY_USAGE_SIGNING_PUBLIC_KEY = "caller-public-key" }
+  }
+
+  assert {
+    condition = (
+      length(aws_kms_key.gateway_usage) == 0
+      && length(data.aws_kms_public_key.gateway_usage) == 0
+      && local.gateway_usage_signing_key.arn == var.ai_gateway_usage_signing_key.arn
+      && length(local.gateway_usage_api_env_vars) == 0
+    )
+    error_message = "A caller-owned key must keep its existing signing and verification configuration."
+  }
+}
+
+run "standard_gateway_requires_verification_for_a_caller_owned_key" {
+  command = plan
+
+  variables {
+    use_deployment_mode_external_eks = false
+    ai_gateway_usage_signing_key     = { arn = "arn:aws:kms:us-east-1:123456789012:key/caller-owned" }
+  }
+
+  expect_failures = [var.braintrust_api_extra_env_vars]
+}
+
+run "standard_gateway_keeps_signer_environment_override" {
+  command = plan
+
+  variables {
+    use_deployment_mode_external_eks = false
+    ai_gateway_extra_env_vars        = { GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN = "arn:aws:kms:us-east-1:123456789012:key/legacy-signer" }
+    braintrust_api_extra_env_vars    = { GATEWAY_USAGE_SIGNING_PUBLIC_KEY = "caller-public-key" }
+  }
+
+  assert {
+    condition     = length(aws_kms_key.gateway_usage) == 0 && length(local.gateway_usage_api_env_vars) == 0
+    error_message = "An explicit Gateway signing override must retain its own verification configuration."
   }
 }
 

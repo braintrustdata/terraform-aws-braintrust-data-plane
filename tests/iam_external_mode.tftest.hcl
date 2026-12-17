@@ -113,6 +113,10 @@ variables {
 
   create_iam               = false
   brainstore_enable_export = true
+  ai_gateway_extra_env_vars = {
+    GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN = "arn:aws:kms:us-east-1:123456789012:key/customer-signer"
+  }
+  braintrust_api_extra_env_vars = { GATEWAY_USAGE_SIGNING_PUBLIC_KEY = "customer-public-key" }
 
   create_vpc                   = false
   existing_vpc_id              = "vpc-12345678"
@@ -168,6 +172,11 @@ override_data {
 
 run "plans_external_mode_without_iam_writers" {
   command = plan
+
+  assert {
+    condition     = length(aws_kms_key.gateway_usage) == 0 && local.gateway_usage_signing_key == null
+    error_message = "External IAM must leave Gateway signing credentials under the caller's control."
+  }
 
   assert {
     condition     = terraform_data.iam_ownership_mode.input == false
@@ -859,12 +868,33 @@ run "applies_a_managed_stack_with_the_ownership_marker" {
   state_key = "marked_managed"
 
   variables {
-    create_iam = true
+    create_iam                    = true
+    ai_gateway_extra_env_vars     = {}
+    braintrust_api_extra_env_vars = { GATEWAY_USAGE_SIGNING_PUBLIC_KEY = "existing-public-key" }
+  }
+
+  override_resource {
+    target = aws_kms_key.gateway_usage[0]
+    values = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001" }
+  }
+
+  override_data {
+    target = data.aws_kms_public_key.gateway_usage[0]
+    values = { public_key = "managed-public-key" }
   }
 
   assert {
     condition     = terraform_data.iam_ownership_mode.output == true
     error_message = "A managed stack must record create_iam = true in the ownership marker."
+  }
+
+  assert {
+    condition = (
+      local.gateway_usage_signing_key.arn == aws_kms_key.gateway_usage[0].arn
+      && data.aws_kms_public_key.gateway_usage[0].key_id == aws_kms_key.gateway_usage[0].arn
+      && local.gateway_usage_api_env_vars.GATEWAY_USAGE_SIGNING_PUBLIC_KEY == "existing-public-key,managed-public-key"
+    )
+    error_message = "The API trust list must include the public key for the Gateway signer and retain existing public keys."
   }
 }
 

@@ -1247,13 +1247,13 @@ run "rejects_the_quarantine_policies_without_the_quarantine_vpc" {
   expect_failures = [aws_iam_policy.api_handler_quarantine[0], aws_iam_role_policy.quarantine_warmup[0]]
 }
 
-run "gateway_usage_signing_is_off_by_default" {
+run "gateway_usage_signing_requires_a_key_input" {
   command = plan
   module { source = "./modules/iam" }
 
   assert {
     condition     = length(aws_iam_role_policy.gateway_task_usage_signing) == 0
-    error_message = "Private ingestion must not grant KMS signing by default."
+    error_message = "The IAM module must grant KMS signing only when it receives a signing key."
   }
 }
 
@@ -1274,6 +1274,30 @@ run "gateway_usage_signing_uses_the_scoped_key" {
       jsondecode(aws_iam_role_policy.gateway_task_usage_signing[0].policy).Statement[0].Condition.StringEquals["kms:SigningAlgorithm"] == "RSASSA_PKCS1_V1_5_SHA_256"
     )
     error_message = "The gateway task may only sign with the configured KMS key using RS256."
+  }
+}
+
+run "gateway_usage_signing_uses_the_module_created_key" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    created_gateway_usage_signing_key = {
+      arn = "arn:aws:kms:us-east-1:123456789012:key/managed-usage-signer"
+    }
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.gateway_task_usage_signing[0].policy).Statement[0] == {
+      Sid      = "AllowSignUsageCredentials"
+      Effect   = "Allow"
+      Action   = ["kms:Sign"]
+      Resource = var.created_gateway_usage_signing_key.arn
+      Condition = {
+        StringEquals = { "kms:SigningAlgorithm" = "RSASSA_PKCS1_V1_5_SHA_256" }
+      }
+    }
+    error_message = "The Gateway task may only sign with its module-created key using RS256."
   }
 }
 

@@ -806,7 +806,7 @@ variable "ai_gateway_alb_drop_invalid_header_fields" {
 }
 
 variable "ai_gateway_usage_signing_key" {
-  description = "Optional KMS signing key for Gateway usage credentials. The receiving API must trust its public key; null keeps organization-scoped private ingestion."
+  description = "Optional caller-owned KMS signing key for Gateway usage credentials. When set, configure the matching public key on the receiving API. By default, the module creates a signing key and configures API trust when it manages both the Gateway and its IAM."
   type = object({
     arn = string
   })
@@ -1668,6 +1668,15 @@ variable "braintrust_api_extra_env_vars" {
   description = "Extra non-secret environment variables for the API ECS container. Do not put secret values here. Use braintrust_api_extra_secrets with Secrets Manager ARNs."
   type        = map(string)
   default     = {}
+
+  validation {
+    condition = (
+      !local.create_ai_gateway || local.create_gateway_usage_signing_key
+      || try(trimspace(var.braintrust_api_extra_env_vars["GATEWAY_USAGE_SIGNING_PUBLIC_KEY"]) != "", false)
+      || contains([for secret in var.braintrust_api_extra_secrets : secret.name], "GATEWAY_USAGE_SIGNING_PUBLIC_KEY")
+    )
+    error_message = "Gateway usage signing requires GATEWAY_USAGE_SIGNING_PUBLIC_KEY in braintrust_api_extra_env_vars or braintrust_api_extra_secrets when using caller-managed signing."
+  }
 
   validation {
     condition = length(setintersection(keys(var.braintrust_api_extra_env_vars), toset([

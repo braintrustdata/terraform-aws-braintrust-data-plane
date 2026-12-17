@@ -1,3 +1,31 @@
 {
-  "allowed_changes": []
+  "allowed_changes": [
+    {
+      "address": "aws_kms_key\\.gateway_usage\\[0\\]",
+      "actions": ["create"],
+      "reason": "Create the dedicated Gateway usage signing key."
+    },
+    {
+      "address": "data\\.aws_kms_public_key\\.gateway_usage\\[0\\]",
+      "actions": ["read"],
+      "reason": "Read the public key after the signing key is created."
+    },
+    {
+      "address": "module\\.iam\\.aws_iam_role_policy\\.gateway_task_usage_signing\\[0\\]",
+      "actions": ["create"],
+      "reason": "Grant the Gateway task role permission to sign with the new key."
+    },
+    {
+      "address": "module\\.gateway_ecs\\[0\\]\\.aws_ecs_task_definition\\.gateway",
+      "actions": ["update"],
+      "changed_attributes": ["container_definitions"],
+      "reason": "Configure the Gateway container to sign its usage writes."
+    },
+    {
+      "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
+      "actions": ["update"],
+      "changed_attributes": ["container_definitions"],
+      "reason": "Configure API containers to verify the Gateway usage credential."
+    }
+  ]
 }

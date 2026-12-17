@@ -200,6 +200,14 @@ variable "extra_env_vars" {
   default     = {}
 
   validation {
+    condition = alltrue([
+      for name, value in var.extra_env_vars : try(trimspace(value) != "", false)
+      if contains(["GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN", "GATEWAY_USAGE_SIGNING_KEY_ARN"], name)
+    ])
+    error_message = "Gateway usage signing environment overrides must contain a signing key ARN."
+  }
+
+  validation {
     condition = length(setintersection(keys(var.extra_env_vars), toset([
       "BRAINSTORE_LICENSE_KEY",
       "NATIVE_INFERENCE_SECRET_KEY",
@@ -378,9 +386,19 @@ variable "authorized_security_groups" {
 }
 
 variable "usage_signing_key" {
-  description = "Optional KMS key for signing Gateway usage credentials accepted by the receiving API."
+  description = "KMS key for signing Gateway usage credentials accepted by the receiving API. If unset, supply GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN through extra_env_vars or extra_secrets."
   type = object({
     arn = string
   })
   default = null
+
+  validation {
+    condition = (
+      try(trimspace(var.usage_signing_key.arn) != "", false)
+      || try(trimspace(var.extra_env_vars["GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN"]) != "", false)
+      || contains([for secret in var.extra_secrets : secret.name], "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN")
+    )
+    error_message = "Gateway usage signing requires usage_signing_key or a GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN environment or secret override."
+  }
+
 }

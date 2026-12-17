@@ -2,6 +2,21 @@
   "base_ref": "v7.3.0",
   "allowed_changes": [
     {
+      "address": "aws_kms_key\\.gateway_usage\\[0\\]",
+      "actions": ["create"],
+      "reason": "Create the dedicated Gateway usage signing key."
+    },
+    {
+      "address": "data\\.aws_kms_public_key\\.gateway_usage\\[0\\]",
+      "actions": ["read"],
+      "reason": "Read the public key after the signing key is created."
+    },
+    {
+      "address": "module\\.iam\\.aws_iam_role_policy\\.gateway_task_usage_signing\\[0\\]",
+      "actions": ["create"],
+      "reason": "Grant the Gateway task role permission to sign with the new key."
+    },
+    {
       "address": "module\\.main_vpc\\[0\\]\\.aws_security_group\\.vpc_endpoints_tls\\[0\\]",
       "actions": [
         "update"
@@ -15,13 +30,13 @@
       "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],
-      "reason": "v8 pins Braintrust services v2.27.0, so the API image tag changes from v7.3.0's v2.23.0."
+      "reason": "Update the API image and configure API containers to verify the Gateway usage credential."
     },
     {
       "address": "module\\.gateway_ecs\\[0\\]\\.aws_ecs_task_definition\\.gateway",
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],
-      "reason": "v8 pins Braintrust services v2.27.0, updating the gateway image tag from v7.3.0's v2.23.0, and adds GATEWAY_KEEP_ALIVE_SECONDS 60 seconds above the ALB idle timeout."
+      "reason": "Update the Gateway image and configure its keep-alive and usage signer."
     },
     {
       "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",

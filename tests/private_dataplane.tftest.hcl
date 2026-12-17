@@ -42,6 +42,11 @@ run "private_dataplane_preserves_services_without_cloudfront" {
   }
 
   assert {
+    condition     = length(aws_kms_key.gateway_usage) == 1 && length(data.aws_kms_public_key.gateway_usage) == 1
+    error_message = "Private ingress must also use the default Gateway usage signer."
+  }
+
+  assert {
     condition     = output.cloudfront_distribution_domain_name == null && output.cloudfront_distribution_arn == null && output.cloudfront_distribution_hosted_zone_id == null
     error_message = "Private mode must return null CloudFront outputs."
   }

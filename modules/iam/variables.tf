@@ -511,6 +511,14 @@ variable "ai_gateway_usage_signing_key" {
   }
 }
 
+variable "created_gateway_usage_signing_key" {
+  description = "KMS key created by the root module for Gateway usage signing. Only the Gateway signing policy reads it, so it is independent of the standalone IAM inputs hash and all other policies."
+  type = object({
+    arn = string
+  })
+  default = null
+}
+
 # Resources the root module has already created. The root passes exact values,
 # so every policy keeps the exact ARN that the consuming module used before.
 

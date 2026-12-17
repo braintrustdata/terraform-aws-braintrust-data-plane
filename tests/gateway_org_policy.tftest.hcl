@@ -31,8 +31,9 @@ run "gateway_receives_named_org_and_id_allowlist" {
   module { source = "./modules/gateway-ecs" }
 
   variables {
-    org_name        = "test-org"
-    allowed_org_ids = "00000000-0000-4000-8000-000000000001,00000000-0000-4000-8000-000000000002"
+    usage_signing_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/usage-signer" }
+    org_name          = "test-org"
+    allowed_org_ids   = "00000000-0000-4000-8000-000000000001,00000000-0000-4000-8000-000000000002"
   }
 
   assert {

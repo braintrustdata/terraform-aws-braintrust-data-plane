@@ -25,19 +25,11 @@ variables {
   brainstore_license_key_secret_version = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 }
 
-run "private_ingestion_does_not_enable_workload_signing" {
+run "gateway_requires_usage_signing" {
   command = plan
   module { source = "./modules/gateway-ecs" }
 
-  assert {
-    condition = alltrue([
-      for container in jsondecode(aws_ecs_task_definition.gateway.container_definitions) :
-      alltrue([for env in container.environment : !contains([
-        "GATEWAY_USAGE_SIGNING_KEY_ARN", "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN", "GATEWAY_USAGE_HOSTED_API_URLS"
-      ], env.name)]) if container.name == "gateway"
-    ])
-    error_message = "Private ingestion must not enable workload credentials by default."
-  }
+  expect_failures = [var.usage_signing_key]
 }
 
 run "signed_usage_uses_the_private_callback_and_scoped_key" {

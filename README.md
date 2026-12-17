@@ -259,14 +259,27 @@ Caller-supplied network paths retain their own readiness requirements.
 Existing deployments retain their resource addresses. The change adds one ingress rule for the gateway on the API ALB.
 The separate gateway authorization map preserves the existing legacy rules and follows the separate Loop authorization maps in adjacent modules.
 
-`ai_gateway_usage_signing_key = { arn = "<KMS key ARN>" }` enables signed Gateway
-usage ingestion and grants the Gateway task `kms:Sign` for that key using RS256.
-Use an RSA KMS key with `SIGN_VERIFY` usage whose key policy permits the Gateway task role.
-The destination follows the data plane's API callback URL.
-Use Gateway and API versions that support signed usage ingestion, and configure
-`GATEWAY_USAGE_SIGNING_PUBLIC_KEY` on the receiving API through
-`braintrust_api_extra_env_vars` with the matching base64-encoded SPKI public key before enabling the signer.
-Leave this input `null` (the default) for organization-scoped private ingestion.
+Gateway usage signing is required. With module-managed IAM, Terraform creates a dedicated
+RSA KMS signing key, grants the Gateway task role `kms:Sign` using RS256, and configures the
+receiving API with the matching public key. Usage writes follow the Gateway's API callback URL.
+The private signer requires an explicit organization in `braintrust_org_name` or a nonempty
+`allowed_org_ids` list.
+
+To use an existing key, set `ai_gateway_usage_signing_key = { arn = "<KMS key ARN>" }`
+and set `GATEWAY_USAGE_SIGNING_PUBLIC_KEY` through `braintrust_api_extra_env_vars` to the
+matching base64-encoded SPKI public key. Use an RSA KMS key with `SIGN_VERIFY` usage whose key
+policy permits the Gateway task role. Existing signer environment overrides and Secrets Manager
+references can continue to manage their own credentials. Existing API public keys configured
+through `braintrust_api_extra_env_vars` are retained alongside a module-created public key.
+Use API and Gateway images that support signed usage ingestion if you pin image versions.
+
+With external IAM, configure the caller-owned signing key in both the data plane and the
+standalone IAM module, and give the API its public key before upgrading an existing
+Gateway. External EKS configures its signing key and API trust through Helm.
+Upgrading a stack to the module-managed key creates the key and signing permission and rolls the
+Gateway and API task definitions. Terraform needs `kms:GetPublicKey` on the generated key.
+Gateway tasks need HTTPS access to the regional AWS KMS endpoint. In a caller-provided VPC,
+the caller provides that connectivity.
 
 ## Hosted voice sessions
 
