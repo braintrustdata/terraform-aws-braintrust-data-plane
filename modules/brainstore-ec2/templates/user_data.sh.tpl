@@ -445,6 +445,31 @@ configure_swap() {
 configure_swap || echo "swap setup failed" >&2
 %{ endif ~}
 
+%{ if trimspace(monitoring_telemetry) != "" ~}
+bash <<'PARCA' || echo 'Brainstore Parca startup failed' >&2
+set -euo pipefail
+test -r /sys/kernel/btf/vmlinux
+umask 077
+install -d -m 0700 /etc/brainstore-parca
+sed -n 's/^BRAINSTORE_LICENSE_KEY=//p' /etc/brainstore.env | tail -n1 > /etc/brainstore-parca/license
+grep -q . /etc/brainstore-parca/license
+cat > /etc/brainstore-parca/config.yaml <<'YAML'
+relabel_configs:
+  - source_labels: [comm]
+    regex: brainstore
+    action: keep
+YAML
+timeout 120 docker run -d --restart unless-stopped --name brainstore-parca --privileged --pid host \
+  -v /sys/fs/bpf:/sys/fs/bpf -v /sys/fs/cgroup:/sys/fs/cgroup:ro \
+  -v /sys/kernel/debug:/sys/kernel/debug -v /run:/run:ro -v /boot:/boot:ro -v /lib/modules:/lib/modules:ro \
+  -v /etc/brainstore-parca:/etc/parca:ro \
+  public.ecr.aws/braintrust/parca-agent:braintrust-v0.49.1-1@sha256:51a5b1759572f06e4817d23ff57aa404ba01a34eca3b450158cf426b6217c7a8 \
+  --node="$(hostname)" --config-path=/etc/parca/config.yaml --http-address=127.0.0.1:7071 \
+  --remote-store-address=pulse.braintrust.dev:443 --remote-store-bearer-token-file=/etc/parca/license \
+  --off-cpu-threshold=0 --instrument-cuda-launch=false --debuginfo-upload-disable --analytics-opt-out
+PARCA
+%{ endif ~}
+
 %{ if custom_post_install_script != "" ~}
 echo "Running custom post-install script..."
 ${custom_post_install_script}
