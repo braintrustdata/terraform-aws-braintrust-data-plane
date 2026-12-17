@@ -503,6 +503,17 @@ variable "ai_gateway_extra_secrets" {
   default     = []
 }
 
+variable "ai_gateway_usage_signing_key" {
+  description = "Existing KMS signing key the Gateway task role may continue to use alongside the key this module creates."
+  type        = object({ arn = string })
+  default     = null
+
+  validation {
+    condition     = var.ai_gateway_usage_signing_key == null || try(trimspace(var.ai_gateway_usage_signing_key.arn) != "", false)
+    error_message = "ai_gateway_usage_signing_key.arn must be nonempty when the signing key is set."
+  }
+}
+
 # Resources the root module has already created. The root passes exact values,
 # so every policy keeps the exact ARN that the consuming module used before.
 

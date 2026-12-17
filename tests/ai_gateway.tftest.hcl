@@ -59,6 +59,35 @@ run "all_private_paths" {
   }
 }
 
+run "retains_an_existing_signer_and_adds_trust_for_the_default_key" {
+  command = plan
+
+  variables {
+    ai_gateway_usage_signing_key  = { arn = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-4111-8111-111111111111" }
+    braintrust_api_extra_env_vars = { GATEWAY_USAGE_SIGNING_PUBLIC_KEY = "existing-public-key" }
+  }
+
+  override_resource {
+    target          = module.iam.aws_kms_key.gateway_usage[0]
+    override_during = plan
+    values          = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001" }
+  }
+
+  override_data {
+    target          = data.aws_kms_public_key.gateway_usage[0]
+    override_during = plan
+    values          = { public_key = "managed-public-key" }
+  }
+
+  assert {
+    condition = (
+      local.gateway_usage_signing_key.arn == var.ai_gateway_usage_signing_key.arn &&
+      local.gateway_usage_api_env_vars.GATEWAY_USAGE_SIGNING_PUBLIC_KEY == "existing-public-key,managed-public-key"
+    )
+    error_message = "The Gateway must keep signing with the existing key while the API trusts both keys."
+  }
+}
+
 run "existing_vpc" {
   command = plan
   variables {

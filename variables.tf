@@ -871,6 +871,17 @@ variable "ai_gateway_alb_drop_invalid_header_fields" {
   default     = false
 }
 
+variable "ai_gateway_usage_signing_key" {
+  description = "Existing KMS signing key for Gateway usage credentials. When set, the Gateway continues to use this key. The module also provisions its own signing key. Keep the existing key's public key in the API verifier configuration."
+  type        = object({ arn = string })
+  default     = null
+
+  validation {
+    condition     = var.ai_gateway_usage_signing_key == null || try(trimspace(var.ai_gateway_usage_signing_key.arn) != "", false)
+    error_message = "ai_gateway_usage_signing_key.arn must be nonempty when the signing key is set."
+  }
+}
+
 variable "ai_gateway_extra_env_vars" {
   description = "Extra non-secret environment variables for the gateway ECS container. Do not put secret values here. Use ai_gateway_extra_secrets with Secrets Manager ARNs."
   type        = map(string)
@@ -1750,11 +1761,6 @@ variable "braintrust_api_extra_secrets" {
     valueFrom = string
   }))
   default = []
-
-  validation {
-    condition     = var.use_deployment_mode_external_eks || !contains([for secret in var.braintrust_api_extra_secrets : secret.name], "GATEWAY_USAGE_SIGNING_PUBLIC_KEY")
-    error_message = "Remove GATEWAY_USAGE_SIGNING_PUBLIC_KEY from braintrust_api_extra_secrets. To trust a hosted Gateway, put its public key in braintrust_api_extra_env_vars. Terraform adds the private Gateway's public key automatically."
-  }
 
   validation {
     condition = alltrue([

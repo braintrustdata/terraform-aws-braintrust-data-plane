@@ -138,6 +138,14 @@ output "gateway_service_name" {
   description = "Name of the ECS gateway service"
 }
 
+output "gateway_managed_usage_signing_key" {
+  description = "ARN and public key of the provisioned Gateway signer, even when the Gateway still uses an existing key. Null in external EKS mode."
+  value = local.create_ai_gateway ? {
+    arn        = data.aws_kms_public_key.gateway_usage[0].arn
+    public_key = data.aws_kms_public_key.gateway_usage[0].public_key
+  } : null
+}
+
 output "gateway_alb_dns_name" {
   value       = local.create_ai_gateway ? module.gateway_alb[0].gateway_alb_dns_name : null
   description = "Internal DNS name of the private gateway ALB"

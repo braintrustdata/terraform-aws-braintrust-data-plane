@@ -42,14 +42,10 @@ locals {
       valueFrom = local.redis_url_secret_value_from
     } if !contains(keys(var.extra_env_vars), name)
   ]
-  usage_signing_env_vars = {
+  usage_signing_env_vars = var.usage_signing_key != null ? {
     GATEWAY_USAGE_SIGNING_KEY_ARN       = var.usage_signing_key.arn
     GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN = var.usage_signing_key.arn
-  }
-  usage_signer_names = concat(keys(local.usage_signing_env_vars), [
-    "GATEWAY_USAGE_SIGNING_GCP_KEY_VERSION",
-    "GATEWAY_USAGE_SIGNING_AZURE_KEY_ID",
-  ])
+  } : {}
   base_env_vars = merge({
     ORG_NAME                    = var.org_name
     ALLOWED_ORG_IDS             = var.allowed_org_ids
@@ -75,7 +71,7 @@ locals {
   merged_env_vars = merge(
     local.base_env_vars,
     { GATEWAY_KEEP_ALIVE_SECONDS = tostring(var.alb_idle_timeout + 60) },
-    { for name, value in var.extra_env_vars : name => value if !contains(local.usage_signer_names, name) },
+    var.extra_env_vars,
   )
   # Pin the secret version in valueFrom so rotating the key revises the task definition and rolls the service.
   # Format: arn:...:secret:name:json-key:version-stage:version-id
@@ -85,7 +81,7 @@ locals {
       name      = "BRAINSTORE_LICENSE_KEY"
       valueFrom = "${var.brainstore_license_key_secret_arn}:::${var.brainstore_license_key_secret_version}"
     }],
-    [for secret in var.extra_secrets : secret if !contains(local.usage_signer_names, secret.name)],
+    var.extra_secrets,
   )
 
   gateway_container_definition = {

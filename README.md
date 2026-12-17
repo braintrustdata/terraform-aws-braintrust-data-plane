@@ -331,6 +331,11 @@ reads its public key with `kms:GetPublicKey`. Gateway tasks need HTTPS access to
 The [external EKS example](examples/braintrust-data-plane-external-eks-quarantine)
 provisions signing in the apply that configures the EKS cluster for Helm.
 
+An existing signer keeps signing while the API adds the managed public key to its
+environment-based trust list. If the verifier comes from Secrets Manager, Terraform
+preserves that reference. Add `gateway_managed_usage_signing_key.public_key` to
+the verifier Secret before switching signers.
+
 Forwarded built-in inference usage requires a specific `braintrust_org_name` or a nonempty
 `allowed_org_ids` list. Pinned API and Gateway images must support signed usage.
 

@@ -11,6 +11,11 @@
       "reason": "Read the public key after the signing key is created."
     },
     {
+      "address": "output\\.gateway_managed_usage_signing_key",
+      "actions": ["create"],
+      "reason": "Expose the provisioned signer for a later cutover."
+    },
+    {
       "address": "module\\.iam\\.aws_iam_role_policy\\.gateway_task_usage_signing\\[0\\]",
       "actions": ["create"],
       "reason": "Grant the Gateway task role permission to sign with the new key."

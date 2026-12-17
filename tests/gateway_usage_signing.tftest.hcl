@@ -45,14 +45,6 @@ run "signed_usage_uses_the_private_callback_and_scoped_key" {
     usage_signing_key = {
       arn = "arn:aws:kms:us-east-1:123456789012:key/usage-signer"
     }
-    extra_env_vars = {
-      GATEWAY_USAGE_SIGNING_KEY_ARN         = "old-aws-key"
-      GATEWAY_USAGE_SIGNING_GCP_KEY_VERSION = "old-gcp-key"
-    }
-    extra_secrets = [{
-      name      = "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN"
-      valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:old-signer"
-    }]
   }
 
   assert {
@@ -71,14 +63,28 @@ run "signed_usage_uses_the_private_callback_and_scoped_key" {
     error_message = "Signed usage must target the same private API as Gateway callbacks."
   }
 
+}
+
+run "keeps_signing_configuration_from_environment_and_secrets" {
+  command = plan
+  module { source = "./modules/gateway-ecs" }
+
+  variables {
+    extra_env_vars = { GATEWAY_USAGE_SIGNING_KEY_ARN = "existing-aws-key" }
+    extra_secrets = [{
+      name      = "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN"
+      valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:existing-signer"
+    }]
+  }
+
   assert {
     condition = alltrue([
       for container in jsondecode(aws_ecs_task_definition.gateway.container_definitions) : (
-        !contains([for env in container.environment : env.name], "GATEWAY_USAGE_SIGNING_GCP_KEY_VERSION")
-        && !contains([for secret in container.secrets : secret.name], "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN")
+        one([for env in container.environment : env.value if env.name == "GATEWAY_USAGE_SIGNING_KEY_ARN"]) == "existing-aws-key"
+        && contains(container.secrets, var.extra_secrets[0])
       ) if container.name == "gateway"
     ])
-    error_message = "Legacy environment and Secrets Manager settings must not replace the managed signer."
+    error_message = "Legacy runtime signer settings must continue to reach the Gateway."
   }
 }
 

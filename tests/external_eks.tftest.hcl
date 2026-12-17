@@ -113,7 +113,7 @@ run "standard_gateway_defaults" {
   }
 }
 
-run "rejects_api_trust_secret_in_ecs" {
+run "retains_an_existing_api_verifier_secret_in_ecs" {
   command = plan
 
   variables {
@@ -124,7 +124,13 @@ run "rejects_api_trust_secret_in_ecs" {
     }]
   }
 
-  expect_failures = [var.braintrust_api_extra_secrets]
+  assert {
+    condition = (
+      length(data.aws_kms_public_key.gateway_usage) == 1 &&
+      length(local.gateway_usage_api_env_vars) == 0 && local.gateway_usage_signing_key == null
+    )
+    error_message = "An existing verifier Secret must stay in use while Terraform provisions the automatic key."
+  }
 }
 
 run "accepts_external_eks_with_api_trust_override" {

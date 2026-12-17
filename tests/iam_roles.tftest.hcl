@@ -1271,7 +1271,7 @@ run "gateway_usage_signing_uses_the_module_created_key" {
       Sid      = "AllowSignUsageCredentials"
       Effect   = "Allow"
       Action   = ["kms:Sign"]
-      Resource = aws_kms_key.gateway_usage[0].arn
+      Resource = [aws_kms_key.gateway_usage[0].arn]
       Condition = {
         StringEquals = { "kms:SigningAlgorithm" = "RSASSA_PKCS1_V1_5_SHA_256" }
       }
@@ -1303,9 +1303,32 @@ run "standalone_iam_creates_the_default_gateway_usage_signer" {
       && aws_kms_key.gateway_usage[0].customer_master_key_spec == "RSA_2048"
       && aws_kms_alias.gateway_usage[0].name == "alias/braintrust/${var.deployment_name}/gateway-usage"
       && aws_kms_alias.gateway_usage[0].target_key_id == aws_kms_key.gateway_usage[0].key_id
-      && jsondecode(aws_iam_role_policy.gateway_task_usage_signing[0].policy).Statement[0].Resource == aws_kms_key.gateway_usage[0].arn
+      && one(jsondecode(aws_iam_role_policy.gateway_task_usage_signing[0].policy).Statement[0].Resource) == aws_kms_key.gateway_usage[0].arn
     )
     error_message = "Standalone IAM must publish the regional signing key under the deployment alias and scope the Gateway policy to that key."
+  }
+}
+
+run "preserves_signing_permissions_for_the_existing_key" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    ai_gateway_usage_signing_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-4111-8111-111111111111" }
+  }
+
+  override_resource {
+    target          = aws_kms_key.gateway_usage[0]
+    override_during = plan
+    values          = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001" }
+  }
+
+  assert {
+    condition = toset(jsondecode(aws_iam_role_policy.gateway_task_usage_signing[0].policy).Statement[0].Resource) == toset([
+      aws_kms_key.gateway_usage[0].arn,
+      var.ai_gateway_usage_signing_key.arn,
+    ])
+    error_message = "The Gateway task must be able to sign with its existing key and the newly provisioned key."
   }
 }
 
