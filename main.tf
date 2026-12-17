@@ -1052,14 +1052,14 @@ module "services_common" {
 # the roles and instance profile that the customer's security team created by
 # running modules/iam on its own. The root never passes iam_owner, so the child
 # keeps its default, "braintrust". The managed call has empty name overrides and
-# no existing_iam references, because the variables reject both when create_iam
-# is true.
+# no existing_iam references. Validation of replacement identities uses the
+# separate lookup below, so those names never reach the managed creator.
 module "iam" {
   source = "./modules/iam"
 
   create_iam         = var.create_iam
-  override_iam_names = var.override_iam_names
-  existing_iam       = var.existing_iam
+  override_iam_names = var.create_iam ? {} : var.override_iam_names
+  existing_iam       = var.create_iam ? {} : var.existing_iam
   region             = data.aws_region.current.region
   account_id         = data.aws_caller_identity.current.account_id
 
@@ -1147,6 +1147,50 @@ module "iam" {
   brainstore_deployment_log_group_arn = !var.use_deployment_mode_external_eks ? module.brainstore_deployment[0].waiter_log_group_arn : null
 }
 
+# Resolve customer identities without changing any workload or managed IAM.
+# The lookup checks ownership, region, account, profile membership and hash.
+module "customer_iam" {
+  source = "./modules/iam"
+  count  = var.iam_migration_phase == "validate" ? 1 : 0
+
+  create_iam         = false
+  override_iam_names = var.override_iam_names
+  existing_iam       = var.existing_iam
+  region             = data.aws_region.current.region
+  account_id         = data.aws_caller_identity.current.account_id
+
+  deployment_name                   = var.deployment_name
+  enable_quarantine_vpc             = var.enable_quarantine_vpc
+  enable_quarantine_pruner          = var.enable_quarantine_pruner
+  enable_brainstore_ec2_ssm         = var.enable_brainstore_ec2_ssm
+  brainstore_enable_export          = var.brainstore_enable_export
+  api_ecs_enable_execute_command    = var.api_ecs_enable_execute_command
+  internal_observability_enabled    = local.create_internal_observability_secret
+  ai_gateway_enable_execute_command = var.ai_gateway_enable_execute_command
+
+  kms_key_arn                                = var.kms_key_arn != "" ? var.kms_key_arn : null
+  custom_ca_bundle_secret_arn                = var.custom_ca_bundle_secret_arn
+  custom_ca_bundle_kms_key_arn               = var.custom_ca_bundle_kms_key_arn
+  existing_brainstore_license_key_secret     = var.existing_brainstore_license_key_secret
+  existing_brainstore_s3_bucket_arn          = var.existing_brainstore_s3_bucket_arn
+  existing_brainstore_s3_bucket_kms_key_arn  = var.existing_brainstore_s3_bucket_kms_key_arn
+  existing_attachment_s3_bucket_arn          = local.attachment_s3_bucket_arn
+  existing_attachment_s3_bucket_kms_key_arn  = local.attachment_s3_bucket_kms_key_arn
+  external_attachment_s3_bucket_arns         = var.external_attachment_s3_bucket_arns
+  external_attachment_s3_bucket_kms_key_arns = var.external_attachment_s3_bucket_kms_key_arns
+  # Security scopes quarantine access to the actual VPC, including a managed one.
+  existing_quarantine_vpc_id            = local.quarantine_vpc_id
+  diagnostics_transcript_log_group_name = var.diagnostics_transcript_log_group_name
+  braintrust_api_extra_secrets          = var.braintrust_api_extra_secrets
+  ai_gateway_extra_secrets              = var.ai_gateway_extra_secrets
+  function_secret_keys                  = var.function_secret_keys
+  service_token_secret_keys             = var.service_token_secret_keys
+  ai_gateway_usage_signing_key          = var.ai_gateway_usage_signing_key
+
+  use_postgres_connection_override                    = local.use_postgres_connection_override
+  postgres_connection_override_credentials_secret_arn = try(var.postgres_connection_override.credentials_secret_arn, null)
+}
+
 # Stores the create_iam value this stack first applied with, and checks it on
 # every later plan. ignore_changes keeps the planned output equal to the stored
 # value, so the postcondition compares the first applied value with the current
@@ -1197,6 +1241,20 @@ resource "terraform_data" "iam_ownership_mode" {
 
   lifecycle {
     ignore_changes = [input]
+
+    precondition {
+      condition = var.iam_migration_phase == null || !(
+        var.use_deployment_mode_external_eks || var.enable_eks_pod_identity || var.enable_eks_irsa
+        || var.existing_eks_cluster_arn != null || var.eks_namespace != null
+        || var.enable_loop_runtime || var.create_loop_runtime_sandbox_ca_key
+        || var.existing_loop_runtime_sandbox_ca_kms_key != null
+        || var.main_vpc_flow_log.enabled || var.quarantine_vpc_flow_log.enabled
+        || var.enable_brainstore_burst_readers || var.enable_brainstore_dedicated_compute
+        || var.enable_braintrust_support_logs_access || var.enable_braintrust_support_shell_access
+        || (var.enable_quarantine_vpc && (var.enable_private_dataplane ? var.create_quarantine_api_access : var.use_private_gateway_quarantine_proxy))
+      )
+      error_message = "IAM migration validation doesn't support EKS trust, Loop or its CA key, Flow Logs, Brainstore ECS, remote support or quarantine PrivateLink."
+    }
 
     postcondition {
       condition     = self.output == var.create_iam

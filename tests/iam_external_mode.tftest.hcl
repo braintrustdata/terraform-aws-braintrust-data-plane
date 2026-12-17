@@ -863,9 +863,63 @@ run "applies_a_managed_stack_with_the_ownership_marker" {
   }
 
   assert {
-    condition     = terraform_data.iam_ownership_mode.output == true
-    error_message = "A managed stack must record create_iam = true in the ownership marker."
+    condition     = terraform_data.iam_ownership_mode.output == true && length(module.customer_iam) == 0
+    error_message = "A managed stack must record create_iam = true without looking up customer IAM."
   }
+}
+
+run "validates_customer_iam_with_supplied_networks" {
+  command   = plan
+  state_key = "marked_managed"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "validate"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  assert {
+    condition = (
+      module.customer_iam[0].role_names.api_handler == "security-api"
+      && module.customer_iam[0].policy_inputs.existing_quarantine_vpc_id == "vpc-87654321"
+      && module.iam.instance_profile_names.brainstore == "bt-test-brainstore-instance-profile"
+    )
+    error_message = "Validation must use the supplied quarantine VPC and keep the managed profile unchanged."
+  }
+}
+
+run "rejects_iam_validation_with_remote_support" {
+  command = plan
+
+  variables {
+    create_iam                            = true
+    iam_migration_phase                   = "validate"
+    enable_braintrust_support_logs_access = true
+  }
+
+  expect_failures = [terraform_data.iam_ownership_mode]
+}
+
+run "rejects_migration_validation_in_external_mode" {
+  command = plan
+
+  variables {
+    iam_migration_phase = "validate"
+  }
+
+  expect_failures = [var.iam_migration_phase]
+}
+
+run "rejects_unknown_iam_migration_phase" {
+  command = plan
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "unknown"
+  }
+
+  expect_failures = [var.iam_migration_phase]
 }
 
 run "rejects_flip_to_external_on_marked_stack" {

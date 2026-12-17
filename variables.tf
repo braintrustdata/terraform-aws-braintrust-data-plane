@@ -2760,33 +2760,44 @@ variable "create_iam" {
   }
 }
 
+variable "iam_migration_phase" {
+  type        = string
+  default     = null
+  description = "Set to validate on a managed stack to check separately created customer IAM using override_iam_names and existing_iam. Workloads and policies stay managed. Validation does not authorize cutover or changing create_iam. Leave null for ordinary managed or external deployments."
+
+  validation {
+    condition     = var.iam_migration_phase == null || (var.iam_migration_phase == "validate" && var.create_iam)
+    error_message = "iam_migration_phase accepts only validate with create_iam = true, or null."
+  }
+}
+
 variable "override_iam_names" {
   type        = map(map(string))
   description = <<-EOT
-    External IAM mode only. Role and profile keys ("role.<key>" and "instance_profile.brainstore") accept "name" and "path". Omitted fields keep their defaults. Pass the same map to the standalone modules/iam call. Only that call uses "policy.api_handler" and "policy.api_handler_quarantine", which accept "name" only. The root module looks up roles and the profile. Leave this map empty when create_iam is true.
+    External IAM mode or IAM migration validation. Role and profile keys ("role.<key>" and "instance_profile.brainstore") accept "name" and "path". Omitted fields keep their defaults. Pass the same map to the standalone modules/iam call. Only that call uses "policy.api_handler" and "policy.api_handler_quarantine", which accept "name" only. The root module looks up roles and the profile. Leave this map empty on ordinary managed deployments.
     Example: { "role.api_handler" = { name = "example-api", path = "/security/" } }
   EOT
   default     = {}
   nullable    = false
 
   validation {
-    condition     = !var.create_iam || length(var.override_iam_names) == 0
-    error_message = "override_iam_names is only valid when create_iam is false. The module chooses the names of the IAM it creates."
+    condition     = !var.create_iam || var.iam_migration_phase == "validate" || length(var.override_iam_names) == 0
+    error_message = "override_iam_names requires create_iam = false or iam_migration_phase = validate. The managed creator keeps its default names."
   }
 }
 
 variable "existing_iam" {
   type        = map(map(string))
   description = <<-EOT
-    External IAM mode only. Exact references for roles, and the Brainstore instance profile, that a lookup by name can't find. The key is "role.<key>" or "instance_profile.brainstore". A role entry accepts "arn", and the instance profile entry accepts "arn" or "name". The module reads each reference back and applies the same ownership checks as a lookup by name. Must be empty when create_iam is true.
+    External IAM mode or IAM migration validation. Exact references for roles, and the Brainstore instance profile, that a lookup by name can't find. The key is "role.<key>" or "instance_profile.brainstore". A role entry accepts "arn", and the instance profile entry accepts "arn" or "name". The module reads each reference back and applies the same ownership checks as a lookup by name. Leave empty on ordinary managed deployments.
     Example: { "role.gateway_task" = { arn = "arn:aws:iam::123456789012:role/security/example-gateway" } }
   EOT
   default     = {}
   nullable    = false
 
   validation {
-    condition     = !var.create_iam || length(var.existing_iam) == 0
-    error_message = "existing_iam is only valid when create_iam is false. The module creates the IAM it needs."
+    condition     = !var.create_iam || var.iam_migration_phase == "validate" || length(var.existing_iam) == 0
+    error_message = "existing_iam requires create_iam = false or iam_migration_phase = validate. The managed creator keeps its default identities."
   }
 }
 

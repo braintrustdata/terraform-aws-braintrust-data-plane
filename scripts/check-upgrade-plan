@@ -75,6 +75,7 @@ RELEASE_ALLOW_LIST = REPOSITORY_ROOT / "tests" / "upgrade-allow-list.release.jso
 EXTERNAL_EKS_ALLOW_LIST = REPOSITORY_ROOT / "tests" / "upgrade-allow-list.external-eks.json"
 ALLOW_LISTS = {
     "plans_working_tree_with_defaults": PARENT_ALLOW_LIST,
+    "plans_customer_iam_validation": PARENT_ALLOW_LIST,
     "plans_working_tree_with_optional_iam_inputs": PARENT_ALLOW_LIST,
     "plans_working_tree_with_external_eks": EXTERNAL_EKS_ALLOW_LIST,
     "plans_working_tree_from_release": RELEASE_ALLOW_LIST,
@@ -133,6 +134,7 @@ class Mutation:
 # modules, so the mutations that rewire those apply only to the standard runs.
 STANDARD_PLAN_RUNS = [
     "plans_working_tree_with_defaults",
+    "plans_customer_iam_validation",
     "plans_working_tree_from_release",
     "plans_working_tree_with_optional_iam_inputs",
 ]
