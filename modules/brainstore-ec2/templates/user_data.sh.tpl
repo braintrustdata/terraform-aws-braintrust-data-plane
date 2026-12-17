@@ -445,11 +445,6 @@ configure_swap() {
 configure_swap || echo "swap setup failed" >&2
 %{ endif ~}
 
-%{ if custom_post_install_script != "" ~}
-echo "Running custom post-install script..."
-${custom_post_install_script}
-%{ endif ~}
-
 %{ if trimspace(monitoring_telemetry) != "" ~}
 bash <<'PARCA' || echo 'Brainstore Parca startup failed' >&2
 set -euo pipefail
@@ -473,4 +468,9 @@ timeout 120 docker run -d --restart unless-stopped --name brainstore-parca --pri
   --remote-store-address=pulse.braintrust.dev:443 --remote-store-bearer-token-file=/etc/parca/license \
   --off-cpu-threshold=0 --instrument-cuda-launch=false --debuginfo-upload-disable --analytics-opt-out
 PARCA
+%{ endif ~}
+
+%{ if custom_post_install_script != "" ~}
+echo "Running custom post-install script..."
+${custom_post_install_script}
 %{ endif ~}
