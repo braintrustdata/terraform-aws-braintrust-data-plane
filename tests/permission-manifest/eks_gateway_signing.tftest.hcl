@@ -18,8 +18,8 @@ run "eks_gateway_usage_signing" {
   override_resource {
     target = aws_kms_key.gateway_usage
     values = {
-      arn    = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000009"
-      key_id = "00000000-0000-0000-0000-000000000009"
+      arn    = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000009"
+      key_id = "00000000-0000-4000-8000-000000000009"
     }
   }
 

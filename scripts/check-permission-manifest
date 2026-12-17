@@ -412,7 +412,7 @@ FILE_SENTINELS = {
     "eks_gateway_signing.tftest.hcl": [
         ("gateway-signing-sa", "${input:gateway_service_account_name}"),
         (
-            f"{KEY}00000000-0000-0000-0000-000000000009",
+            f"{KEY}00000000-0000-4000-8000-000000000009",
             "${binding:eks_gateway_signing.aws_kms_key.gateway_usage.arn}",
         ),
     ],
