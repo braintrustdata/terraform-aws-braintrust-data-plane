@@ -956,6 +956,35 @@ variable "sandbox_service_existing_private_subnet_3_id" {
   }
 }
 
+variable "firecracker_release" {
+  description = "Pins the runtime, workers, controller, guest, and Helm chart for a Firecracker deployment."
+  type = object({
+    runtime_digest             = string
+    worker_digest              = string
+    controller_digest          = string
+    guest_digest               = string
+    chart_version              = string
+    require_empty_worker_drain = bool
+  })
+  default = null
+
+  validation {
+    condition = var.firecracker_release == null ? true : (
+      var.create_sandbox_service && var.enable_sandbox_service && var.enable_loop_runtime &&
+      !var.create_loop_runtime_microvm && var.loop_runtime_version_override == null &&
+      alltrue([
+        for digest in [
+          var.firecracker_release.runtime_digest,
+          var.firecracker_release.worker_digest,
+          var.firecracker_release.controller_digest,
+          var.firecracker_release.guest_digest,
+        ] : can(regex("^sha256:[0-9a-f]{64}$", digest))
+      ]) && trimspace(var.firecracker_release.chart_version) != ""
+    )
+    error_message = "firecracker_release requires the Firecracker runtime alone, immutable OCI digests, and a chart version."
+  }
+}
+
 variable "loop_runtime_version_override" {
   type        = string
   description = "Override the release tag for Loop Runtime and the Lambda MicroVM guest. Sandbox Service artifacts are pinned in modules/sandbox-service/VERSIONS.json and do not follow this override. Restricted sandbox egress requires Loop runtime 2.16.0 or later. Null uses the module's default version."

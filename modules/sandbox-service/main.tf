@@ -9,8 +9,8 @@ locals {
   # lock_versions records the guest's digest for the same release.
   versions      = jsondecode(file("${path.module}/VERSIONS.json"))
   version_tag   = local.versions["sandbox-service"]
-  chart_version = lookup(local.versions, "sandbox-service-chart", can(regex("^[0-9a-f]{40}(-x86_64|-aarch64)?$", local.version_tag)) ? "0.1.0-${substr(local.version_tag, 0, 40)}" : trimprefix(local.version_tag, "v"))
-  sandbox_image = "public.ecr.aws/braintrust/codex-runtime@${local.versions["codex-runtime"]}"
+  chart_version = var.release != null ? var.release.chart_version : lookup(local.versions, "sandbox-service-chart", can(regex("^[0-9a-f]{40}(-x86_64|-aarch64)?$", local.version_tag)) ? "0.1.0-${substr(local.version_tag, 0, 40)}" : trimprefix(local.version_tag, "v"))
+  sandbox_image = "public.ecr.aws/braintrust/codex-runtime@${var.release == null ? local.versions["codex-runtime"] : var.release.guest_digest}"
   # Installer tooling pins, matching the GKE module's VERSIONS.json convention.
   installer_versions = jsondecode(file("${path.module}/installer/VERSIONS.json"))
   # The release installer runs only during applies, so it and its Secrets
@@ -20,8 +20,10 @@ locals {
   namespace            = "braintrust-sandbox"
   hostname             = "nodes.${var.deployment_name}.sandbox.internal"
   helm_values = {
-    hostname            = local.hostname
-    image               = "public.ecr.aws/braintrust/sandbox-service@sha256:12c0e0eaffe6dfa31d7ae46da55b24eeaba6cb09a1e169c2556d42470f86b3e5"
+    hostname = local.hostname
+    image = var.release == null ? (
+      "public.ecr.aws/braintrust/sandbox-service@sha256:12c0e0eaffe6dfa31d7ae46da55b24eeaba6cb09a1e169c2556d42470f86b3e5"
+    ) : "public.ecr.aws/braintrust/sandbox-service@${var.release.worker_digest}"
     replicas            = 4
     filesystemRetention = true
     # Repository toolchains and Bazel use the guest home on the root disk.
@@ -41,8 +43,15 @@ locals {
     # Keep the current controller and wait indefinitely for active sandboxes
     # to drain instead of forcing worker retirement.
     controller = {
-      image = "public.ecr.aws/braintrust/sandbox-service:c109d36e1c29493373198681d595078520058293-x86_64"
-      env   = [{ name = "SANDBOX_SERVICE_WORKER_DRAIN_TIMEOUT_SECONDS", value = "0" }]
+      image = var.release == null ? (
+        "public.ecr.aws/braintrust/sandbox-service:c109d36e1c29493373198681d595078520058293-x86_64"
+      ) : "public.ecr.aws/braintrust/sandbox-service@${var.release.controller_digest}"
+      env = concat(
+        [{ name = "SANDBOX_SERVICE_WORKER_DRAIN_TIMEOUT_SECONDS", value = "0" }],
+        try(var.release.require_empty_worker_drain, false) ? [
+          { name = "SANDBOX_SERVICE_REQUIRE_EMPTY_WORKER_DRAIN", value = "true" },
+        ] : [],
+      )
     }
     env = [
       { name = "BRAINSTORE_LICENSE_KEY", valueFrom = { secretKeyRef = { name = "sandbox-telemetry", key = "license-key" } } },

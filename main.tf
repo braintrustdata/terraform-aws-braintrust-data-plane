@@ -657,6 +657,8 @@ module "sandbox_service" {
   source = "./modules/sandbox-service"
   count  = local.create_sandbox_service ? 1 : 0
 
+  release = var.firecracker_release
+
   deployment_name = var.deployment_name
   vpc_id          = local.main_vpc_id
   private_subnet_ids = var.create_vpc ? module.main_vpc[0].sandbox_private_subnet_ids : [
@@ -715,7 +717,9 @@ module "loop_runtime_ecs" {
 
   sandbox_ca_kms_key = local.loop_runtime_sandbox_ca_kms_key
 
-  container_image = format("public.ecr.aws/braintrust/loop-runtime:%s", local.loop_runtime_version)
+  container_image = var.firecracker_release == null ? (
+    format("public.ecr.aws/braintrust/loop-runtime:%s", local.loop_runtime_version)
+  ) : "public.ecr.aws/braintrust/loop-runtime@${var.firecracker_release.runtime_digest}"
 
   cpu                       = var.loop_runtime_task_cpu
   memory                    = var.loop_runtime_task_memory

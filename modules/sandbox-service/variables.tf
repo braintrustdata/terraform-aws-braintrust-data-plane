@@ -1,3 +1,15 @@
+variable "release" {
+  description = "Optional deployment-owned pins for the Firecracker fleet."
+  type = object({
+    worker_digest              = string
+    controller_digest          = string
+    guest_digest               = string
+    chart_version              = string
+    require_empty_worker_drain = bool
+  })
+  default = null
+}
+
 variable "deployment_name" {
   type        = string
   description = "Deployment name used for resource names and tags."
