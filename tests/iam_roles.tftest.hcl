@@ -1282,9 +1282,22 @@ run "gateway_usage_signing_uses_the_module_created_key" {
   module { source = "./modules/iam" }
 
   variables {
-    created_gateway_usage_signing_key = {
-      arn = "arn:aws:kms:us-east-1:123456789012:key/managed-usage-signer"
-    }
+    create_gateway_usage_signing_key = true
+  }
+
+  override_resource {
+    target          = aws_kms_key.gateway_usage[0]
+    override_during = plan
+    values          = { arn = "arn:aws:kms:us-east-1:123456789012:key/managed-usage-signer" }
+  }
+
+  assert {
+    condition = (
+      aws_kms_key.gateway_usage[0].key_usage == "SIGN_VERIFY"
+      && aws_kms_key.gateway_usage[0].customer_master_key_spec == "RSA_2048"
+      && aws_kms_key.gateway_usage[0].tags.BraintrustDeploymentName == var.deployment_name
+    )
+    error_message = "The managed signer must use a dedicated RSA signing key tagged with the deployment name."
   }
 
   assert {
@@ -1292,12 +1305,41 @@ run "gateway_usage_signing_uses_the_module_created_key" {
       Sid      = "AllowSignUsageCredentials"
       Effect   = "Allow"
       Action   = ["kms:Sign"]
-      Resource = var.created_gateway_usage_signing_key.arn
+      Resource = aws_kms_key.gateway_usage[0].arn
       Condition = {
         StringEquals = { "kms:SigningAlgorithm" = "RSASSA_PKCS1_V1_5_SHA_256" }
       }
     }
     error_message = "The Gateway task may only sign with its module-created key using RS256."
+  }
+}
+
+run "standalone_iam_creates_the_default_gateway_usage_signer" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner = "customer"
+  }
+
+  override_resource {
+    target          = aws_kms_key.gateway_usage[0]
+    override_during = plan
+    values = {
+      arn    = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001"
+      key_id = "00000000-0000-4000-8000-000000000001"
+    }
+  }
+
+  assert {
+    condition = (
+      aws_kms_key.gateway_usage[0].key_usage == "SIGN_VERIFY"
+      && aws_kms_key.gateway_usage[0].customer_master_key_spec == "RSA_2048"
+      && aws_kms_alias.gateway_usage[0].name == "alias/braintrust/${var.deployment_name}/gateway-usage"
+      && aws_kms_alias.gateway_usage[0].target_key_id == aws_kms_key.gateway_usage[0].key_id
+      && jsondecode(aws_iam_role_policy.gateway_task_usage_signing[0].policy).Statement[0].Resource == aws_kms_key.gateway_usage[0].arn
+    )
+    error_message = "Standalone IAM must publish the regional signing key under the deployment alias and scope the Gateway policy to that key."
   }
 }
 

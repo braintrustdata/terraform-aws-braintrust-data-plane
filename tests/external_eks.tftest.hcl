@@ -31,7 +31,7 @@ run "external_eks_plans" {
   }
 
   assert {
-    condition     = length(aws_kms_key.gateway_usage) == 0 && length(data.aws_kms_public_key.gateway_usage) == 0
+    condition     = !local.create_gateway_usage_signing_key && length(data.aws_kms_public_key.gateway_usage) == 0
     error_message = "External EKS must leave Gateway signing key management to the caller."
   }
 
@@ -106,9 +106,7 @@ run "standard_gateway_defaults" {
 
   assert {
     condition = (
-      aws_kms_key.gateway_usage[0].key_usage == "SIGN_VERIFY"
-      && aws_kms_key.gateway_usage[0].customer_master_key_spec == "RSA_2048"
-      && aws_kms_key.gateway_usage[0].tags.BraintrustDeploymentName == var.deployment_name
+      local.create_gateway_usage_signing_key
       && contains(keys(local.gateway_usage_api_env_vars), "GATEWAY_USAGE_SIGNING_PUBLIC_KEY")
     )
     error_message = "The standard Gateway must use a dedicated, tagged KMS signing key and give the API its public key."
@@ -126,7 +124,7 @@ run "standard_gateway_uses_caller_owned_signing_key" {
 
   assert {
     condition = (
-      length(aws_kms_key.gateway_usage) == 0
+      !local.create_gateway_usage_signing_key
       && length(data.aws_kms_public_key.gateway_usage) == 0
       && local.gateway_usage_signing_key.arn == var.ai_gateway_usage_signing_key.arn
       && length(local.gateway_usage_api_env_vars) == 0
@@ -156,7 +154,7 @@ run "standard_gateway_keeps_signer_environment_override" {
   }
 
   assert {
-    condition     = length(aws_kms_key.gateway_usage) == 0 && length(local.gateway_usage_api_env_vars) == 0
+    condition     = !local.create_gateway_usage_signing_key && length(local.gateway_usage_api_env_vars) == 0
     error_message = "An explicit Gateway signing override must retain its own verification configuration."
   }
 }

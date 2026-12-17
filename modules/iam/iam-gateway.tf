@@ -165,10 +165,46 @@ resource "aws_iam_role" "gateway_task" {
   }, local.iam_tags)
 }
 
+locals {
+  gateway_usage_signing_key_alias = "alias/braintrust/${var.deployment_name}/gateway-usage"
+}
+
+resource "aws_kms_key" "gateway_usage" {
+  count = (
+    var.create_iam && local.create_ai_gateway && var.ai_gateway_usage_signing_key == null
+    && (local.is_standalone_call || var.create_gateway_usage_signing_key)
+  ) ? 1 : 0
+
+  description              = "Signs Gateway usage credentials for ${var.deployment_name}"
+  customer_master_key_spec = "RSA_2048"
+  key_usage                = "SIGN_VERIFY"
+  deletion_window_in_days  = 30
+
+  policy = jsonencode({ # nosemgrep
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "AllowAccountIAMPermissions"
+      Effect    = "Allow"
+      Principal = { AWS = "arn:${local.partition}:iam::${var.account_id}:root" }
+      Action    = "kms:*"
+      Resource  = "*"
+    }]
+  })
+
+  tags = merge(local.common_tags_deployment_name_wins, { Name = "${var.deployment_name}-gateway-usage" })
+}
+
+resource "aws_kms_alias" "gateway_usage" {
+  count = local.is_standalone_call ? length(aws_kms_key.gateway_usage) : 0
+
+  name          = local.gateway_usage_signing_key_alias
+  target_key_id = aws_kms_key.gateway_usage[0].key_id
+}
+
 resource "aws_iam_role_policy" "gateway_task_usage_signing" {
   # Gate on whether the key object is set, not on its ARN, which a caller may create in the same apply and so be unknown at plan.
   count = var.create_iam && local.create_ai_gateway && (
-    var.ai_gateway_usage_signing_key != null || (local.is_managed_call && var.created_gateway_usage_signing_key != null)
+    var.ai_gateway_usage_signing_key != null || length(aws_kms_key.gateway_usage) > 0
   ) ? 1 : 0
 
   name = "GatewayUsageSigning"
@@ -180,7 +216,7 @@ resource "aws_iam_role_policy" "gateway_task_usage_signing" {
       Sid      = "AllowSignUsageCredentials"
       Effect   = "Allow"
       Action   = ["kms:Sign"]
-      Resource = var.ai_gateway_usage_signing_key != null ? local.ai_gateway_usage_signing_key_arn : var.created_gateway_usage_signing_key.arn
+      Resource = var.ai_gateway_usage_signing_key != null ? local.ai_gateway_usage_signing_key_arn : aws_kms_key.gateway_usage[0].arn
       Condition = {
         StringEquals = {
           "kms:SigningAlgorithm" = "RSASSA_PKCS1_V1_5_SHA_256"

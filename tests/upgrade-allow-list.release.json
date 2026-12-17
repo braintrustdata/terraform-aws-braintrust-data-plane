@@ -2,7 +2,7 @@
   "base_ref": "v7.3.0",
   "allowed_changes": [
     {
-      "address": "aws_kms_key\\.gateway_usage\\[0\\]",
+      "address": "module\\.iam\\.aws_kms_key\\.gateway_usage\\[0\\]",
       "actions": ["create"],
       "reason": "Create the dedicated Gateway usage signing key."
     },

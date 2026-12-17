@@ -6,9 +6,12 @@ Deploys a data plane when your security team creates the IAM and you deploy ever
 
 With `create_iam = false` the module creates no IAM role, policy or instance profile, no S3 bucket policy and no Lambda permission. It looks up each role and the Brainstore instance profile that your security team created, and it fails the plan unless every one carries `BraintrustIAMOwner = customer`. You still own the buckets, log groups, functions, compute and the KMS key.
 
-Provide the Gateway's required signing key with `gateway_usage_signing_key_arn` and its
-base64-encoded DER SPKI public key with `gateway_usage_signing_public_key`. Set
-`ai_gateway_usage_signing_key` to the same key in the security team's standalone IAM call.
+Apply the security team's standalone IAM module first. It creates the Gateway
+signing key and publishes it as `alias/braintrust/<deployment_name>/gateway-usage`.
+The data plane reads that key's ARN and public key in the same account and region
+and configures its workloads. The data-plane Terraform identity needs
+`kms:GetPublicKey` on the signer. Deployments that supply their own signer can
+continue to set `ai_gateway_usage_signing_key` and the matching API public key.
 
 This is for new stacks only. The first apply creates `terraform_data.iam_ownership_mode`, which records the `create_iam` value and fails any later plan that changes it. A flip to external mode would plan to destroy every role the stack created, and that stops every workload.
 

@@ -16,20 +16,9 @@ module "loop_runtime_sandbox_ca_key" {
   custom_tags     = local.all_custom_tags
 }
 
-resource "aws_kms_key" "gateway_usage" {
-  count = local.create_gateway_usage_signing_key ? 1 : 0
-
-  description              = "Signs Gateway usage credentials for ${var.deployment_name}"
-  customer_master_key_spec = "RSA_2048"
-  key_usage                = "SIGN_VERIFY"
-  deletion_window_in_days  = 30
-
-  tags = merge(local.all_custom_tags, { Name = "${var.deployment_name}-gateway-usage" })
-}
-
 data "aws_kms_public_key" "gateway_usage" {
-  count  = local.create_gateway_usage_signing_key ? 1 : 0
-  key_id = aws_kms_key.gateway_usage[0].arn
+  count  = local.use_default_gateway_usage_signing_key ? 1 : 0
+  key_id = module.iam.gateway_usage_signing_key_id
 }
 
 locals {
@@ -128,18 +117,17 @@ locals {
 
   # Preserve deployments that supply their signing configuration through container overrides.
   gateway_usage_signing_override_names = toset(["GATEWAY_USAGE_SIGNING_KEY_ARN", "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN"])
-  create_gateway_usage_signing_key = (
-    local.create_ai_gateway && var.create_iam && var.ai_gateway_usage_signing_key == null
+  use_default_gateway_usage_signing_key = (
+    local.create_ai_gateway && var.ai_gateway_usage_signing_key == null
     && length(setintersection(local.gateway_usage_signing_override_names, keys(var.ai_gateway_extra_env_vars))) == 0
     && length(setintersection(local.gateway_usage_signing_override_names, [for secret in var.ai_gateway_extra_secrets : secret.name])) == 0
     && !contains([for secret in var.braintrust_api_extra_secrets : secret.name], "GATEWAY_USAGE_SIGNING_PUBLIC_KEY")
   )
-  # Object presence is known even when the new key's ARN is known only after apply.
-  created_gateway_usage_signing_key = local.create_gateway_usage_signing_key ? {
-    arn = aws_kms_key.gateway_usage[0].arn
-  } : null
-  gateway_usage_signing_key = local.create_gateway_usage_signing_key ? local.created_gateway_usage_signing_key : var.ai_gateway_usage_signing_key
-  gateway_usage_api_env_vars = local.create_gateway_usage_signing_key ? {
+  create_gateway_usage_signing_key = local.use_default_gateway_usage_signing_key && var.create_iam
+  gateway_usage_signing_key = local.use_default_gateway_usage_signing_key ? {
+    arn = data.aws_kms_public_key.gateway_usage[0].arn
+  } : var.ai_gateway_usage_signing_key
+  gateway_usage_api_env_vars = local.use_default_gateway_usage_signing_key ? {
     GATEWAY_USAGE_SIGNING_PUBLIC_KEY = join(",", compact([
       try(trimspace(var.braintrust_api_extra_env_vars["GATEWAY_USAGE_SIGNING_PUBLIC_KEY"]), ""),
       data.aws_kms_public_key.gateway_usage[0].public_key,
@@ -1120,7 +1108,7 @@ module "iam" {
   function_secret_keys                       = var.function_secret_keys
   service_token_secret_keys                  = var.service_token_secret_keys
   ai_gateway_usage_signing_key               = var.ai_gateway_usage_signing_key
-  created_gateway_usage_signing_key          = local.created_gateway_usage_signing_key
+  create_gateway_usage_signing_key           = local.create_gateway_usage_signing_key
 
   # A standalone run has no created_resources, so the child needs to know whether
   # the override is set and which credentials secret it names.

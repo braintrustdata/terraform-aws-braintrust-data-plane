@@ -200,8 +200,8 @@ variable "custom_tags" {
 #     ai_gateway_bedrock_assume_role_arns, the EKS inputs and custom_tags. The root
 #     rejects or empties them in external mode, so security alone sets them.
 #   - Managed only, or selector: created_resources, brainstore_asg_names,
-#     brainstore_deployment_log_group_arn, enable_brainstore_ecs, create_iam and
-#     iam_owner.
+#     brainstore_deployment_log_group_arn, enable_brainstore_ecs,
+#     create_gateway_usage_signing_key, create_iam and iam_owner.
 #
 # Feature gates. These take the same values as the root module inputs of the same name.
 
@@ -498,7 +498,7 @@ variable "ai_gateway_extra_secrets" {
 }
 
 variable "ai_gateway_usage_signing_key" {
-  description = "Optional KMS key the gateway task role may sign usage credentials with."
+  description = "Optional caller-owned KMS key for Gateway usage signing. Standalone IAM creates the key when this input is unset."
   type = object({
     arn = string
   })
@@ -507,16 +507,14 @@ variable "ai_gateway_usage_signing_key" {
   # The policy's count tests whether the object is set, so an empty ARN would create a policy with no resource.
   validation {
     condition     = var.ai_gateway_usage_signing_key == null || try(var.ai_gateway_usage_signing_key.arn != "", true)
-    error_message = "ai_gateway_usage_signing_key.arn can't be an empty string. Leave ai_gateway_usage_signing_key unset (null) when there's no signing key."
+    error_message = "ai_gateway_usage_signing_key.arn must contain a signing key ARN when the input is set."
   }
 }
 
-variable "created_gateway_usage_signing_key" {
-  description = "KMS key created by the root module for Gateway usage signing. Only the Gateway signing policy reads it, so it is independent of the standalone IAM inputs hash and all other policies."
-  type = object({
-    arn = string
-  })
-  default = null
+variable "create_gateway_usage_signing_key" {
+  description = "Create the Gateway usage signing key for a managed root call. Standalone IAM creates its key by default when no caller key is set."
+  type        = bool
+  default     = false
 }
 
 # Resources the root module has already created. The root passes exact values,

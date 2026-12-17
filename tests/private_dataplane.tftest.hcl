@@ -42,7 +42,7 @@ run "private_dataplane_preserves_services_without_cloudfront" {
   }
 
   assert {
-    condition     = length(aws_kms_key.gateway_usage) == 1 && length(data.aws_kms_public_key.gateway_usage) == 1
+    condition     = local.create_gateway_usage_signing_key && length(data.aws_kms_public_key.gateway_usage) == 1
     error_message = "Private ingress must also use the default Gateway usage signer."
   }
 

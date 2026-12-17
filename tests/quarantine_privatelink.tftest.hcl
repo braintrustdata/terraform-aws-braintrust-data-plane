@@ -1,7 +1,7 @@
 # Mocked providers only: even apply runs create no AWS resources. The managed
 # VPC outputs are fixed so subnet lookups can verify both ownership paths.
 override_resource {
-  target = aws_kms_key.gateway_usage[0]
+  target = module.iam.aws_kms_key.gateway_usage[0]
   values = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001" }
 }
 

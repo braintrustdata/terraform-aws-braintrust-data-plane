@@ -47,6 +47,14 @@ mock_provider "aws" {
 }
 
 override_resource {
+  target = aws_kms_key.gateway_usage[0]
+  values = {
+    arn    = "arn:aws-manifest:kms:us-east-1:123456789012:key/manifest-iam-gateway-usage"
+    key_id = "00000000-0000-4000-8000-000000000001"
+  }
+}
+
+override_resource {
   target = aws_iam_role.brainstore_deployment_waiter[0]
   values = {
     arn = "arn:aws-manifest:iam::123456789012:role/manifest-brainstore_deployment_waiter"
@@ -285,6 +293,7 @@ run "iam_managed_without_assume_role_lists" {
   module { source = "./modules/iam" }
 
   variables {
+    create_gateway_usage_signing_key           = true
     deployment_name                            = "bt-manifest"
     region                                     = "us-east-1"
     account_id                                 = "123456789012"

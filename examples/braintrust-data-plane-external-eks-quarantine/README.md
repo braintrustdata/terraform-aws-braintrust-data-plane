@@ -84,6 +84,7 @@ These resources are available for use by your EKS-deployed services via EKS Pod 
 
 6. **Deploy Braintrust services to EKS**:
    - Set up EKS Pod Identity associations for the Braintrust IAM roles
+   - If you enable the Helm Gateway, run the [Gateway signing bootstrap](https://github.com/braintrustdata/helm/tree/main/examples/eks-gateway-signing) before Helm. It provisions the Gateway's dedicated Pod Identity association and signing Secret.
    - Deploy your Braintrust services to the EKS cluster
    - Ensure services can access the Quarantine VPC
 

@@ -273,9 +273,10 @@ references can continue to manage their own credentials. Existing API public key
 through `braintrust_api_extra_env_vars` are retained alongside a module-created public key.
 Use API and Gateway images that support signed usage ingestion if you pin image versions.
 
-With external IAM, configure the caller-owned signing key in both the data plane and the
-standalone IAM module, and give the API its public key before upgrading an existing
-Gateway. External EKS configures its signing key and API trust through Helm.
+With external IAM, apply the standalone IAM module first. It creates the key and
+publishes the deployment alias that the data plane uses to configure signing and
+API trust. A caller-managed signer still takes precedence. External EKS configures
+its signing key and API trust through Helm, with an EKS bootstrap available in the chart repository.
 Upgrading a stack to the module-managed key creates the key and signing permission and rolls the
 Gateway and API task definitions. Terraform needs `kms:GetPublicKey` on the generated key.
 Gateway tasks need HTTPS access to the regional AWS KMS endpoint. In a caller-provided VPC,
