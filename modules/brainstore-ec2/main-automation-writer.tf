@@ -159,15 +159,15 @@ resource "aws_lb_listener" "brainstore_automation_writer" {
 resource "aws_autoscaling_group" "brainstore_automation_writer" {
   count                     = local.has_automation_writer_nodes ? 1 : 0
   name_prefix               = "${var.deployment_name}-brainstore-automation-writer"
-  min_size                  = local.automation_writer_min_capacity
-  max_size                  = local.automation_writer_max_capacity
-  desired_capacity          = local.automation_writer_min_capacity
+  min_size                  = local.automation_writer_capacity
+  max_size                  = var.pause_deployment ? 0 : local.automation_writer_max_capacity
+  desired_capacity          = local.automation_writer_capacity
   vpc_zone_identifier       = var.private_subnet_ids
   health_check_type         = "EBS,ELB"
   health_check_grace_period = 60
   target_group_arns         = [aws_lb_target_group.brainstore_automation_writer[0].arn]
   # Check minimum ELB readiness only at creation; updates may retain a scaled-out pool.
-  min_elb_capacity = local.automation_writer_min_capacity
+  min_elb_capacity = local.automation_writer_capacity
   # Queue autoscaling alarms compare in-service, desired, and total capacity.
   enabled_metrics = var.automation_writer_queue_autoscaling ? ["GroupInServiceInstances", "GroupDesiredCapacity", "GroupTotalInstances"] : null
   launch_template {

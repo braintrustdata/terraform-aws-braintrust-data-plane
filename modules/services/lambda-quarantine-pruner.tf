@@ -57,8 +57,7 @@ resource "aws_lambda_function" "quarantine_pruner" {
   tags = local.common_tags
 }
 
-# The schedule stays enabled in every mode; the handler returns early when mode
-# is off.
+# The handler checks the pruner mode. Pause also disables the schedule.
 resource "aws_scheduler_schedule" "quarantine_pruner" {
   count = var.enable_quarantine_pruner ? 1 : 0
 
@@ -68,7 +67,7 @@ resource "aws_scheduler_schedule" "quarantine_pruner" {
 
   schedule_expression          = "rate(1 hour)"
   schedule_expression_timezone = "UTC"
-  state                        = "ENABLED"
+  state                        = var.pause_deployment ? "DISABLED" : "ENABLED"
 
   flexible_time_window {
     mode = "OFF"

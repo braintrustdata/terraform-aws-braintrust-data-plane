@@ -442,6 +442,7 @@ module "services" {
   source = "./modules/services"
   count  = !var.use_deployment_mode_external_eks ? 1 : 0
 
+  pause_deployment         = var.pause_deployment
   brainstore_deployment_id = local.brainstore_deployment_id
 
   deployment_name             = var.deployment_name
@@ -570,6 +571,7 @@ module "gateway_ecs" {
   source = "./modules/gateway-ecs"
   count  = local.create_ai_gateway ? 1 : 0
 
+  pause_deployment        = var.pause_deployment
   deployment_name         = var.deployment_name
   kms_key_arn             = local.kms_key_arn
   task_execution_role_arn = module.iam.gateway_task_execution_role_arn
@@ -838,6 +840,7 @@ module "api_ecs" {
   source = "./modules/api-ecs"
   count  = local.create_ecs_api ? 1 : 0
 
+  pause_deployment         = var.pause_deployment
   brainstore_deployment_id = local.brainstore_deployment_id
   database_migration_id    = module.services[0].database_migration_id
 
@@ -1240,6 +1243,7 @@ module "brainstore" {
   source = "./modules/brainstore-ec2"
   count  = local.create_brainstore_ec2 ? 1 : 0
 
+  pause_deployment                              = var.pause_deployment
   deployment_name                               = var.deployment_name
   legacy_filesystem_tuning                      = var.brainstore_legacy_filesystem_tuning
   instance_count                                = var.brainstore_instance_count

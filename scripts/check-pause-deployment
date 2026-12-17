@@ -1,0 +1,132 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
+"""Inspect nested resources across mock applies. No cloud credentials required."""
+
+import json
+import subprocess
+from pathlib import Path
+
+
+def resources(module):
+    yield from module.get("resources", [])
+    for child in module.get("child_modules", []):
+        yield from resources(child)
+
+
+def check(events):
+    runs = {}
+    for event in events:
+        name = event.get("@testrun")
+        if "test_state" in event:
+            runs[name] = {
+                r["address"]: r["values"]
+                for r in resources(event["test_state"]["root_module"])
+                if r["mode"] == "managed"
+            }
+        if "test_plan" in event:
+            changes = event["test_plan"]["resource_changes"]
+            if name == "still_paused":
+                assert all(
+                    r["change"]["actions"] == ["no-op"]
+                    for r in changes
+                    if r["mode"] == "managed"
+                )
+            runs[name] = {
+                r["address"]: r["change"]["after"]
+                for r in changes
+                if r["mode"] == "managed" and r["change"]["after"] is not None
+            }
+
+    running = runs["running"]
+    for name in (
+        "create_paused",
+        "pause",
+        "still_paused",
+        "resume",
+        "resume_with_jobs_disabled",
+    ):
+        state = runs[name]
+        paused = name in ("create_paused", "pause", "still_paused")
+        jobs = not paused and name != "resume_with_jobs_disabled"
+        for kind in (
+            "aws_appautoscaling_target",
+            "aws_autoscaling_group",
+            "aws_ecs_service",
+            "aws_scheduler_schedule",
+        ):
+            addresses = {a for a in running if f".{kind}." in a}
+            assert len(addresses) == 4, addresses
+            for address in addresses:
+                item = state[address]
+                original = running[address]
+                if name != "create_paused":
+                    assert item["id"] == original["id"], address
+                if kind == "aws_scheduler_schedule":
+                    enabled = not paused if "quarantine_pruner" in address else jobs
+                    assert item.get("state") == (
+                        original.get("state") if enabled else "DISABLED"
+                    ), address
+                elif kind == "aws_ecs_service":
+                    # Existing desired counts are owned by AWS, which mocks don't simulate.
+                    if name == "create_paused":
+                        assert item["desired_count"] == 0, address
+                else:
+                    limits = (
+                        ("min_size", "max_size")
+                        if kind == "aws_autoscaling_group"
+                        else ("min_capacity", "max_capacity")
+                    )
+                    for key in limits:
+                        assert original[key] > 0
+                        assert item[key] == (0 if paused else original[key]), (
+                            name,
+                            address,
+                            key,
+                        )
+        if name != "create_paused":
+            rollout = next(
+                v
+                for a, v in state.items()
+                if a.endswith(".aws_lambda_invocation.rollout")
+            )
+            fleets = json.loads(rollout["input"])["deployment"]["fleets"]
+            assert [f["desired_capacity"] for f in fleets] == (
+                [0, 0] if paused else [2, 1]
+            )
+        for invocation, expected in (
+            ("invoke_database_migration", jobs),
+            ("invoke_quarantine_warmup", not paused),
+        ):
+            assert (
+                any(f".aws_lambda_invocation.{invocation}[" in a for a in state)
+                == expected
+            ), name
+
+    assert set(runs["resume"]) == set(running)
+    for address, item in running.items():
+        if ".aws_lambda_invocation." not in address:
+            for name in ("pause", "resume"):
+                assert runs[name][address].get("id") == item.get("id"), address
+
+
+if __name__ == "__main__":
+    with subprocess.Popen(
+        [
+            "terraform",
+            "test",
+            "-json",
+            "-verbose",
+            "-filter=tests/pause_deployment.tftest.hcl",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        stdout=subprocess.PIPE,
+    ) as process:
+        check(map(json.loads, process.stdout))
+        if process.wait():
+            raise SystemExit(
+                "Terraform test failed. Run terraform test -filter=tests/pause_deployment.tftest.hcl for details."
+            )
+    print("Pause and resume checks passed.")

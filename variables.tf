@@ -1801,6 +1801,23 @@ variable "disable_billing_telemetry_aggregation" {
   default     = false
 }
 
+variable "pause_deployment" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Scale the ECS API, gateway and Brainstore EC2 groups to zero, disable module schedules and skip the database migration invocation. Stops serving requests and terminates instances. Drain work before pausing. Resume restores configured capacity and invokes migrations if enabled."
+
+  validation {
+    condition = !var.pause_deployment || !anytrue([
+      var.use_deployment_mode_external_eks,
+      var.enable_loop_runtime,
+      var.enable_brainstore_burst_readers,
+      var.enable_brainstore_dedicated_compute,
+    ])
+    error_message = "pause_deployment requires an ECS deployment without Loop, Brainstore burst readers or dedicated compute."
+  }
+}
+
 variable "enable_scheduled_jobs" {
   type        = bool
   description = "Enable the automation, billing, and catchup schedules. The functions stay deployed either way. Set false to create those schedules disabled, so nothing invokes the functions."

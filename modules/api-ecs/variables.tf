@@ -1,3 +1,9 @@
+variable "pause_deployment" {
+  type        = bool
+  default     = false
+  description = "Set the service scaling bounds to zero while retaining the configured running capacities."
+}
+
 variable "enable_private_dataplane" {
   type        = bool
   description = "Remove CloudFront access and add an internal HTTP listener on port 8000."

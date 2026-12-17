@@ -153,6 +153,18 @@ brainstore_automation_writer_max_capacity = 2
 
 Upgrading an enabled pool also triggers a rolling instance refresh to publish ASG-level memory metrics. Equal bounds prevent autoscaling growth, but the existing rolling refresh preferences can still temporarily double capacity to preserve availability, incurring additional EC2 costs during the rollout.
 
+### Pausing an ECS deployment
+
+Set `pause_deployment = true` and apply to take the deployment offline. The default is `false`. Drain requests, jobs and writes first. Use a separate apply for the pause so a simultaneous upgrade cannot roll out new code to running tasks.
+
+- New API, ingest, background and gateway services start with zero tasks. For existing services, [Application Auto Scaling](https://docs.aws.amazon.com/autoscaling/application/APIReference/API_RegisterScalableTarget.html) adjusts capacity when both bounds become zero. Verify running and pending task counts reach zero before assuming the deployment is idle.
+- Brainstore EC2 groups keep their launch templates and scale to zero. Instances terminate and local caches are lost. The deployment controller can still run to reconcile the groups.
+- Module schedules, including the quarantine pruner, are disabled. Terraform skips database migration and quarantine warmup invocations. Already dispatched work can finish. Lambda functions, endpoints, storage and databases remain provisioned and can still incur charges.
+
+Set `pause_deployment = false` and apply to restore the configured scaling bounds and schedule settings. Expect fresh instances and a return to minimum capacity. If enabled, quarantine warmup and database migration run again, even with unchanged code. Verify service and target health before restoring traffic.
+
+External EKS, Loop, burst readers and dedicated compute are unsupported. Pause does not control external callers, separately managed workloads or resources created by the application. Resume before downgrading to a version without this input.
+
 ### Scheduled jobs
 
 Automation, billing, and catchup each have a schedule. `enable_scheduled_jobs` defaults to true. Set it to false to keep the functions deployed and leave those three schedules disabled. The quarantine pruner schedule is unchanged.

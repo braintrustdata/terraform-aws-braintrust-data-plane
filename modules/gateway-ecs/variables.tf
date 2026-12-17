@@ -1,3 +1,9 @@
+variable "pause_deployment" {
+  type        = bool
+  default     = false
+  description = "Set the gateway scaling bounds to zero while retaining the configured running capacity."
+}
+
 variable "deployment_name" {
   type        = string
   description = "Name of this deployment. Will be included in resource names."

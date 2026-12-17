@@ -1,6 +1,6 @@
 resource "aws_appautoscaling_target" "gateway" {
-  max_capacity       = var.max_capacity
-  min_capacity       = var.min_capacity
+  max_capacity       = var.pause_deployment ? 0 : var.max_capacity
+  min_capacity       = var.pause_deployment ? 0 : var.min_capacity
   resource_id        = "service/${var.ecs_cluster_name}/${aws_ecs_service.gateway.name}"
   scalable_dimension = "ecs:service:DesiredCount"
   service_namespace  = "ecs"

@@ -1,3 +1,9 @@
+variable "pause_deployment" {
+  type        = bool
+  default     = false
+  description = "Scale existing groups to zero without changing which groups or launch templates exist."
+}
+
 variable "deployment_name" {
   type        = string
   description = "The name of the deployment"

@@ -1,3 +1,9 @@
+variable "pause_deployment" {
+  type        = bool
+  default     = false
+  description = "Disable scheduled jobs including the quarantine pruner and skip migration and quarantine warmup invocations."
+}
+
 variable "braintrust_org_name" {
   type        = string
   description = "The name of your organization in Braintrust (e.g. acme.com)"

@@ -12,6 +12,14 @@ locals {
   automation_writer_max_capacity = coalesce(var.automation_writer_max_capacity, local.automation_writer_min_capacity * 2)
   has_automation_writer_nodes    = local.automation_writer_min_capacity > 0
   has_fast_reader_nodes          = var.fast_reader_instance_count > 0
+
+  # Keep topology and role selection based on configured counts. Only the
+  # capacity and the deployment controller's expectations change on pause.
+  reader_capacity            = var.pause_deployment ? 0 : var.instance_count
+  fast_reader_capacity       = var.pause_deployment ? 0 : var.fast_reader_instance_count
+  writer_capacity            = var.pause_deployment ? 0 : var.writer_instance_count
+  automation_writer_capacity = var.pause_deployment ? 0 : local.automation_writer_min_capacity
+
   # The Datadog agent's DogStatsD listener owns 8125 when internal observability is on.
   automation_writer_statsd_endpoint = "127.0.0.1:8135"
   # Extract bucket ID from ARN (format: arn:aws:s3:::bucket-name)
@@ -221,16 +229,16 @@ resource "aws_lb_listener" "brainstore" {
 
 resource "aws_autoscaling_group" "brainstore" {
   name_prefix         = "${var.deployment_name}-brainstore"
-  min_size            = var.instance_count
-  max_size            = var.instance_count * 2
-  desired_capacity    = var.instance_count
+  min_size            = local.reader_capacity
+  max_size            = local.reader_capacity * 2
+  desired_capacity    = local.reader_capacity
   vpc_zone_identifier = var.private_subnet_ids
   health_check_type   = "EBS,ELB"
   # This is essentially the expected boot and setup time of the instance.
   # If too low, the ASG may terminate the instance before it has a chance to boot.
   health_check_grace_period = 60
   target_group_arns         = [aws_lb_target_group.brainstore.arn]
-  wait_for_elb_capacity     = var.instance_count
+  wait_for_elb_capacity     = local.reader_capacity
   launch_template {
     id      = aws_launch_template.brainstore.id
     version = aws_launch_template.brainstore.latest_version

@@ -58,7 +58,7 @@ resource "aws_lambda_alias" "migrate_database_live" {
 # the resource and does call the function. Turning it off destroys the
 # invocation and does not call the function.
 resource "aws_lambda_invocation" "invoke_database_migration" {
-  count = var.invoke_database_migrations ? 1 : 0
+  count = var.invoke_database_migrations && !var.pause_deployment ? 1 : 0
 
   function_name = aws_lambda_function.migrate_database.function_name
   input         = jsonencode({})

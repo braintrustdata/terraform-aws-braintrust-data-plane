@@ -70,7 +70,7 @@ resource "aws_scheduler_schedule" "billing_cron" {
 
   schedule_expression          = "rate(5 minutes)"
   schedule_expression_timezone = "UTC"
-  state                        = var.enable_scheduled_jobs ? null : "DISABLED"
+  state                        = var.enable_scheduled_jobs && !var.pause_deployment ? null : "DISABLED"
 
   flexible_time_window {
     mode = "OFF"

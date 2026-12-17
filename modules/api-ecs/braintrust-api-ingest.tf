@@ -40,7 +40,7 @@ resource "aws_ecs_service" "braintrust_api_ingest" {
   name                              = "${var.deployment_name}-${local.braintrust_api_ingest_name}"
   cluster                           = var.ecs_cluster_arn
   task_definition                   = aws_ecs_task_definition.braintrust_api_ingest.arn
-  desired_count                     = var.braintrust_api_ingest_min_count
+  desired_count                     = var.pause_deployment ? 0 : var.braintrust_api_ingest_min_count
   launch_type                       = "FARGATE"
   force_new_deployment              = true
   propagate_tags                    = "SERVICE"
@@ -90,8 +90,8 @@ resource "aws_ecs_service" "braintrust_api_ingest" {
 }
 
 resource "aws_appautoscaling_target" "braintrust_api_ingest" {
-  max_capacity       = var.braintrust_api_ingest_max_count
-  min_capacity       = var.braintrust_api_ingest_min_count
+  max_capacity       = var.pause_deployment ? 0 : var.braintrust_api_ingest_max_count
+  min_capacity       = var.pause_deployment ? 0 : var.braintrust_api_ingest_min_count
   resource_id        = "service/${var.ecs_cluster_name}/${aws_ecs_service.braintrust_api_ingest.name}"
   scalable_dimension = "ecs:service:DesiredCount"
   service_namespace  = "ecs"

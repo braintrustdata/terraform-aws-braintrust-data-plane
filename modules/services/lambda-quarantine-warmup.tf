@@ -75,7 +75,7 @@ resource "aws_lambda_function" "quarantine_warmup" {
 # Invoke the quarantine warmup lambda function every time its bundle changes
 # Only invoke when the Lambda function is actually created (not using external EKS deployment mode)
 resource "aws_lambda_invocation" "invoke_quarantine_warmup" {
-  count      = var.use_quarantine_vpc ? 1 : 0
+  count      = var.use_quarantine_vpc && !var.pause_deployment ? 1 : 0
   depends_on = [aws_lambda_function.quarantine_warmup]
 
   function_name = aws_lambda_function.quarantine_warmup[0].function_name

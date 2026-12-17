@@ -255,7 +255,7 @@ resource "aws_ecs_service" "gateway" {
   name                              = "${var.deployment_name}-gateway"
   cluster                           = var.ecs_cluster_arn
   task_definition                   = aws_ecs_task_definition.gateway.arn
-  desired_count                     = var.min_capacity
+  desired_count                     = var.pause_deployment ? 0 : var.min_capacity
   launch_type                       = "FARGATE"
   enable_execute_command            = var.enable_execute_command
   health_check_grace_period_seconds = 60

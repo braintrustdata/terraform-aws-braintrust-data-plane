@@ -22,6 +22,7 @@ uv run scripts/prepare-upgrade-fixture
 terraform init -backend=false -upgrade
 uv run scripts/check-loop-network-dependencies
 uv run scripts/check-brainstore-autoscaling
+uv run scripts/check-pause-deployment
 uv run scripts/check-brainstore-keyrings
 uv run scripts/check-iam-ownership-tags
 uv run scripts/check-iam-ownership-tags --self-test
