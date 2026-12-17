@@ -18,8 +18,6 @@ module "braintrust-data-plane" {
   # BraintrustIAMOwner = customer.
   create_iam = false
 
-  # The security team's IAM stack publishes the Gateway signing key by deployment alias.
-
   # With create_iam = false the module also writes no S3 bucket policies and no Lambda
   # permissions. Your security team applies the TLS-only bucket policies.
 
