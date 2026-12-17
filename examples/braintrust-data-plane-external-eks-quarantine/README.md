@@ -49,15 +49,16 @@ These resources are available for use by your EKS-deployed services via EKS Pod 
 
 4. **Create your EKS cluster** (outside of this Terraform module):
    - Deploy your EKS cluster in your AWS account
+   - Enable the EKS Pod Identity Agent and create the Helm release namespace
    - Note the EKS cluster ARN, namespace, and security group ID
 
 5. **Configure post-EKS settings** (after EKS cluster exists):
 
    After your EKS cluster is created, update `main.tf` with the following configurations and re-apply:
 
-   a. **Limit the role trust to your cluster and namespace**:
+   a. **Configure the cluster and namespace**:
 
-      These values condition both the API and Brainstore role trusts, and only one namespace is supported, so API and Brainstore pods must run in that namespace. A wrong value doesn't fail the apply. It only shows up when pods try to get credentials.
+      Set these in your Terraform variables file. Braintrust workloads use the same namespace. The namespace defaults to `braintrust` once the cluster ARN is set.
 
       ```hcl
       existing_eks_cluster_arn = "<your EKS cluster ARN>"
@@ -77,15 +78,16 @@ These resources are available for use by your EKS-deployed services via EKS Pod 
 
    c. **Re-apply Terraform**:
 
+      This apply creates the Gateway signing key, Pod Identity association, and signing Secret in the Helm release namespace. Run it with AWS CLI credentials that can connect to the cluster and write Secrets in that namespace.
+
       ```bash
       terraform plan
       terraform apply
       ```
 
 6. **Deploy Braintrust services to EKS**:
-   - Set up EKS Pod Identity associations for the Braintrust IAM roles
-   - If you enable the Helm Gateway, complete [Gateway usage signing setup](https://github.com/braintrustdata/helm/tree/main/braintrust#ai-gateway-usage-signing) before installing the chart.
-   - Deploy your Braintrust services to the EKS cluster
+   - Set up EKS Pod Identity associations for the API and Brainstore IAM roles
+   - Deploy Braintrust with Helm in the configured namespace. The Gateway uses the signing resources from Terraform with its default service account.
    - Ensure services can access the Quarantine VPC
 
 ## Outputs

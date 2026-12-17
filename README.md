@@ -269,8 +269,8 @@ Use API and Gateway images that support signed usage ingestion if you pin image 
 
 With external IAM, apply the standalone IAM module first. It creates the key and
 publishes the deployment alias that the data plane uses to configure signing and
-API trust. External EKS configures usage signing through Helm, with an EKS bootstrap
-available in the chart repository.
+API trust. The [external EKS example](examples/braintrust-data-plane-external-eks-quarantine)
+provisions signing in the apply that configures the EKS cluster for Helm.
 Upgrading a stack to the module-managed key creates the key and signing permission and rolls the
 Gateway and API task definitions. On first activation, the Gateway rolls before the API.
 Usage writes signed with the new key can be rejected until the API rollout picks up its public key.
