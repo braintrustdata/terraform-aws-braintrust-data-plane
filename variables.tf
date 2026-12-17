@@ -806,7 +806,7 @@ variable "ai_gateway_alb_drop_invalid_header_fields" {
 }
 
 variable "ai_gateway_usage_signing_key" {
-  description = "Optional caller-owned KMS signing key for Gateway usage credentials. When set, configure the matching public key on the receiving API. By default, the module creates a signing key with managed IAM or discovers the security stack's key with external IAM, and configures API trust."
+  description = "Existing Gateway usage signing configuration. By default, the module creates a signing key with managed IAM or discovers the security stack's key with external IAM, and configures API trust."
   type = object({
     arn = string
   })

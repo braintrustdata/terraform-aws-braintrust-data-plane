@@ -386,7 +386,7 @@ variable "authorized_security_groups" {
 }
 
 variable "usage_signing_key" {
-  description = "KMS key for signing Gateway usage credentials accepted by the receiving API. If unset, supply GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN through extra_env_vars or extra_secrets."
+  description = "KMS key for signing Gateway usage credentials accepted by the receiving API."
   type = object({
     arn = string
   })

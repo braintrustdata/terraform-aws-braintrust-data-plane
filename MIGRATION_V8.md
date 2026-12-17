@@ -752,11 +752,6 @@ module "braintrust_iam" {
   # service_token_secret_keys             = null
   # diagnostics_transcript_log_group_name = "/braintrust/braintrust/diagnostics"
 
-  # Set this in both configurations only when you supply your own signing key.
-  # ai_gateway_usage_signing_key = {
-  #   arn = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222"
-  # }
-
   # Standalone only. This stack rejects both lists in external mode.
   # s3_export_assume_role_arns          = []
   # ai_gateway_bedrock_assume_role_arns = []
@@ -765,7 +760,7 @@ module "braintrust_iam" {
 
 The standalone call sets `iam_owner = "customer"`, so it doesn't create the default role. It rejects `create_iam = false`. It has no `created_resources`, so its policies scope module-created resources by name prefix, KMS alias and tag. `kms_key_arn = ""` means no caller key, as on this module.
 
-Gateway usage signing is required. Apply the standalone IAM configuration first so it creates the signer and publishes `alias/braintrust/<deployment_name>/gateway-usage`. The data plane uses `kms:GetPublicKey` in the same account and region to discover the signing key and configure API trust. To retain a caller-owned signer, pass the same `ai_gateway_usage_signing_key` to both configurations and set `GATEWAY_USAGE_SIGNING_PUBLIC_KEY` in `braintrust_api_extra_env_vars`.
+Gateway usage signing is required. Apply the standalone IAM configuration first so it creates the signer and publishes `alias/braintrust/<deployment_name>/gateway-usage`. The data plane uses `kms:GetPublicKey` in the same account and region to discover the signing key and configure API trust.
 
 Both calls must match on these inputs. A mismatch gives roles that don't fit the stack, or a lookup that can't find them. The last column names the check that catches it.
 

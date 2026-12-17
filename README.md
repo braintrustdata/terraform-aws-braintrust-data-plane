@@ -265,18 +265,12 @@ receiving API with the matching public key. Usage writes follow the Gateway's AP
 To sign forwarded built-in inference usage as a private Gateway, set `braintrust_org_name`
 to a specific organization or provide a nonempty `allowed_org_ids` list.
 
-To use an existing key, set `ai_gateway_usage_signing_key = { arn = "<KMS key ARN>" }`
-and set `GATEWAY_USAGE_SIGNING_PUBLIC_KEY` through `braintrust_api_extra_env_vars` to the
-matching base64-encoded SPKI public key. Use an RSA KMS key with `SIGN_VERIFY` usage whose key
-policy permits the Gateway task role. Existing signer environment overrides and Secrets Manager
-references can continue to manage their own credentials. Existing API public keys configured
-through `braintrust_api_extra_env_vars` are retained alongside a module-created public key.
 Use API and Gateway images that support signed usage ingestion if you pin image versions.
 
 With external IAM, apply the standalone IAM module first. It creates the key and
 publishes the deployment alias that the data plane uses to configure signing and
-API trust. A caller-managed signer still takes precedence. External EKS configures
-its signing key and API trust through Helm, with an EKS bootstrap available in the chart repository.
+API trust. External EKS configures usage signing through Helm, with an EKS bootstrap
+available in the chart repository.
 Upgrading a stack to the module-managed key creates the key and signing permission and rolls the
 Gateway and API task definitions. On first activation, the Gateway rolls before the API.
 Usage writes signed with the new key can be rejected until the API rollout picks up its public key.

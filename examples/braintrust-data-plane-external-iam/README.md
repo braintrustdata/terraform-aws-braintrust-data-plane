@@ -10,8 +10,7 @@ Apply the security team's standalone IAM module first. It creates the Gateway
 signing key and publishes it as `alias/braintrust/<deployment_name>/gateway-usage`.
 The data plane reads that key's ARN and public key in the same account and region
 and configures its workloads. The data-plane Terraform identity needs
-`kms:GetPublicKey` on the signer. Deployments that supply their own signer can
-continue to set `ai_gateway_usage_signing_key` and the matching API public key.
+`kms:GetPublicKey` on the signer.
 
 This is for new stacks only. The first apply creates `terraform_data.iam_ownership_mode`, which records the `create_iam` value and fails any later plan that changes it. A flip to external mode would plan to destroy every role the stack created, and that stops every workload.
 

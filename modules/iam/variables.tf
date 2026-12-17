@@ -498,7 +498,7 @@ variable "ai_gateway_extra_secrets" {
 }
 
 variable "ai_gateway_usage_signing_key" {
-  description = "Optional caller-owned KMS key for Gateway usage signing. Standalone IAM creates the key when this input is unset."
+  description = "Existing Gateway usage signing configuration. Standalone IAM provisions the default signing key."
   type = object({
     arn = string
   })
