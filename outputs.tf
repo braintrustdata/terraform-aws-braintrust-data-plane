@@ -73,6 +73,11 @@ output "quarantine_vpc_flow_log_cloudwatch_log_group_arn" {
   description = "ARN of the module-managed CloudWatch log group for quarantine VPC Flow Logs (null unless the module created one)"
 }
 
+output "brainstore_inspection_instance_id" {
+  description = "EC2 instance ID for Session Manager inspection, or null when disabled."
+  value       = one(module.brainstore[*].inspection_instance_id)
+}
+
 output "brainstore_security_group_id" {
   value       = module.services_common.brainstore_instance_security_group_id
   description = "ID of the security group for the Brainstore instances"

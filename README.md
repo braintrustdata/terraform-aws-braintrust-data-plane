@@ -33,6 +33,26 @@ The module installs the deployment Lambda from a regional Braintrust artifact us
 
 This ordering applies only to the module-managed reader and fast-reader Brainstore EC2 fleets. External EKS deployments retain their own rollout process. Bootstrap resources, including database migrations, remain available before Brainstore starts. Existing API versions must remain compatible with the new Brainstore version during the rollout. Manual ASG replacements sharing an existing target group are rejected while old targets remain; they are outside the in-place launch-template rollout path.
 
+### Inspect a Brainstore EC2 environment before first startup
+
+For a new deployment with no Brainstore capacity, you can inspect the regular node environment on one temporary private EC2 instance. The host uses the regular AMI, instance type, instance profile, security group and bootstrap inputs. It stays outside Auto Scaling and the load balancer. The bootstrap omits the Brainstore container, swap setup and custom post-install hook. Other services, including monitoring agents, can still run.
+
+**Do not zero a live fleet to enable inspection.** This would remove its serving capacity. Keep the API on a working reader endpoint or off until readers are ready.
+
+1. Set `enable_brainstore_inspection_instance = true` and `enable_brainstore_ec2_ssm = true`. Set `brainstore_instance_count`, `brainstore_writer_instance_count`, `brainstore_fast_reader_instance_count` and `brainstore_automation_writer_instance_count` to zero. Omit automation writer capacity overrides and leave burst readers and dedicated compute disabled.
+2. Review the plan for one inspection host in the first private subnet. Check Session Manager connectivity, outbound access to bootstrap dependencies and the launch identity's access to the encrypted root volume. With external IAM, enable the same SSM setting on the IAM module. Restrict session access to trusted operators. The host has the regular role's permissions.
+3. Connect through Session Manager using the module output `brainstore_inspection_instance_id`. Wait for cloud-init to finish. Check the file and container list without exposing credentials.
+
+   ```sh
+   sudo cloud-init status --wait
+   sudo stat -c '%a %U %n' /etc/brainstore.env
+   sudo docker ps -a --filter name=brainstore
+   sudo awk -F= '/^[A-Z_][A-Z0-9_]*=/{print $1}' /etc/brainstore.env | sort | uniq -c
+   ```
+
+   Expect a root-owned file with mode 600 and no Brainstore container, including after a reboot. Review duplicate assignments and the effective reader mode. The file contains credentials. Keep values out of transcripts, tickets and logs.
+4. Disable inspection to terminate the host. Review the regular launch template again before raising capacity. A fresh instance will start Brainstore automatically. Reinspect if the image, bootstrap inputs or secret versions changed. A successful standalone launch does not verify Auto Scaling's KMS permissions.
+
 ## How to use this module
 
 To use this module, **copy the [`examples/braintrust-data-plane`](examples/braintrust-data-plane) directory to a new Terraform directory in your own repository**. Follow the instructions in the [`README.md`](examples/braintrust-data-plane/README.md) file in that directory to configure the module for your environment.

@@ -2169,6 +2169,21 @@ variable "brainstore_legacy_filesystem_tuning" {
   default     = false
 }
 
+variable "enable_brainstore_inspection_instance" {
+  description = "Launch one temporary private EC2 host to inspect the regular Brainstore environment over Session Manager. Requires zero Brainstore capacity. The host never starts Brainstore."
+  type        = bool
+  default     = false
+  nullable    = false
+
+  validation {
+    condition = !var.enable_brainstore_inspection_instance || (
+      !var.use_deployment_mode_external_eks && var.enable_brainstore_ec2_ssm &&
+      !var.enable_brainstore_burst_readers && !var.enable_brainstore_dedicated_compute
+    )
+    error_message = "Inspection requires EC2 mode with enable_brainstore_ec2_ssm enabled and burst readers and dedicated compute disabled."
+  }
+}
+
 variable "brainstore_instance_count" {
   type        = number
   description = "The number of Brainstore reader instances to provision"

@@ -36,6 +36,7 @@ resource "aws_launch_template" "brainstore_writer" {
   }
 
   user_data = base64gzip(templatefile("${path.module}/templates/user_data.sh.tpl", {
+    inspection_only                               = false
     aws_region                                    = data.aws_region.current.region
     deployment_name                               = var.deployment_name
     legacy_filesystem_tuning                      = var.legacy_filesystem_tuning

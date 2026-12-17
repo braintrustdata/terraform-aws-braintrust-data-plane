@@ -1291,6 +1291,7 @@ module "brainstore" {
 
   deployment_name                               = var.deployment_name
   legacy_filesystem_tuning                      = var.brainstore_legacy_filesystem_tuning
+  enable_inspection_instance                    = var.enable_brainstore_inspection_instance
   instance_count                                = var.brainstore_instance_count
   instance_type                                 = var.brainstore_instance_type
   instance_key_pair_name                        = var.brainstore_instance_key_pair_name

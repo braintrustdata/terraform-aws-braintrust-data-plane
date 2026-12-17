@@ -64,42 +64,8 @@ module "datadog_agent_telemetry" {
   env_vars = var.internal_observability_enabled ? merge({ BRAINSTORE_CONTROL_PLANE_TELEMETRY = var.monitoring_telemetry }, local.brainstore_default_env_vars, each.value) : {}
 }
 
-resource "aws_launch_template" "brainstore" {
-  name                   = "${var.deployment_name}-brainstore"
-  image_id               = data.aws_ami.ubuntu_24_04.id
-  instance_type          = var.instance_type
-  key_name               = var.instance_key_pair_name
-  update_default_version = true
-
-  iam_instance_profile {
-    arn = var.instance_profile_arn
-  }
-
-  vpc_security_group_ids = [var.brainstore_instance_security_group_id]
-
-  block_device_mappings {
-    device_name = "/dev/sda1"
-    ebs {
-      volume_size           = 200
-      volume_type           = "gp3"
-      encrypted             = true
-      kms_key_id            = var.kms_key_arn
-      delete_on_termination = true
-    }
-  }
-
-  metadata_options {
-    http_endpoint               = "enabled"
-    http_tokens                 = "required"
-    http_put_response_hop_limit = 1
-    instance_metadata_tags      = "enabled"
-  }
-
-  monitoring {
-    enabled = true
-  }
-
-  user_data = base64gzip(templatefile("${path.module}/templates/user_data.sh.tpl", {
+locals {
+  regular_node_config = {
     aws_region                  = data.aws_region.current.region
     deployment_name             = var.deployment_name
     legacy_filesystem_tuning    = var.legacy_filesystem_tuning
@@ -137,7 +103,47 @@ resource "aws_launch_template" "brainstore" {
     brainstore_cache_file_size                    = local.brainstore_cache_file_size
     skip_pg_for_brainstore_objects                = var.skip_pg_for_brainstore_objects
     ai_proxy_url_ssm_parameter                    = var.ai_proxy_url_ssm_parameter
-  }))
+  }
+}
+
+resource "aws_launch_template" "brainstore" {
+  name                   = "${var.deployment_name}-brainstore"
+  image_id               = data.aws_ami.ubuntu_24_04.id
+  instance_type          = var.instance_type
+  key_name               = var.instance_key_pair_name
+  update_default_version = true
+
+  iam_instance_profile {
+    arn = var.instance_profile_arn
+  }
+
+  vpc_security_group_ids = [var.brainstore_instance_security_group_id]
+
+  block_device_mappings {
+    device_name = "/dev/sda1"
+    ebs {
+      volume_size           = 200
+      volume_type           = "gp3"
+      encrypted             = true
+      kms_key_id            = var.kms_key_arn
+      delete_on_termination = true
+    }
+  }
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 1
+    instance_metadata_tags      = "enabled"
+  }
+
+  monitoring {
+    enabled = true
+  }
+
+  user_data = base64gzip(templatefile("${path.module}/templates/user_data.sh.tpl", merge(local.regular_node_config, {
+    inspection_only = false
+  })))
 
   tags = merge({
     Name = "${var.deployment_name}-brainstore"

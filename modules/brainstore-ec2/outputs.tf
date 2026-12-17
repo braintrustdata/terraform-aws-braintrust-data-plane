@@ -1,3 +1,8 @@
+output "inspection_instance_id" {
+  description = "Standalone inspection host, if requested."
+  value       = one(aws_instance.inspection[*].id)
+}
+
 output "dns_name" {
   description = "The DNS name of the Brainstore NLB"
   value       = aws_lb.brainstore.dns_name

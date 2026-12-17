@@ -29,6 +29,22 @@ variable "license_key_secret_version" {
   description = "Version ID of the license key secret. Baked into user_data so rotating the key forces a rolling instance refresh."
 }
 
+variable "enable_inspection_instance" {
+  description = "Render the regular node environment on a standalone host outside the serving fleet."
+  type        = bool
+  default     = false
+  nullable    = false
+
+  validation {
+    condition = !var.enable_inspection_instance || (
+      var.instance_count == 0 && var.fast_reader_instance_count == 0 &&
+      var.writer_instance_count == 0 && var.automation_writer_instance_count == 0 &&
+      var.automation_writer_min_capacity == null && var.automation_writer_max_capacity == null
+    )
+    error_message = "Set all four Brainstore instance counts to zero and omit automation writer capacity overrides before inspection."
+  }
+}
+
 variable "instance_count" {
   type        = number
   description = "The number of reader instances to create"

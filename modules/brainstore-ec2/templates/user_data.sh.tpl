@@ -261,6 +261,10 @@ if ! REDIS_URL=$(get_secret_value_with_retry "${redis_url_secret_arn}" "${redis_
   exit 1
 fi
 
+%{ if inspection_only ~}
+# Create the file privately before any secrets are written.
+install -m 0600 /dev/null /etc/brainstore.env || exit 1
+%{ endif ~}
 cat <<EOF > /etc/brainstore.env
 # WARNING: Do NOT use quotes around values here. They get passed as literals by docker.
 BRAINSTORE_VERBOSE=1
@@ -393,6 +397,10 @@ BRAINSTORE_RELEASE_VERSION=${brainstore_release_version}
 BRAINSTORE_VERSION_OVERRIDE=${brainstore_version_override}
 BRAINSTORE_VERSION=$${BRAINSTORE_VERSION_OVERRIDE:-$${BRAINSTORE_RELEASE_VERSION}}
 
+%{ if inspection_only ~}
+test -s /etc/brainstore.env || exit 1
+echo "Brainstore environment ready for inspection. Application startup omitted."
+%{ else ~}
 docker run -d \
   --init \
   --network host \
@@ -448,4 +456,5 @@ configure_swap || echo "swap setup failed" >&2
 %{ if custom_post_install_script != "" ~}
 echo "Running custom post-install script..."
 ${custom_post_install_script}
+%{ endif ~}
 %{ endif ~}
