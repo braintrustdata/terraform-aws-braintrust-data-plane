@@ -262,8 +262,8 @@ The separate gateway authorization map preserves the existing legacy rules and f
 Gateway usage signing is required. With module-managed IAM, Terraform creates a dedicated
 RSA KMS signing key, grants the Gateway task role `kms:Sign` using RS256, and configures the
 receiving API with the matching public key. Usage writes follow the Gateway's API callback URL.
-The private signer requires an explicit organization in `braintrust_org_name` or a nonempty
-`allowed_org_ids` list.
+To sign forwarded built-in inference usage as a private Gateway, set `braintrust_org_name`
+to a specific organization or provide a nonempty `allowed_org_ids` list.
 
 To use an existing key, set `ai_gateway_usage_signing_key = { arn = "<KMS key ARN>" }`
 and set `GATEWAY_USAGE_SIGNING_PUBLIC_KEY` through `braintrust_api_extra_env_vars` to the
@@ -278,9 +278,10 @@ publishes the deployment alias that the data plane uses to configure signing and
 API trust. A caller-managed signer still takes precedence. External EKS configures
 its signing key and API trust through Helm, with an EKS bootstrap available in the chart repository.
 Upgrading a stack to the module-managed key creates the key and signing permission and rolls the
-Gateway and API task definitions. Terraform needs `kms:GetPublicKey` on the generated key.
-Gateway tasks need HTTPS access to the regional AWS KMS endpoint. In a caller-provided VPC,
-the caller provides that connectivity.
+Gateway and API task definitions. On first activation, the Gateway rolls before the API.
+Usage writes signed with the new key can be rejected until the API rollout picks up its public key.
+Terraform needs `kms:GetPublicKey` on the generated key. Gateway tasks need HTTPS access to the
+regional AWS KMS endpoint. Provide a KMS interface endpoint in VPCs with restricted internet egress.
 
 ## Hosted voice sessions
 
