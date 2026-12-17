@@ -460,7 +460,7 @@ sed -n 's/^BRAINSTORE_LICENSE_KEY=//p' /etc/brainstore.env | tail -n1 > /etc/bra
 grep -q . /etc/brainstore-parca/license
 cat > /etc/brainstore-parca/config.yaml <<'YAML'
 relabel_configs:
-  - source_labels: [__meta_process_executable_name]
+  - source_labels: [comm]
     regex: brainstore
     action: keep
 YAML
@@ -468,7 +468,7 @@ timeout 120 docker run -d --restart unless-stopped --name brainstore-parca --pri
   -v /sys/fs/bpf:/sys/fs/bpf -v /sys/fs/cgroup:/sys/fs/cgroup:ro \
   -v /sys/kernel/debug:/sys/kernel/debug -v /run:/run:ro -v /boot:/boot:ro -v /lib/modules:/lib/modules:ro \
   -v /etc/brainstore-parca:/etc/parca:ro \
-  ghcr.io/parca-dev/parca-agent:v0.49.1@sha256:df93105cb186076362f657621a179fd136050e83566f786f7f8dcd3aafcdf2bd \
+  public.ecr.aws/braintrust/parca-agent:braintrust-v0.49.1-1@sha256:51a5b1759572f06e4817d23ff57aa404ba01a34eca3b450158cf426b6217c7a8 \
   --node="$(hostname)" --config-path=/etc/parca/config.yaml --http-address=127.0.0.1:7071 \
   --remote-store-address=pulse.braintrust.dev:443 --remote-store-bearer-token-file=/etc/parca/license \
   --off-cpu-threshold=0 --instrument-cuda-launch=false --debuginfo-upload-disable --analytics-opt-out
