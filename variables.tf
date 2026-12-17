@@ -1686,6 +1686,11 @@ variable "braintrust_api_extra_secrets" {
   default = []
 
   validation {
+    condition     = var.use_deployment_mode_external_eks || !contains([for secret in var.braintrust_api_extra_secrets : secret.name], "GATEWAY_USAGE_SIGNING_PUBLIC_KEY")
+    error_message = "Remove GATEWAY_USAGE_SIGNING_PUBLIC_KEY from braintrust_api_extra_secrets. To trust a hosted Gateway, put its public key in braintrust_api_extra_env_vars. Terraform adds the private Gateway's public key automatically."
+  }
+
+  validation {
     condition = alltrue([
       for s in var.braintrust_api_extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom))
     ])

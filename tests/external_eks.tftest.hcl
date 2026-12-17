@@ -113,6 +113,20 @@ run "standard_gateway_defaults" {
   }
 }
 
+run "rejects_api_trust_secret_in_ecs" {
+  command = plan
+
+  variables {
+    use_deployment_mode_external_eks = false
+    braintrust_api_extra_secrets = [{
+      name      = "GATEWAY_USAGE_SIGNING_PUBLIC_KEY"
+      valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:hosted-gateway-public-key"
+    }]
+  }
+
+  expect_failures = [var.braintrust_api_extra_secrets]
+}
+
 run "accepts_external_eks_with_api_trust_override" {
   command = plan
 

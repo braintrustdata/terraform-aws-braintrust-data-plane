@@ -748,6 +748,7 @@ module "braintrust_iam" {
   # Set these to the same values as this stack's inputs of the same name.
   # braintrust_api_extra_secrets          = []
   # ai_gateway_extra_secrets              = []
+  # ai_gateway_usage_signing_key          = null
   # function_secret_keys                  = null
   # service_token_secret_keys             = null
   # diagnostics_transcript_log_group_name = "/braintrust/braintrust/diagnostics"
@@ -759,8 +760,6 @@ module "braintrust_iam" {
 ```
 
 The standalone call sets `iam_owner = "customer"`, so it doesn't create the default role. It rejects `create_iam = false`. It has no `created_resources`, so its policies scope module-created resources by name prefix, KMS alias and tag. `kms_key_arn = ""` means no caller key, as on this module.
-
-Gateway usage signing is required. Apply the standalone IAM configuration first so it creates the signer and publishes `alias/braintrust/<deployment_name>/gateway-usage`. The data plane uses `kms:GetPublicKey` in the same account and region to discover the signing key and configure API trust.
 
 Both calls must match on these inputs. A mismatch gives roles that don't fit the stack, or a lookup that can't find them. The last column names the check that catches it.
 

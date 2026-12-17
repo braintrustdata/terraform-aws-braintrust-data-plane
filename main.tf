@@ -947,10 +947,7 @@ module "api_ecs" {
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
   } : {})
-  extra_secrets = [
-    for secret in var.braintrust_api_extra_secrets : secret
-    if secret.name != "GATEWAY_USAGE_SIGNING_PUBLIC_KEY"
-  ]
+  extra_secrets = var.braintrust_api_extra_secrets
 
   # Quarantine VPC
   use_quarantine_vpc = var.enable_quarantine_vpc
