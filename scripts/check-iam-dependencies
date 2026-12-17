@@ -364,6 +364,29 @@ def check_graph(dot):
             if not dependency_path(graph, node(consumer), node(f"module.iam.{policy}")):
                 errors.append(f"{consumer} must wait for {policy}.")
 
+    # The mock provider uses the same ARN for several customer roles. Check
+    # the individual inputs too, so swapping two valid roles cannot pass.
+    customer_inputs = {
+        "database.var.monitoring_role_arn": "db_monitoring_role_arn",
+        "brainstore.var.instance_profile_arn": "brainstore_instance_profile_arn",
+        "brainstore_deployment.var.waiter_role_arn": "brainstore_deployment_waiter_role_arn",
+        "gateway_ecs.var.task_role_arn": "gateway_task_role_arn",
+        "gateway_ecs.var.task_execution_role_arn": "gateway_task_execution_role_arn",
+        "api_ecs.var.task_role_arn": "api_handler_role_arn",
+        "api_ecs.var.task_execution_role_arn": "api_ecs_task_execution_role_arn",
+        "api_ecs.var.quarantine_function_role_arn": "quarantine_function_role_arn",
+        **{f"services.var.{name}": name for name in OUTPUT_POLICIES if name.startswith(
+            ("automation_cron_", "billing_cron_", "catchup_etl_", "migrate_database_", "quarantine_")
+        )},
+    }
+    for consumer, output in customer_inputs.items():
+        if not dependency_path(graph, node(f"module.{consumer}"), node(f"module.customer_iam.output.{output}")):
+            errors.append(f"{consumer} must read the customer {output} during cutover.")
+
+    warmup = node("module.services.aws_lambda_invocation.invoke_quarantine_warmup")
+    if not dependency_path(graph, node("module.api_ecs.var.quarantine_function_role_arn"), warmup):
+        errors.append("API ECS must wait for quarantine warmup before using the selected runner role.")
+
     # The database reads the monitoring ARN and the Brainstore fleets read the
     # database port, so it must not wait on a policy that depends on the fleets.
     database = node("module.database.aws_db_instance.main")

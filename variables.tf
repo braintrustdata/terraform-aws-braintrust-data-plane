@@ -2763,11 +2763,11 @@ variable "create_iam" {
 variable "iam_migration_phase" {
   type        = string
   default     = null
-  description = "Set to validate on a managed stack to check separately created customer IAM using override_iam_names and existing_iam. Workloads and policies stay managed. Validation does not authorize cutover or changing create_iam. Leave null for ordinary managed or external deployments."
+  description = "Set to validate on a managed stack to check customer IAM using override_iam_names and existing_iam. Set to cutover to use those identities for workloads while retaining managed IAM and policy writers. Return to validate to roll workloads back. These phases require create_iam = true and do not support retiring managed IAM. Leave null for ordinary managed or external deployments."
 
   validation {
-    condition     = var.iam_migration_phase == null || (var.iam_migration_phase == "validate" && var.create_iam)
-    error_message = "iam_migration_phase accepts only validate with create_iam = true, or null."
+    condition     = var.iam_migration_phase == null || ((var.iam_migration_phase == "validate" || var.iam_migration_phase == "cutover") && var.create_iam)
+    error_message = "iam_migration_phase accepts validate or cutover with create_iam = true, or null."
   }
 }
 
@@ -2781,8 +2781,8 @@ variable "override_iam_names" {
   nullable    = false
 
   validation {
-    condition     = !var.create_iam || var.iam_migration_phase == "validate" || length(var.override_iam_names) == 0
-    error_message = "override_iam_names requires create_iam = false or iam_migration_phase = validate. The managed creator keeps its default names."
+    condition     = !var.create_iam || var.iam_migration_phase == "validate" || var.iam_migration_phase == "cutover" || length(var.override_iam_names) == 0
+    error_message = "override_iam_names requires create_iam = false or an IAM migration phase. The managed creator keeps its default names."
   }
 }
 
@@ -2796,8 +2796,8 @@ variable "existing_iam" {
   nullable    = false
 
   validation {
-    condition     = !var.create_iam || var.iam_migration_phase == "validate" || length(var.existing_iam) == 0
-    error_message = "existing_iam requires create_iam = false or iam_migration_phase = validate. The managed creator keeps its default identities."
+    condition     = !var.create_iam || var.iam_migration_phase == "validate" || var.iam_migration_phase == "cutover" || length(var.existing_iam) == 0
+    error_message = "existing_iam requires create_iam = false or an IAM migration phase. The managed creator keeps its default identities."
   }
 }
 

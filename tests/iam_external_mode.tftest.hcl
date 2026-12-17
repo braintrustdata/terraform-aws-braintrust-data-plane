@@ -39,13 +39,13 @@ mock_provider "aws" {
     defaults = { cache_nodes = [{ id = "0001", address = "mock.cache.internal", port = 6379, availability_zone = "us-east-1a" }] }
   }
   mock_resource "aws_iam_instance_profile" {
-    defaults = { arn = "arn:aws:iam::123456789012:instance-profile/mock" }
+    defaults = { arn = "arn:aws:iam::123456789012:instance-profile/managed" }
   }
   mock_resource "aws_iam_policy" {
     defaults = { arn = "arn:aws:iam::123456789012:policy/mock" }
   }
   mock_resource "aws_iam_role" {
-    defaults = { arn = "arn:aws:iam::123456789012:role/mock" }
+    defaults = { arn = "arn:aws:iam::123456789012:role/managed" }
   }
   mock_resource "aws_kms_key" {
     defaults = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000" }
@@ -886,6 +886,70 @@ run "validates_customer_iam_with_supplied_networks" {
       && module.iam.instance_profile_names.brainstore == "bt-test-brainstore-instance-profile"
     )
     error_message = "Validation must use the supplied quarantine VPC and keep the managed profile unchanged."
+  }
+}
+
+# scripts/check-external-mode-plan checks the consumers and policy writers
+# in both directions. Keep the same application bundle throughout.
+run "plans_customer_iam_cutover" {
+  command   = plan
+  state_key = "marked_managed"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "cutover"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  assert {
+    condition = (
+      terraform_data.iam_ownership_mode.output
+      && output.quarantine_function_role_arn == module.customer_iam[0].quarantine_function_role_arn
+      && output.quarantine_function_role_arn != module.iam.quarantine_function_role_arn
+    )
+    error_message = "Cutover must expose the customer runner role and retain managed ownership."
+  }
+}
+
+run "applies_customer_iam_cutover" {
+  command   = apply
+  state_key = "marked_managed"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "cutover"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+run "repeats_customer_iam_cutover" {
+  command   = plan
+  state_key = "marked_managed"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "cutover"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+run "restores_managed_consumers_on_validate" {
+  command   = plan
+  state_key = "marked_managed"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "validate"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  assert {
+    condition     = output.quarantine_function_role_arn == module.iam.quarantine_function_role_arn
+    error_message = "Returning to validate must restore the managed runner role."
   }
 }
 

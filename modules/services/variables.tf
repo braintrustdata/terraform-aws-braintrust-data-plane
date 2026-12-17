@@ -335,6 +335,13 @@ variable "quarantine_warmup_role_arn" {
   default     = null
 }
 
+variable "quarantine_warmup_on_role_change" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Reinvoke quarantine warmup when the quarantine execution role changes during IAM cutover. Keep enabled throughout cutover."
+}
+
 variable "quarantine_function_role_arn" {
   type        = string
   description = "The ARN of the IAM role used by quarantined Lambda functions"

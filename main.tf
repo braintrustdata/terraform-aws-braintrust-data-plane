@@ -17,6 +17,8 @@ module "loop_runtime_sandbox_ca_key" {
 }
 
 locals {
+  iam_cutover = var.iam_migration_phase == "cutover"
+
   # AWS Partner Network (APN) resource tag identifying Braintrust as the partner
   # for every resource this module deploys. This lets AWS provide and route
   # support and billing questions related to the deployment. It is applied to
@@ -402,7 +404,7 @@ module "database" {
   DANGER_disable_deletion_protection = var.DANGER_disable_database_deletion_protection
 
   kms_key_arn         = local.kms_key_arn
-  monitoring_role_arn = module.iam.db_monitoring_role_arn
+  monitoring_role_arn = local.iam_cutover ? module.customer_iam[0].db_monitoring_role_arn : module.iam.db_monitoring_role_arn
   custom_tags         = local.all_custom_tags
 }
 
@@ -531,20 +533,21 @@ module "services" {
   manage_lambda_permissions = var.create_iam
 
   kms_key_arn                         = local.kms_key_arn
-  automation_cron_role_arn            = module.iam.automation_cron_role_arn
-  billing_cron_role_arn               = module.iam.billing_cron_role_arn
-  catchup_etl_role_arn                = module.iam.catchup_etl_role_arn
-  automation_cron_schedule_role_arn   = module.iam.automation_cron_schedule_role_arn
-  billing_cron_schedule_role_arn      = module.iam.billing_cron_schedule_role_arn
-  catchup_etl_schedule_role_arn       = module.iam.catchup_etl_schedule_role_arn
-  migrate_database_role_arn           = module.iam.migrate_database_role_arn
-  quarantine_pruner_role_arn          = module.iam.quarantine_pruner_role_arn
-  quarantine_pruner_schedule_role_arn = module.iam.quarantine_pruner_schedule_role_arn
-  quarantine_warmup_role_arn          = module.iam.quarantine_warmup_role_arn
+  automation_cron_role_arn            = local.iam_cutover ? module.customer_iam[0].automation_cron_role_arn : module.iam.automation_cron_role_arn
+  billing_cron_role_arn               = local.iam_cutover ? module.customer_iam[0].billing_cron_role_arn : module.iam.billing_cron_role_arn
+  catchup_etl_role_arn                = local.iam_cutover ? module.customer_iam[0].catchup_etl_role_arn : module.iam.catchup_etl_role_arn
+  automation_cron_schedule_role_arn   = local.iam_cutover ? module.customer_iam[0].automation_cron_schedule_role_arn : module.iam.automation_cron_schedule_role_arn
+  billing_cron_schedule_role_arn      = local.iam_cutover ? module.customer_iam[0].billing_cron_schedule_role_arn : module.iam.billing_cron_schedule_role_arn
+  catchup_etl_schedule_role_arn       = local.iam_cutover ? module.customer_iam[0].catchup_etl_schedule_role_arn : module.iam.catchup_etl_schedule_role_arn
+  migrate_database_role_arn           = local.iam_cutover ? module.customer_iam[0].migrate_database_role_arn : module.iam.migrate_database_role_arn
+  quarantine_pruner_role_arn          = local.iam_cutover ? module.customer_iam[0].quarantine_pruner_role_arn : module.iam.quarantine_pruner_role_arn
+  quarantine_pruner_schedule_role_arn = local.iam_cutover ? module.customer_iam[0].quarantine_pruner_schedule_role_arn : module.iam.quarantine_pruner_schedule_role_arn
+  quarantine_warmup_role_arn          = local.iam_cutover ? module.customer_iam[0].quarantine_warmup_role_arn : module.iam.quarantine_warmup_role_arn
   api_security_group_id               = module.services_common.api_security_group_id
   function_tools_secret_key           = local.function_secret_key
   service_token_secret_key            = local.service_token_secret_key
-  quarantine_function_role_arn        = module.iam.quarantine_function_role_arn
+  quarantine_function_role_arn        = local.iam_cutover ? module.customer_iam[0].quarantine_function_role_arn : module.iam.quarantine_function_role_arn
+  quarantine_warmup_on_role_change    = local.iam_cutover
   quarantine_lambda_security_group_id = module.services_common.quarantine_lambda_security_group_id
   custom_tags                         = local.all_custom_tags
 
@@ -596,8 +599,8 @@ module "gateway_ecs" {
 
   deployment_name         = var.deployment_name
   kms_key_arn             = local.kms_key_arn
-  task_execution_role_arn = module.iam.gateway_task_execution_role_arn
-  task_role_arn           = module.iam.gateway_task_role_arn
+  task_execution_role_arn = local.iam_cutover ? module.customer_iam[0].gateway_task_execution_role_arn : module.iam.gateway_task_execution_role_arn
+  task_role_arn           = local.iam_cutover ? module.customer_iam[0].gateway_task_role_arn : module.iam.gateway_task_role_arn
   vpc_id                  = local.main_vpc_id
   private_subnet_ids      = local.main_vpc_private_subnet_ids
   ecs_cluster_arn         = module.ecs[0].cluster_arn
@@ -967,7 +970,7 @@ module "api_ecs" {
     local.quarantine_vpc_private_subnet_2_id,
     local.quarantine_vpc_private_subnet_3_id
   ] : []
-  quarantine_function_role_arn        = module.iam.quarantine_function_role_arn
+  quarantine_function_role_arn        = var.use_deployment_mode_external_eks ? null : module.services[0].quarantine_function_role_arn
   quarantine_lambda_security_group_id = module.services_common.quarantine_lambda_security_group_id
   quarantine_proxy_url                = var.enable_private_dataplane ? null : local.api_ecs_quarantine_proxy_url
 
@@ -1002,10 +1005,10 @@ module "api_ecs" {
   alb_drop_invalid_header_fields = var.braintrust_api_alb_drop_invalid_header_fields
 
   kms_key_arn             = local.kms_key_arn
-  task_execution_role_arn = module.iam.api_ecs_task_execution_role_arn
+  task_execution_role_arn = local.iam_cutover ? module.customer_iam[0].api_ecs_task_execution_role_arn : module.iam.api_ecs_task_execution_role_arn
   ecs_cluster_arn         = module.ecs[0].cluster_arn
   ecs_cluster_name        = module.ecs[0].cluster_name
-  task_role_arn           = module.iam.api_handler_role_arn
+  task_role_arn           = local.iam_cutover ? module.customer_iam[0].api_handler_role_arn : module.iam.api_handler_role_arn
   task_security_group_id  = module.services_common.api_security_group_id
   custom_tags             = local.all_custom_tags
 }
@@ -1147,11 +1150,11 @@ module "iam" {
   brainstore_deployment_log_group_arn = !var.use_deployment_mode_external_eks ? module.brainstore_deployment[0].waiter_log_group_arn : null
 }
 
-# Resolve customer identities without changing any workload or managed IAM.
+# Resolve customer identities during validation and functional cutover.
 # The lookup checks ownership, region, account, profile membership and hash.
 module "customer_iam" {
   source = "./modules/iam"
-  count  = var.iam_migration_phase == "validate" ? 1 : 0
+  count  = var.iam_migration_phase == "validate" || local.iam_cutover ? 1 : 0
 
   create_iam         = false
   override_iam_names = var.override_iam_names
@@ -1400,7 +1403,7 @@ module "brainstore" {
   ]
 
   kms_key_arn                = local.kms_key_arn
-  instance_profile_arn       = module.iam.brainstore_instance_profile_arn
+  instance_profile_arn       = local.iam_cutover ? module.customer_iam[0].brainstore_instance_profile_arn : module.iam.brainstore_instance_profile_arn
   custom_tags                = local.all_custom_tags
   custom_post_install_script = var.brainstore_custom_post_install_script
   cache_file_size_reader     = var.brainstore_cache_file_size_reader

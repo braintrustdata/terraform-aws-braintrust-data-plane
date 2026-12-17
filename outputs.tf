@@ -348,7 +348,7 @@ output "kms_key_arn" {
 }
 
 output "quarantine_function_role_arn" {
-  value       = module.iam.quarantine_function_role_arn
+  value       = local.iam_cutover ? module.customer_iam[0].quarantine_function_role_arn : module.iam.quarantine_function_role_arn
   description = "ARN of the IAM role used by quarantined Lambda functions"
 }
 

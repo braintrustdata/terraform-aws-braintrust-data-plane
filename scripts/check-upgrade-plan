@@ -148,7 +148,7 @@ SELF_TEST_MUTATIONS = [
     Mutation(
         module="api_ecs",
         attribute="task_role_arn",
-        correct="module.iam.api_handler_role_arn",
+        correct="local.iam_cutover ? module.customer_iam[0].api_handler_role_arn : module.iam.api_handler_role_arn",
         wrong="module.iam.brainstore_role_arn",
         plan_runs=STANDARD_PLAN_RUNS,
         rejected_addresses=[
@@ -160,7 +160,7 @@ SELF_TEST_MUTATIONS = [
     Mutation(
         module="services",
         attribute="catchup_etl_role_arn",
-        correct="module.iam.catchup_etl_role_arn",
+        correct="local.iam_cutover ? module.customer_iam[0].catchup_etl_role_arn : module.iam.catchup_etl_role_arn",
         wrong="module.iam.billing_cron_role_arn",
         plan_runs=STANDARD_PLAN_RUNS,
         rejected_addresses=["module.services[0].aws_lambda_function.catchup_etl"],
@@ -173,7 +173,7 @@ SELF_TEST_MUTATIONS = [
     Mutation(
         module="database",
         attribute="monitoring_role_arn",
-        correct="module.iam.db_monitoring_role_arn",
+        correct="local.iam_cutover ? module.customer_iam[0].db_monitoring_role_arn : module.iam.db_monitoring_role_arn",
         wrong="module.iam.brainstore_role_arn",
         plan_runs=ALL_PLAN_RUNS,
         rejected_addresses=["module.database.aws_db_instance.main[0]"],

@@ -19,6 +19,9 @@ modules/iam reads the validated input, so every external role lookup waits for t
 caller's resource and runs at apply, with its checks. The run's assertion fails too,
 but this names the reads that moved.
 
+During cutover and rollback the same writers must stay in state without
+changes. Repeating the cutover must leave the deployment alone.
+
 It never calls AWS. The test uses mock providers.
 """
 
@@ -99,6 +102,46 @@ def check_messages(messages: list[dict]) -> list[str]:
     return check_writers(messages) + check_lookups(messages)
 
 
+def check_cutover(messages: list[dict]) -> list[str]:
+    # This fixture mocks updates in place, including task revisions. Compare
+    # the actual fields so a role switch cannot hide a second change.
+    fields = {
+        "aws_db_instance": {"monitoring_role_arn"},
+        "aws_ecs_task_definition": {"task_role_arn", "execution_role_arn"},
+        "aws_lambda_function": {"role"},
+        "aws_launch_template": {"iam_instance_profile"},
+        "aws_scheduler_schedule": {"target"},
+    }
+    errors = []
+    for run in ("plans_customer_iam_cutover", "repeats_customer_iam_cutover", "restores_managed_consumers_on_validate"):
+        plans = plans_from(messages, run)
+        if len(plans) != 1:
+            errors.append(f"Expected one plan from {run}, found {len(plans)}.")
+            continue
+        resources = plans[0]["resource_changes"]
+        if not writers(plans[0]):
+            errors.append(f"{run}: missing managed IAM and policy writers")
+        for resource in resources:
+            address = resource["address"]
+            change = resource["change"]
+            expected = fields.get(resource["type"], set())
+            if address.startswith("module.api_ecs[0].aws_ecs_task_definition."):
+                expected = expected | {"container_definitions"}
+            if resource["name"] == "quarantine_warmup" and resource["type"] == "aws_lambda_function":
+                expected = expected | {"environment"}
+            if address == "module.services[0].aws_lambda_invocation.invoke_quarantine_warmup[0]":
+                expected = {"triggers"}
+            if run == "repeats_customer_iam_cutover" or not expected:
+                if change["actions"] != ["no-op"]:
+                    errors.append(f"{run}: unexpected change to {address}")
+                continue
+            before, after = change["before"] or {}, change["after"] or {}
+            actual = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+            if change["actions"] != ["update"] or actual != expected:
+                errors.append(f"{run}: {address} must update only {sorted(expected)}, got {change['actions']} on {sorted(actual)}")
+    return errors
+
+
 def self_test() -> list[str]:
     def plan(*types):
         return {"test_plan": {"resource_changes": [{"address": f"{t}.x", "mode": "managed", "type": t} for t in types]}, "type": "test_plan", "@testrun": RUN_NAME}
@@ -157,7 +200,7 @@ def main() -> None:
         check=False,
     )
     messages = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
-    errors = check_messages(messages)
+    errors = check_messages(messages) + check_cutover(messages)
     if result.returncode:
         errors.append(f"terraform test exited with {result.returncode}.\n{result.stderr.strip()}")
     if errors:
