@@ -2,6 +2,20 @@
   "base_ref": "v7.3.0",
   "allowed_changes": [
     {
+      "address": "module\\.iam\\.aws_kms_key\\.gateway_usage\\[0\\]",
+      "actions": [
+        "create"
+      ],
+      "reason": "Create the dedicated Gateway usage signing key."
+    },
+    {
+      "address": "module\\.iam\\.aws_iam_role_policy\\.gateway_task_usage_signing\\[0\\]",
+      "actions": [
+        "create"
+      ],
+      "reason": "Grant the Gateway task role permission to sign with the new key."
+    },
+    {
       "address": "output\\.code_bundle_s3_bucket_arn",
       "actions": ["create"],
       "reason": "The module exposes the code bundle bucket ARN for both the module-owned bucket and a caller-provided one."

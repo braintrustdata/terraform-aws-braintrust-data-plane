@@ -47,6 +47,14 @@ mock_provider "aws" {
 }
 
 override_resource {
+  target = aws_kms_key.gateway_usage[0]
+  values = {
+    arn    = "arn:aws-manifest:kms:us-east-1:123456789012:key/manifest-iam-gateway-usage"
+    key_id = "00000000-0000-4000-8000-000000000001"
+  }
+}
+
+override_resource {
   target = aws_iam_role.brainstore_deployment_waiter[0]
   values = {
     arn = "arn:aws-manifest:iam::123456789012:role/manifest-brainstore_deployment_waiter"
@@ -252,7 +260,6 @@ run "iam_managed_ecs_mode" {
     brainstore_additional_policy_arns          = ["arn:aws-manifest:iam::123456789012:policy/brainstore-additional"]
     s3_export_assume_role_arns                 = ["arn:aws:iam::210987654321:role/braintrust-export"]
     ai_gateway_bedrock_assume_role_arns        = ["arn:aws:iam::210987654321:role/braintrust-bedrock"]
-    ai_gateway_usage_signing_key               = { arn = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000007" }
     braintrust_api_extra_secrets               = [{ name = "API_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:api-extra-AbCdEf:token::" }]
     ai_gateway_extra_secrets                   = [{ name = "GATEWAY_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:gateway-extra-AbCdEf" }]
     function_secret_keys                       = { secret_arn = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf" }

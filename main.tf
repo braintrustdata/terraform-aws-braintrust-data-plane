@@ -16,6 +16,11 @@ module "loop_runtime_sandbox_ca_key" {
   custom_tags     = local.all_custom_tags
 }
 
+data "aws_kms_public_key" "gateway_usage" {
+  count  = local.create_ai_gateway ? 1 : 0
+  key_id = module.iam.gateway_usage_signing_key_id
+}
+
 locals {
   # AWS Partner Network (APN) resource tag identifying Braintrust as the partner
   # for every resource this module deploys. This lets AWS provide and route
@@ -132,6 +137,15 @@ locals {
   create_ai_gateway             = !var.use_deployment_mode_external_eks
   create_brainstore_ec2         = !var.use_deployment_mode_external_eks
   enable_internal_observability = trimspace(nonsensitive(var.internal_observability_api_key)) != ""
+
+  # Also trust hosted Gateways whose signing keys the API already accepts.
+  gateway_usage_api_env_vars = local.create_ai_gateway ? {
+    GATEWAY_USAGE_SIGNING_PUBLIC_KEY = join(",", compact([
+      try(trimspace(var.braintrust_api_extra_env_vars["GATEWAY_USAGE_SIGNING_PUBLIC_KEY"]), ""),
+      data.aws_kms_public_key.gateway_usage[0].public_key,
+    ]))
+  } : {}
+
   # Secret is shared by API ECS, gateway ECS, and Brainstore EC2 (Datadog agent).
   create_internal_observability_secret = local.enable_internal_observability && (
     local.create_ecs_api || local.create_ai_gateway || local.create_brainstore_ec2
@@ -643,7 +657,7 @@ module "gateway_ecs" {
   enable_execute_command                = var.ai_gateway_enable_execute_command
   org_name                              = var.braintrust_org_name
   allowed_org_ids                       = var.allowed_org_ids
-  usage_signing_key                     = var.ai_gateway_usage_signing_key
+  usage_signing_key                     = { arn = data.aws_kms_public_key.gateway_usage[0].arn }
   braintrust_app_url                    = var.ai_gateway_braintrust_app_url
   braintrust_api_url                    = local.internal_api_url
   unsafe_url_request_mode               = var.unsafe_url_request_mode
@@ -955,12 +969,15 @@ module "api_ecs" {
   unsafe_url_request_mode                                      = var.unsafe_url_request_mode
   url_security_dns_servers                                     = var.url_security_dns_servers
   url_security_allow_cidrs                                     = var.url_security_allow_cidrs
-  extra_env_vars = merge(var.braintrust_api_extra_env_vars, local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, var.enable_private_dataplane ? {
+  extra_env_vars = merge(var.braintrust_api_extra_env_vars, local.gateway_usage_api_env_vars, local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, var.enable_private_dataplane ? {
     QUARANTINE_API_ACCESS_ENABLED = tostring(local.create_private_quarantine_api_access)
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
   } : {})
-  extra_secrets = var.braintrust_api_extra_secrets
+  extra_secrets = [
+    for secret in var.braintrust_api_extra_secrets : secret
+    if secret.name != "GATEWAY_USAGE_SIGNING_PUBLIC_KEY"
+  ]
 
   # Quarantine VPC
   use_quarantine_vpc = var.enable_quarantine_vpc
@@ -1111,7 +1128,6 @@ module "iam" {
   ai_gateway_extra_secrets                   = var.ai_gateway_extra_secrets
   function_secret_keys                       = var.function_secret_keys
   service_token_secret_keys                  = var.service_token_secret_keys
-  ai_gateway_usage_signing_key               = var.ai_gateway_usage_signing_key
 
   # A standalone run has no created_resources, so the child needs to know when the
   # URL secret is the assembled one and which caller credentials secret to read.

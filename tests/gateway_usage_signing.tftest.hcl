@@ -25,19 +25,15 @@ variables {
   brainstore_license_key_secret_version = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 }
 
-run "private_ingestion_does_not_enable_workload_signing" {
+run "gateway_requires_usage_signing" {
   command = plan
   module { source = "./modules/gateway-ecs" }
 
-  assert {
-    condition = alltrue([
-      for container in jsondecode(aws_ecs_task_definition.gateway.container_definitions) :
-      alltrue([for env in container.environment : !contains([
-        "GATEWAY_USAGE_SIGNING_KEY_ARN", "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN", "GATEWAY_USAGE_HOSTED_API_URLS"
-      ], env.name)]) if container.name == "gateway"
-    ])
-    error_message = "Private ingestion must not enable workload credentials by default."
+  variables {
+    usage_signing_key = { arn = "" }
   }
+
+  expect_failures = [var.usage_signing_key]
 }
 
 run "signed_usage_uses_the_private_callback_and_scoped_key" {
@@ -49,6 +45,14 @@ run "signed_usage_uses_the_private_callback_and_scoped_key" {
     usage_signing_key = {
       arn = "arn:aws:kms:us-east-1:123456789012:key/usage-signer"
     }
+    extra_env_vars = {
+      GATEWAY_USAGE_SIGNING_KEY_ARN         = "old-aws-key"
+      GATEWAY_USAGE_SIGNING_GCP_KEY_VERSION = "old-gcp-key"
+    }
+    extra_secrets = [{
+      name      = "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN"
+      valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:old-signer"
+    }]
   }
 
   assert {
@@ -65,6 +69,16 @@ run "signed_usage_uses_the_private_callback_and_scoped_key" {
       ]) == value
     ])
     error_message = "Signed usage must target the same private API as Gateway callbacks."
+  }
+
+  assert {
+    condition = alltrue([
+      for container in jsondecode(aws_ecs_task_definition.gateway.container_definitions) : (
+        !contains([for env in container.environment : env.name], "GATEWAY_USAGE_SIGNING_GCP_KEY_VERSION")
+        && !contains([for secret in container.secrets : secret.name], "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN")
+      ) if container.name == "gateway"
+    ])
+    error_message = "Legacy environment and Secrets Manager settings must not replace the managed signer."
   }
 }
 

@@ -11,10 +11,9 @@ resource "terraform_data" "caller_resource" {
 module "iam" {
   source = "../../../modules/iam"
 
-  deployment_name              = "bt-test"
-  region                       = "us-east-1"
-  account_id                   = "123456789012"
-  iam_owner                    = "customer"
-  custom_ca_bundle_secret_arn  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:${terraform_data.caller_resource.id}"
-  ai_gateway_usage_signing_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/${terraform_data.caller_resource.id}" }
+  deployment_name             = "bt-test"
+  region                      = "us-east-1"
+  account_id                  = "123456789012"
+  iam_owner                   = "customer"
+  custom_ca_bundle_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:${terraform_data.caller_resource.id}"
 }

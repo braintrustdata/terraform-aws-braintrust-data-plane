@@ -73,6 +73,11 @@ output "gateway_task_role_arn" {
   ]
 }
 
+output "gateway_usage_signing_key_id" {
+  description = "KMS identifier for reading the default Gateway signing public key. Managed IAM returns the key ARN, and external IAM uses the deployment alias."
+  value       = coalesce(one(aws_kms_key.gateway_usage[*].arn), local.gateway_usage_signing_key_alias)
+}
+
 # The shared API and quarantine roles have no readiness edge. Their consumers
 # don't wait for these policies.
 

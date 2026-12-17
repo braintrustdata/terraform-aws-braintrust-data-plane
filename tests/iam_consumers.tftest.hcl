@@ -37,6 +37,7 @@ run "gateway_tasks_run_as_the_supplied_roles" {
   module { source = "./modules/gateway-ecs" }
 
   variables {
+    usage_signing_key                 = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001" }
     deployment_name                   = "bt-test"
     kms_key_arn                       = "arn:aws:kms:us-east-1:123456789012:key/test"
     task_execution_role_arn           = "arn:aws:iam::123456789012:role/bt-test-gateway-task-exec"
