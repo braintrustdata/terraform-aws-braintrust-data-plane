@@ -984,6 +984,17 @@ variable "enable_brainstore_dedicated_compute" {
   }
 }
 
+variable "brainstore_benchmark_runner_image" {
+  type        = string
+  default     = null
+  description = "Internal only. Digest-pinned ARM64 benchmark runner image in ECR, readable by the dedicated pool task execution role. Setting this enables benchmarks and uses bridge networking for dedicated pool readers."
+
+  validation {
+    condition     = var.brainstore_benchmark_runner_image == null || (local.enable_brainstore_dedicated_compute && can(regex("^[^[:space:]@]+@sha256:[0-9a-f]{64}$", var.brainstore_benchmark_runner_image)))
+    error_message = "brainstore_benchmark_runner_image requires dedicated compute with an ECS API and an image pinned by sha256 digest."
+  }
+}
+
 variable "brainstore_dedicated_compute_max_instances_per_size" {
   type        = number
   description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Maximum hosts in each pool size ASG."

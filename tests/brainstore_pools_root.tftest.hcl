@@ -83,3 +83,13 @@ run "pools_use_the_existing_vpc" {
     error_message = "In an existing VPC, the pools must use the supplied VPC and private subnets."
   }
 }
+
+run "rejects_benchmark_runner_without_dedicated_compute" {
+  command = plan
+
+  variables {
+    brainstore_benchmark_runner_image = "123456789012.dkr.ecr.us-east-1.amazonaws.com/benchmark-runner@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  }
+
+  expect_failures = [var.brainstore_benchmark_runner_image]
+}
