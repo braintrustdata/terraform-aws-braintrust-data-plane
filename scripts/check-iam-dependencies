@@ -68,6 +68,7 @@ OUTPUT_POLICIES = {
     ],
     "gateway_task_role_arn": [
         "aws_iam_role_policy.gateway_task_customer_assume_role",
+        "aws_iam_role_policy.gateway_task_bedrock_inference",
         "aws_iam_role_policy.gateway_task_diagnostics_transcripts",
         "aws_iam_role_policy.gateway_task_diagnostics_execute_command",
         "aws_iam_role_policy.gateway_task_usage_signing",
@@ -112,6 +113,7 @@ CONSUMER_POLICIES = {
         "aws_iam_role_policy.gateway_task_execution_secrets",
         "aws_iam_role_policy.gateway_task_execution_redis_secret",
         "aws_iam_role_policy.gateway_task_customer_assume_role",
+        "aws_iam_role_policy.gateway_task_bedrock_inference",
         "aws_iam_role_policy.gateway_task_usage_signing",
     ],
     "module.gateway_ecs.aws_ecs_service.gateway": ["aws_iam_role_policy.gateway_task_execution_secrets"],

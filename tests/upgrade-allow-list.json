@@ -4,6 +4,16 @@
       "address": "output\\.code_bundle_s3_bucket_arn",
       "actions": ["create"],
       "reason": "The module exposes the code bundle bucket ARN for both the module-owned bucket and a caller-provided one."
+    },
+    {
+      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "user_data"
+      ],
+      "reason": "Configure swap before starting Brainstore on new instances."
     }
   ]
 }

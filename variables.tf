@@ -515,6 +515,72 @@ variable "postgres_connection_override" {
     )
     error_message = "postgres_connection_override.credentials_secret_arn must be null or a non-empty string."
   }
+
+  validation {
+    condition     = var.postgres_connection_override == null || var.create_database
+    error_message = "postgres_connection_override requires create_database. Set existing_postgres_connection when create_database is false."
+  }
+}
+
+variable "create_database" {
+  type        = bool
+  description = <<-EOT
+    Whether this module creates and manages the Postgres RDS instance. The default is true.
+    Set to false on a new deployment to use a caller-provided instance via existing_postgres_connection.
+    Switching to false on a managed deployment plans to delete the database and its supporting resources.
+    RDS deletion protection does not protect the credentials and URL secrets or ingress rules.
+    Schema migrations run independently. See the README for both migration controls.
+    With create_database = false, the module creates no RDS instance, subnet group, parameter group, security group, or credentials secret.
+    It does not modify the existing instance, its password, its parameter group, or its security groups.
+    The caller allows this module's API and Brainstore security groups to reach that instance.
+    postgres_connection_override applies only when this module creates the database, for example to point services at an RDS proxy in front of that instance.
+  EOT
+  default     = true
+}
+
+variable "existing_postgres_connection" {
+  description = <<-EOT
+    Caller-provided Postgres endpoint and credentials secret, required when create_database is false.
+    The secret must contain JSON fields named "username" and "password".
+    credentials_kms_key_arn is the customer-managed key encrypting that secret, when it is not the default Secrets Manager key.
+    The module reads the secret and writes a connection URL secret of its own. It does not write a new version of the caller secret.
+  EOT
+  type = object({
+    host                    = string
+    port                    = optional(number, 5432)
+    credentials_secret_arn  = string
+    credentials_kms_key_arn = optional(string)
+  })
+  default = null
+
+  validation {
+    condition     = var.create_database ? var.existing_postgres_connection == null : var.existing_postgres_connection != null
+    error_message = "existing_postgres_connection is required when create_database is false, and must be null when create_database is true."
+  }
+
+  validation {
+    condition     = var.existing_postgres_connection == null || try(trimspace(var.existing_postgres_connection.host), "") != ""
+    error_message = "existing_postgres_connection.host must be a non-empty string."
+  }
+
+  validation {
+    condition = var.existing_postgres_connection == null || (
+      try(var.existing_postgres_connection.port, 0) == floor(try(var.existing_postgres_connection.port, 0)) &&
+      try(var.existing_postgres_connection.port, 0) >= 1 &&
+      try(var.existing_postgres_connection.port, 0) <= 65535
+    )
+    error_message = "existing_postgres_connection.port must be an integer between 1 and 65535."
+  }
+
+  validation {
+    condition     = var.existing_postgres_connection == null ? true : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$", try(var.existing_postgres_connection.credentials_secret_arn, "")))
+    error_message = "existing_postgres_connection.credentials_secret_arn must be a Secrets Manager secret ARN."
+  }
+
+  validation {
+    condition     = try(var.existing_postgres_connection.credentials_kms_key_arn, null) == null ? true : can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.existing_postgres_connection.credentials_kms_key_arn))
+    error_message = "existing_postgres_connection.credentials_kms_key_arn must be a complete KMS key ARN."
+  }
 }
 
 variable "postgres_multi_az" {
@@ -2075,7 +2141,7 @@ variable "lambda_version_tag_override" {
 
 variable "invoke_database_migrations" {
   type        = bool
-  description = "Invoke MigrateDatabaseFunction during apply when its version changes. The function stays deployed either way. Set false to skip that call. Apply does not migrate the database in that mode."
+  description = "Invoke MigrateDatabaseFunction during apply when its version changes. The function stays deployed either way. Set false to skip that call. To also skip migrations at API startup, set BRAINTRUST_SKIP_DB_MIGRATIONS to true in braintrust_api_extra_env_vars."
   default     = true
 }
 
@@ -2342,6 +2408,13 @@ variable "ai_gateway_bedrock_assume_role_arns" {
     ])
     error_message = "ai_gateway_bedrock_assume_role_arns entries must be IAM role ARNs or ARN patterns of the form arn:aws:iam::<account-id|*>:role/<role-name-or-pattern>."
   }
+}
+
+variable "ai_gateway_bedrock_inference_profiles" {
+  type        = map(set(string))
+  default     = {}
+  nullable    = false
+  description = "Exact Bedrock inference profile ARNs mapped to their source and destination foundation model ARNs. The gateway task role can invoke the listed profiles, and invoke the listed models only through their corresponding profile."
 }
 
 variable "s3_vpc_endpoint_resource_org_ids" {
@@ -2716,6 +2789,11 @@ variable "create_iam" {
   validation {
     condition     = var.create_iam || (length(var.s3_export_assume_role_arns) == 0 && length(var.ai_gateway_bedrock_assume_role_arns) == 0)
     error_message = "create_iam = false doesn't support s3_export_assume_role_arns or ai_gateway_bedrock_assume_role_arns, because they only set permission scopes that this module doesn't write. Your security team passes them to modules/iam on its standalone call."
+  }
+
+  validation {
+    condition     = var.create_iam || length(var.ai_gateway_bedrock_inference_profiles) == 0
+    error_message = "With create_iam = false, set ai_gateway_bedrock_inference_profiles in the standalone modules/iam call."
   }
 
   # These only shape the trust that the module generates, which it doesn't render in external mode.
