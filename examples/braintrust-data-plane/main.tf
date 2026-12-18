@@ -315,7 +315,9 @@ module "braintrust-data-plane" {
   #   QuarantineWarmupFunction = {}
   #   AutomationCron           = {}
   #   # Optional per-service API ECS overrides, applied on top of braintrust_api_extra_env_vars.
-  #   # braintrust-api-ingest    = { WEB_CONCURRENCY = "4" }
+  #   braintrust-api            = {}
+  #   braintrust-api-ingest     = {}
+  #   braintrust-api-background = {}
   # }
 
 

@@ -121,7 +121,7 @@ run "api_ecs_extra_env_and_secrets" {
     }
     extra_env_vars_by_service = {
       "braintrust-api"            = { TEST_ROLE = "foreground" }
-      "braintrust-api-ingest"     = { TEST_ROLE = "ingest", WEB_CONCURRENCY = "4", GATEWAY_URL = "http://ingest.example.com" }
+      "braintrust-api-ingest"     = { TEST_ROLE = "ingest", TEST_INGEST_ONLY = "ingest", GATEWAY_URL = "http://ingest.example.com" }
       "braintrust-api-background" = { TEST_ROLE = "background" }
     }
     managed_env_vars = {
@@ -152,13 +152,13 @@ run "api_ecs_extra_env_and_secrets" {
         background = aws_ecs_task_definition.braintrust_api_background
         } : tomap({
           for entry in one([for c in jsondecode(task.container_definitions) : c.environment if c.name == "api"]) :
-          entry.name => entry.value if contains(["GATEWAY_URL", "TEST_SHARED", "TEST_ROLE", "WEB_CONCURRENCY"], entry.name)
+          entry.name => entry.value if contains(["GATEWAY_URL", "TEST_SHARED", "TEST_ROLE", "TEST_INGEST_ONLY"], entry.name)
           }) == tomap(merge(
           { GATEWAY_URL = "http://gateway.example.com", TEST_SHARED = "shared", TEST_ROLE = role },
-          role == "ingest" ? { WEB_CONCURRENCY = "4" } : {},
+          role == "ingest" ? { TEST_INGEST_ONLY = "ingest" } : {},
       ))
     ])
-    error_message = "Each API container must keep shared variables, apply its own overrides, preserve the managed GATEWAY_URL, and only set WEB_CONCURRENCY on ingest."
+    error_message = "Each API container must keep shared variables, apply its own overrides, preserve the managed GATEWAY_URL, and only set TEST_INGEST_ONLY on ingest."
   }
 }
 
@@ -187,7 +187,7 @@ run "api_ecs_rejects_unknown_service_key" {
 
   variables {
     extra_env_vars_by_service = {
-      ingest = { WEB_CONCURRENCY = "4" }
+      ingest = { TEST_INGEST_ONLY = "ingest" }
     }
   }
 
