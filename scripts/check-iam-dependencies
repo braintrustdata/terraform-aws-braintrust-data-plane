@@ -278,6 +278,7 @@ HASHED_INPUTS = [
     "diagnostics_transcript_log_group_name",
     "braintrust_api_extra_secrets",
     "ai_gateway_extra_secrets",
+    "brainstore_extra_secrets",
     "ai_gateway_usage_signing_key",
     "function_secret_keys",
     "service_token_secret_keys",
