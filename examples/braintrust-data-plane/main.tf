@@ -313,6 +313,10 @@ module "braintrust-data-plane" {
   #   MigrateDatabaseFunction  = {}
   #   QuarantineWarmupFunction = {}
   #   AutomationCron           = {}
+  #   # Optional per-service API ECS overrides, applied on top of braintrust_api_extra_env_vars.
+  #   braintrust-api            = {}
+  #   braintrust-api-ingest     = {}
+  #   braintrust-api-background = {}
   # }
 
 

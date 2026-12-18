@@ -155,14 +155,26 @@ locals {
     "braintrust-api-background" = aws_cloudwatch_log_group.braintrust_api_background.name
   }
 
-  api_service_env_vars = {
+  gateway_usage_verifier_is_secret = contains([for secret in var.extra_secrets : secret.name], "GATEWAY_USAGE_SIGNING_PUBLIC_KEY")
+  api_service_configured_env_vars = {
     for service_name in local.api_service_names :
-    service_name => merge(local.merged_env_vars, {
-      OTEL_SERVICE_NAME                  = service_name
-      CLOUDWATCH_METRICS_SERVICE_NAME    = service_name
-      CLOUDWATCH_METRICS_DEPLOYMENT_NAME = var.deployment_name
-      }, service_name == "braintrust-api-background" && var.enable_voice_sessions ? {
-      VOICE_SESSION_WS_BASE_URL = var.voice_session_ws_base_url
+    service_name => merge(local.merged_env_vars, lookup(var.extra_env_vars_by_service, service_name, {}), var.managed_env_vars)
+  }
+
+  api_service_env_vars = {
+    for service_name, env_vars in local.api_service_configured_env_vars :
+    service_name => merge(env_vars,
+      var.gateway_usage_verifier != null && !local.gateway_usage_verifier_is_secret ? {
+        GATEWAY_USAGE_SIGNING_PUBLIC_KEY = join(",", distinct(compact(concat(
+          [for key in try(split(",", env_vars["GATEWAY_USAGE_SIGNING_PUBLIC_KEY"]), []) : trimspace(key)],
+          [var.gateway_usage_verifier.managed_public_key],
+        ))))
+        } : {}, {
+        OTEL_SERVICE_NAME                  = service_name
+        CLOUDWATCH_METRICS_SERVICE_NAME    = service_name
+        CLOUDWATCH_METRICS_DEPLOYMENT_NAME = var.deployment_name
+        }, service_name == "braintrust-api-background" && var.enable_voice_sessions ? {
+        VOICE_SESSION_WS_BASE_URL = var.voice_session_ws_base_url
     } : {})
   }
 
@@ -238,7 +250,7 @@ locals {
     mountPoints    = []
     systemControls = []
     volumesFrom    = []
-    }, var.gateway_usage_secret_verifier == null ? {} : {
+    }, local.gateway_usage_verifier_is_secret && try(var.gateway_usage_verifier.uses_managed_signer, false) ? {
     # ECS injects the existing verifier before startup. Compose the API's key list
     # in the container so Terraform never reads the caller's secret.
     entryPoint = [
@@ -253,9 +265,9 @@ locals {
         fi
         exec ./docker_entrypoint_loader.sh python docker_entrypoint.py "$@"
       EOT
-      ), "gateway-usage-verifier", var.gateway_usage_secret_verifier.managed_public_key
+      ), "gateway-usage-verifier", var.gateway_usage_verifier.managed_public_key
     ]
-  })
+  } : {})
 
   api_log_configurations = {
     for service_name in local.api_service_names :

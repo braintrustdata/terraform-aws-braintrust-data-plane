@@ -333,8 +333,8 @@ access from the Gateway task security group and from Loop tasks when a sandbox C
 key is configured. In an existing VPC, the caller provides KMS access for these
 tasks.
 
-An existing signer keeps signing. The API adds the managed public key to its
-environment-based trust list. When using the managed signer with a verifier in
+An existing signer keeps signing. Each API service adds the managed public key
+to its environment-based trust list. When using the managed signer with a verifier in
 Secrets Manager, the API combines both keys at container startup. ECS continues
 to load the existing verifier from its original Secret reference.
 

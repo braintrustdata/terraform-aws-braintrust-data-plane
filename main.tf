@@ -148,19 +148,15 @@ locals {
     [for name, value in var.ai_gateway_extra_env_vars : name if try(trimspace(value) != "", false)],
     [for secret in var.ai_gateway_extra_secrets : secret.name],
   ))) > 0
-  gateway_usage_api_verifier_is_secret = contains([for secret in var.braintrust_api_extra_secrets : secret.name], "GATEWAY_USAGE_SIGNING_PUBLIC_KEY")
   gateway_usage_signing_key = (
     local.create_ai_gateway && !local.gateway_usage_has_env_signer
     ? coalesce(var.ai_gateway_usage_signing_key, { arn = data.aws_kms_public_key.gateway_usage[0].arn })
     : var.ai_gateway_usage_signing_key
   )
-  gateway_usage_uses_managed_signer = local.create_ai_gateway && !local.gateway_usage_has_env_signer && var.ai_gateway_usage_signing_key == null
-  gateway_usage_api_env_vars = local.create_ai_gateway && !local.gateway_usage_api_verifier_is_secret ? {
-    GATEWAY_USAGE_SIGNING_PUBLIC_KEY = join(",", distinct(compact(concat(
-      [for key in try(split(",", var.braintrust_api_extra_env_vars["GATEWAY_USAGE_SIGNING_PUBLIC_KEY"]), []) : trimspace(key)],
-      [data.aws_kms_public_key.gateway_usage[0].public_key],
-    ))))
-  } : {}
+  gateway_usage_verifier = local.create_ai_gateway ? {
+    managed_public_key  = data.aws_kms_public_key.gateway_usage[0].public_key
+    uses_managed_signer = !local.gateway_usage_has_env_signer && var.ai_gateway_usage_signing_key == null
+  } : null
 
   # Secret is shared by API ECS, gateway ECS, and Brainstore EC2 (Datadog agent).
   create_internal_observability_secret = local.enable_internal_observability && (
@@ -988,15 +984,18 @@ module "api_ecs" {
   unsafe_url_request_mode                                      = var.unsafe_url_request_mode
   url_security_dns_servers                                     = var.url_security_dns_servers
   url_security_allow_cidrs                                     = var.url_security_allow_cidrs
-  extra_env_vars = merge(var.braintrust_api_extra_env_vars, local.gateway_usage_api_env_vars, local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, var.enable_private_dataplane ? {
+  extra_env_vars                                               = var.braintrust_api_extra_env_vars
+  extra_env_vars_by_service = {
+    for svc in ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"] :
+    svc => var.service_extra_env_vars[svc]
+  }
+  managed_env_vars = merge(local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, var.enable_private_dataplane ? {
     QUARANTINE_API_ACCESS_ENABLED = tostring(local.create_private_quarantine_api_access)
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
   } : {})
-  extra_secrets = var.braintrust_api_extra_secrets
-  gateway_usage_secret_verifier = local.gateway_usage_uses_managed_signer && local.gateway_usage_api_verifier_is_secret ? {
-    managed_public_key = data.aws_kms_public_key.gateway_usage[0].public_key
-  } : null
+  extra_secrets          = var.braintrust_api_extra_secrets
+  gateway_usage_verifier = local.gateway_usage_verifier
 
   # Quarantine VPC
   use_quarantine_vpc = var.enable_quarantine_vpc
