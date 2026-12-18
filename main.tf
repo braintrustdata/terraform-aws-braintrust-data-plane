@@ -283,6 +283,11 @@ locals {
   loop_runtime_authorized_security_groups = local.create_loop_runtime ? {
     "Loop Runtime" = module.loop_runtime_ecs[0].task_security_group_id
   } : {}
+  loop_runtime_uses_kms = local.create_loop_runtime && local.loop_runtime_sandbox_ca_kms_key != null
+  main_vpc_kms_authorized_security_groups = var.create_vpc ? merge(
+    local.create_ai_gateway ? { Gateway = module.gateway_ecs[0].task_security_group_id } : {},
+    local.loop_runtime_uses_kms ? local.loop_runtime_authorized_security_groups : {},
+  ) : {}
 
   loop_runtime_version = (
     var.loop_runtime_version_override != null
@@ -351,9 +356,7 @@ module "main_vpc" {
   endpoint_authorized_security_groups = local.create_ecs_api ? {
     API = module.services_common.api_security_group_id
   } : {}
-  kms_endpoint_authorized_security_groups = local.create_ai_gateway ? {
-    Gateway = module.gateway_ecs[0].task_security_group_id
-  } : {}
+  kms_endpoint_authorized_security_groups = local.main_vpc_kms_authorized_security_groups
 
   public_subnet_1_cidr                 = cidrsubnet(var.vpc_cidr, 3, 0)
   public_subnet_1_az                   = local.public_subnet_1_az
@@ -632,7 +635,7 @@ module "gateway_ecs" {
   task_execution_role_arn = module.iam.gateway_task_execution_role_arn
   task_role_arn           = module.iam.gateway_task_role_arn
   vpc_id                  = local.main_vpc_id
-  private_subnet_ids      = var.create_vpc ? module.main_vpc[0].gateway_private_subnet_ids : local.main_vpc_private_subnet_ids
+  private_subnet_ids      = var.create_vpc ? module.main_vpc[0].kms_client_private_subnet_ids : local.main_vpc_private_subnet_ids
   ecs_cluster_arn         = module.ecs[0].cluster_arn
   ecs_cluster_name        = module.ecs[0].cluster_name
   container_image = format(
@@ -790,7 +793,7 @@ module "loop_runtime_ecs" {
   diagnostics_transcript_log_group_name = var.diagnostics_transcript_log_group_name
   kms_key_arn                           = local.kms_key_arn
   vpc_id                                = local.main_vpc_id
-  private_subnet_ids                    = local.main_vpc_private_subnet_ids
+  private_subnet_ids                    = var.create_vpc && local.loop_runtime_uses_kms ? module.main_vpc[0].kms_client_private_subnet_ids : local.main_vpc_private_subnet_ids
   ecs_cluster_arn                       = module.ecs[0].cluster_arn
   ecs_cluster_name                      = module.ecs[0].cluster_name
 

@@ -379,6 +379,9 @@ resource "aws_vpc_endpoint" "kms" {
   tags = merge({
     Name = "${var.deployment_name}-${var.vpc_name}-kms-endpoint"
   }, local.common_tags)
+
+  # Private DNS redirects regional KMS traffic as soon as the endpoint is ready.
+  depends_on = [aws_vpc_security_group_ingress_rule.kms_endpoint_https]
 }
 
 resource "aws_subnet" "sandbox_private_subnet_1" {

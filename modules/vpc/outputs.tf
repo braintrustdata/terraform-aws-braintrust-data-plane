@@ -28,14 +28,14 @@ output "private_subnet_3_id" {
   value       = aws_subnet.private_subnet_3.id
 }
 
-output "gateway_private_subnet_ids" {
-  description = "Private Gateway subnet IDs, available after the KMS interface endpoint and its HTTPS ingress are ready."
+output "kms_client_private_subnet_ids" {
+  description = "Private subnet IDs for KMS clients, available after the KMS interface endpoint and its HTTPS ingress are ready."
   value = [
     aws_subnet.private_subnet_1.id,
     aws_subnet.private_subnet_2.id,
     aws_subnet.private_subnet_3.id,
   ]
-  depends_on = [aws_vpc_endpoint.kms, aws_vpc_security_group_ingress_rule.kms_endpoint_https]
+  depends_on = [aws_vpc_endpoint.kms]
 }
 
 output "api_task_private_subnet_ids" {

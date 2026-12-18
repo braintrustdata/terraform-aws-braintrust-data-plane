@@ -329,8 +329,9 @@ Terraform provisions the Gateway's KMS signing key and configures the API to tru
 With external IAM, the standalone IAM stack provisions the signer. The data-plane stack
 reads its public key with `kms:GetPublicKey`. Gateway tasks need HTTPS access to regional KMS.
 The managed main VPC provides a KMS interface endpoint with private DNS and HTTPS
-access from the Gateway task security group. In an existing VPC, the caller
-provides Gateway access to KMS.
+access from the Gateway task security group and from Loop tasks when a sandbox CA
+key is configured. In an existing VPC, the caller provides KMS access for these
+tasks.
 The [external EKS example](examples/braintrust-data-plane-external-eks-quarantine)
 provisions signing in the apply that configures the EKS cluster for Helm.
 
