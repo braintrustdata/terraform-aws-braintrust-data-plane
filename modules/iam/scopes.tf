@@ -352,12 +352,13 @@ locals {
         Resource = local.existing_brainstore_bucket_arns
       }],
       [{
-        Sid       = "AllowReadCodeBundles"
+        Sid       = "AllowReadAndDeleteCodeBundles"
         Effect    = "Allow"
-        Action    = ["s3:GetObject", "s3:ListBucket"]
+        Action    = ["s3:GetObject", "s3:ListBucket", "s3:DeleteObject"]
         Resource  = local.code_bundle_bucket_arns
         Condition = local.bucket_account_condition
       }],
+      local.brainstore_attachment_delete_statements,
     )
   })
 

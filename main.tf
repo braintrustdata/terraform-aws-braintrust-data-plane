@@ -283,9 +283,8 @@ locals {
     local.main_vpc_private_subnet_3_id,
   ]
 
-  # Optional caller-provided attachment bucket. The module never creates, owns,
-  # or modifies the bucket; it only derives the name for the ATTACHMENT_BUCKET
-  # env var and grants the API roles access. Null when the feature is disabled.
+  # Optional caller-provided attachment bucket for ATTACHMENT_BUCKET, with IAM
+  # access for the API and object deletion for Brainstore.
   attachment_s3_bucket_arn         = var.existing_attachment_s3_bucket_arn
   attachment_s3_bucket_kms_key_arn = var.existing_attachment_s3_bucket_kms_key_arn
   attachment_s3_bucket_name        = var.existing_attachment_s3_bucket_arn != null ? split(":::", var.existing_attachment_s3_bucket_arn)[1] : null
