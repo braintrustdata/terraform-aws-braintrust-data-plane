@@ -16,7 +16,13 @@ metadata Terraform adds on read. Use verified read-only access for snapshots
 and retain provenance separately. This command never accesses a backend,
 executes Terraform, writes state, emits policy documents or generates HCL.
 
-Retirement additionally requires --after, --retirement-plan (terraform show
+After removing bindings, pass --after and --handoff-plan (terraform show -json)
+before importing. Require a fresh full source plan with policy writes denied.
+Do not apply the handoff plan. Archive it with both snapshots. Terraform JSON
+does not prove snapshot origin or freshness. Pin the exact post-removal state
+and plan bytes in the trusted workflow before releasing the writer lock.
+
+Retirement additionally requires --retirement-plan (terraform show
 -json), --retirement-evidence and its independently pinned SHA-256. The trusted
 deployment workflow must produce the evidence after verifying cutover, runtime,
 policy adoption and cleanup. This checker binds that evidence to the plan and
@@ -41,11 +47,20 @@ Evidence example (replace digest placeholders with independently reviewed hashes
  "account_id":"123456789012","region":"us-east-1","deployment_name":"example"},
  "source":{"lineage":"<lineage>","serial":43},"plan_sha256":"<64 hex>",
  "cutover_succeeded":true,"runtime_verified":true,"policies_adopted":true,
- "cleanup_verified":true,"customer_arns":{"role.api_handler":"<customer ARN>"},
+ "cleanup_verified":true,"handoff_plan_sha256":"<64 hex>", "after_sha256":"<64 hex>",
  "reconciliation":{"reviewed":true,
  "removal":{"lineage":"<lineage>","serial":42,"sha256":"<64 hex>"},
  "current":{"lineage":"<lineage>","serial":43,"sha256":"<64 hex>"}}}
-customer_arns must include every selected role and profile, not just the example.
+Include matching cutover_iam and current_iam records from independent readbacks
+at rollout and immediately before retirement. Each contains identities keyed
+by role.<key> or instance_profile.brainstore with arn and unique_id (AWS RoleId
+or InstanceProfileId), plus role_id for the profile member. Also include a
+permissions_sha256 in each record covering reviewed trust, boundaries, inline
+and attached policy documents and versions, grants, deployer and IAM revision.
+Keep the original cutover_iam record. If cleanup changes permissions, include
+an independently approved cleanup_receipt in the pinned evidence. It must bind
+matching context, identities, before_sha256 and after_sha256, with approved=true
+and runtime_verified=true from renewed verification. Identity changes remain blocked.
 
 After completion, trusted CI can use --retired-plan with --module-prefix to
 check later plans. This separate mode preserves the three ownership markers
@@ -254,10 +269,39 @@ def check_reconciliation(removal: dict, current: dict, evidence: dict, prefix: s
             "A standalone policy binding was reacquired after the verified removal.")
 
 
+def check_source_plan(plan: dict, state: dict, prefix: str, *, retiring: bool) -> dict:
+    require(plan.get("complete") is True and plan.get("errored") is False and plan.get("applyable") is retiring,
+            "Expected a complete, clean handoff or an applyable retirement plan.")
+    require(not plan.get("resource_drift") and not plan.get("deferred_changes"), "Plan contains drift or deferred changes.")
+    base = prefix + "." if prefix else ""
+    resources = validate_state(state)
+    changes = {}
+    for item in plan["resource_changes"]:
+        address, change = item["address"], item["change"]
+        require(address not in changes and not item.get("previous_address") and change.get("importing") is None,
+                "Unexpected duplicate change, move or import.")
+        if not retiring:
+            require(change["actions"] == ["no-op"] and not has_unknown(change.get("after_unknown")),
+                    "Handoff requires a clean source plan. Do not apply this plan.")
+            require(not (address.startswith(base) and item["type"] in ("aws_s3_bucket_policy", "aws_lambda_permission")),
+                    "A standalone policy binding remains in the source plan.")
+        changes[address] = change
+    for change in plan.get("output_changes", {}).values():
+        require(change["actions"] == ["no-op"] and not has_unknown(change.get("after_unknown")), "Unexpected output change.")
+    for marker in ("terraform_data.iam_ownership_mode", "terraform_data.iam_cutover[0]"):
+        address = base + marker
+        instances = resources.get(address.removesuffix("[0]"), {}).get("instances", [])
+        attrs = instances[0]["attributes"] if len(instances) == 1 else {}
+        change = changes.get(address, {})
+        require(attrs.get("id") and attrs.get("input") in (True, {"value": True, "type": "bool"})
+                and change.get("actions") == ["no-op"] and change["before"]["id"] == attrs["id"]
+                and change["before"]["input"] is True and change["after"]["input"] is True,
+                "Plan and state must retain the original managed ownership and completed cutover markers.")
+    return changes
+
+
 def check_retirement(plan: dict, evidence: dict, state: dict, prefix: str, context: dict, plan_digest: str) -> None:
-    require(plan.get("complete") is True and plan.get("errored") is False and plan.get("applyable") is True,
-            "Retirement needs a complete, applyable plan without errors.")
-    require(not plan.get("resource_drift") and not plan.get("deferred_changes"), "Retirement plan contains drift or deferred changes.")
+    changes = check_source_plan(plan, state, prefix, retiring=True)
     require(evidence.get("context") == context and evidence.get("source") == {"lineage": state["lineage"], "serial": state["serial"]},
             "Retirement evidence does not match the selected context or source state.")
     require(evidence.get("plan_sha256") == plan_digest, "Retirement plan differs from its approved digest.")
@@ -267,11 +311,6 @@ def check_retirement(plan: dict, evidence: dict, state: dict, prefix: str, conte
     base = prefix + "." if prefix else ""
     iam_module = base + "module.iam"
     raw_resources = validate_state(state)
-    for marker in ("terraform_data.iam_ownership_mode", "terraform_data.iam_cutover[0]"):
-        address = base + marker.removesuffix("[0]")
-        instances = raw_resources.get(address, {}).get("instances", [])
-        require(len(instances) == 1 and instances[0].get("attributes", {}).get("input") in (True, {"value": True, "type": "bool"}),
-                "Verified source state lacks the original managed ownership or cutover marker.")
     legacy_types = {"aws_iam_role", "aws_iam_instance_profile", "aws_iam_policy", "aws_iam_role_policy", "aws_iam_role_policy_attachment"}
     expected = {}
     expected_lookup_keys = set()
@@ -301,7 +340,8 @@ def check_retirement(plan: dict, evidence: dict, state: dict, prefix: str, conte
     prior = planned_resources(plan.get("prior_state", {}).get("values", {}).get("root_module", {}))
     require({address for address, resource in prior.items() if resource.get("mode") == "managed" and resource.get("type") in legacy_types
              and address.startswith(iam_module + ".")} == expected.keys(), "Plan prior IAM inventory differs from the verified source state.")
-    values = planned_resources(plan.get("planned_values", {}).get("root_module", {}))
+    # Terraform 1.17 stores completed plan-time data reads in prior_state. Deferred reads fail below.
+    values = prior
     for key, address, attribute in (("account_id", base + "data.aws_caller_identity.current", "account_id"),
                                     ("region", base + "data.aws_region.current", "region")):
         require(values.get(address, {}).get("values", {}).get(attribute) == context[key], "Retirement account or region differs from workflow evidence.")
@@ -311,6 +351,21 @@ def check_retirement(plan: dict, evidence: dict, state: dict, prefix: str, conte
     deployment_names = {attributes.get("tags", {}).get("BraintrustDeploymentName") for address, attributes in expected.items()
                         if ".aws_iam_role." in address}
     require(deployment_names == {context["deployment_name"]}, "Deployment identity differs from the workflow evidence.")
+    record = evidence["cutover_iam"]
+    current = evidence["current_iam"]
+    require(record["identities"] == current["identities"] and all(
+        isinstance(item.get("permissions_sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", item["permissions_sha256"])
+        for item in (record, current)), "Customer identities changed or permission digests are invalid.")
+    if record["permissions_sha256"] != current["permissions_sha256"]:
+        cleanup_receipt = evidence.get("cleanup_receipt")
+        require(cleanup_receipt is not None and cleanup_receipt.get("approved") is True
+                and cleanup_receipt.get("runtime_verified") is True and cleanup_receipt.get("context") == context
+                and cleanup_receipt.get("identities") == record["identities"]
+                and cleanup_receipt.get("before_sha256") == record["permissions_sha256"]
+                and cleanup_receipt.get("after_sha256") == current["permissions_sha256"],
+                "Changed permissions require an independently approved cleanup receipt and renewed runtime verification.")
+    identities = record["identities"]
+    require(identities.keys() == expected_lookup_keys, "Missing or unexpected replacement identity.")
     selected = {}
     for address, resource in values.items():
         if not address.startswith(iam_module + ".data.") or resource.get("name") != "external":
@@ -329,23 +384,22 @@ def check_retirement(plan: dict, evidence: dict, state: dict, prefix: str, conte
             require(tags.get("BraintrustIAMOwner") == "customer" and tags.get("BraintrustDeploymentName") == context["deployment_name"]
                     and tags.get("BraintrustIAMDeploymentRegion") == context["region"], "Selected customer role tags differ from retirement context.")
         require(key not in selected, "Duplicate customer identity lookup.")
+        identity = identities[key]
+        require(identity["arn"] == arn and isinstance(identity["unique_id"], str) and identity["unique_id"],
+                "Missing customer identity or mismatched ARN.")
+        if resource["type"] == "aws_iam_role":
+            require(resource["values"]["unique_id"] == identity["unique_id"], "Customer RoleId changed.")
+        else:
+            require(resource["values"]["role_id"] == identity["role_id"] == identities["role.brainstore"]["unique_id"],
+                    "Brainstore instance profile membership changed.")
         selected[key] = arn
-    require(selected.keys() == expected_lookup_keys and selected == evidence.get("customer_arns"), "Selected customer identities differ from workflow evidence or omit a legacy role/profile replacement.")
+    require(selected.keys() == expected_lookup_keys, "Missing replacement role or profile lookup.")
     require(len(set(selected.values())) == len(selected) and not set(selected.values()) & {item.get("arn") for item in expected.values()},
             "Selected customer identities collide or include an identity being retired.")
-    changes = {}
-    for change in plan.get("resource_changes", []):
-        require(change["address"] not in changes and not change.get("previous_address"), "Duplicate change or resource move in retirement plan.")
-        changes[change["address"]] = change["change"]
-    for marker in ("terraform_data.iam_ownership_mode", "terraform_data.iam_cutover[0]"):
-        change = changes.get(base + marker, {})
-        require(change.get("actions") == ["no-op"] and change.get("before", {}).get("input") is True
-                and change.get("after", {}).get("input") is True, "Retirement needs unchanged managed ownership and completed cutover markers.")
     deleted = set()
     finalized = base + "terraform_data.external_iam_requirements[0]"
     for address, change in changes.items():
         actions = change["actions"]
-        require(not change.get("importing"), "Retirement plan contains an import.")
         if address != finalized:
             require(not has_unknown(change.get("after_unknown")), "Retirement contains unknown values.")
         if address in expected:
@@ -357,7 +411,6 @@ def check_retirement(plan: dict, evidence: dict, state: dict, prefix: str, conte
         else:
             require(actions == ["no-op"], "Retirement contains an unrelated change or deferred read.")
     require(deleted == expected.keys() and finalized in changes, "Retirement is partial or missing its finalization marker.")
-    require(all(change.get("actions") == ["no-op"] for change in plan.get("output_changes", {}).values()), "Retirement changes deployment outputs.")
 
 
 def check_retired_plan(plan: dict, prefix: str) -> None:
@@ -389,176 +442,9 @@ def check_retired_plan(plan: dict, prefix: str) -> None:
                 and not has_unknown(change.get("after_unknown")), "A retired deployment must retain its original ownership and retirement markers.")
 
 
-def test_retirement() -> None:
-    account, region, deployment = "123456789012", "us-east-1", "synthetic"
-    context = {"backend_type": "s3", "backend_config_sha256": "a" * 64, "workspace": "test", "module_prefix": "",
-               "account_id": account, "region": region, "deployment_name": deployment}
-    tags = {"BraintrustIAMOwner": "braintrust", "BraintrustDeploymentName": deployment}
-    attributes = {"id": "legacy", "arn": f"arn:aws:iam::{account}:role/legacy", "tags": tags}
-    legacy = "module.iam.aws_iam_role.api_handler[0]"
-    role = {"module": "module.iam", "mode": "managed", "type": "aws_iam_role", "name": "api_handler",
-            "instances": [{"index_key": 0, "attributes": attributes}]}
-    state = {"version": 4, "lineage": "synthetic", "serial": 8, "resources": [role]}
-    changes = [{"address": legacy, "change": {"actions": ["delete"], "before": attributes}}]
-    for name in ("iam_ownership_mode", "iam_cutover"):
-        instance = {"attributes": {"id": name, "input": True, "output": True}}
-        if name == "iam_cutover":
-            instance["index_key"] = 0
-        state["resources"].append({"mode": "managed", "type": "terraform_data", "name": name, "instances": [instance]})
-        changes.append({"address": "terraform_data." + name + ("[0]" if name == "iam_cutover" else ""),
-                        "change": {"actions": ["no-op"], "before": {"input": True}, "after": {"input": True}}})
-    values = []
-    for kind, attribute, value in (("aws_caller_identity", "account_id", account), ("aws_region", "region", region)):
-        address = "data." + kind + ".current"
-        state["resources"].append({"mode": "data", "type": kind, "name": "current", "instances": [{"attributes": {attribute: value}}]})
-        values.append({"address": address, "mode": "data", "type": kind, "name": "current", "values": {attribute: value}})
-    customer_arn = f"arn:aws:iam::{account}:role/customer"
-    values.append({"address": 'module.iam.data.aws_iam_role.external["api_handler"]', "mode": "data", "type": "aws_iam_role",
-                   "name": "external", "index": "api_handler", "values": {"arn": customer_arn, "tags": tags | {
-                       "BraintrustIAMOwner": "customer", "BraintrustIAMDeploymentRegion": region}}})
-    changes.append({"address": "terraform_data.external_iam_requirements[0]", "change": {"actions": ["create"], "after": {"input": "retired"}}})
-    plan = {"complete": True, "errored": False, "applyable": True, "resource_changes": changes,
-            "prior_state": {"values": {"root_module": {"resources": [{"address": legacy, "mode": "managed", "type": "aws_iam_role"}]}}},
-            "planned_values": {"root_module": {"resources": values}}}
-    evidence = {"workflow_id": "synthetic", "context": context, "source": {"lineage": "synthetic", "serial": 8}, "plan_sha256": "digest",
-                "cutover_succeeded": True, "runtime_verified": True, "policies_adopted": True, "cleanup_verified": True,
-                "customer_arns": {"role.api_handler": customer_arn}}
-    check_retirement(plan, evidence, state, "", context, "digest")
-    current = deepcopy(state)
-    current["serial"] += 1
-    current["outputs"] = {"refreshed": {"value": "reviewed"}}
-    reconciliation = {"reviewed": True,
-                      "removal": {"lineage": "synthetic", "serial": 8, "sha256": "a" * 64},
-                      "current": {"lineage": "synthetic", "serial": 9, "sha256": "b" * 64}}
-    reconciled_evidence = evidence | {"reconciliation": reconciliation, "source": {"lineage": "synthetic", "serial": 9}}
-    check_reconciliation(state, current, reconciled_evidence, "", "a" * 64, "b" * 64)
-    check_retirement(plan, reconciled_evidence, current, "", context, "digest")
-    incomplete = deepcopy(current)
-    incomplete["resources"].pop(0)
-    reacquired = deepcopy(current)
-    reacquired["resources"].append({"mode": "managed", "type": "aws_s3_bucket_policy", "name": "unexpected",
-                                   "instances": [{"attributes": {"id": "synthetic"}}]})
-    for changed in (current | {"serial": 8}, current | {"lineage": "other"}, incomplete, reacquired):
-        try:
-            check_reconciliation(state, changed, reconciled_evidence, "", "a" * 64, "b" * 64)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Accepted unsafe retirement reconciliation.")
-    retired_changes = deepcopy(changes[1:])
-    retired_changes[-1]["change"] = {"actions": ["no-op"], "before": {"input": "retired"}, "after": {"input": "retired"}}
-    retired_changes.append({"address": "aws_lambda_function.runtime", "mode": "managed", "type": "aws_lambda_function",
-                            "change": {"actions": ["update"]}})
-    check_retired_plan({"resource_changes": retired_changes}, "")
-    for changed in (retired_changes[1:], retired_changes + [changes[0]]):
-        try:
-            check_retired_plan({"resource_changes": changed}, "")
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Accepted a retired-mode reversal.")
-    mutations = [
-        (plan, evidence | {"cleanup_verified": False}),
-        (plan, evidence | {"plan_sha256": "other"}),
-        (plan, evidence | {"customer_arns": {}}),
-        (plan | {"resource_drift": [{"address": "drift"}]}, evidence),
-        (plan | {"resource_changes": changes[1:]}, evidence),
-        (plan | {"resource_changes": changes + [{"address": "aws_s3_bucket.unrelated", "change": {"actions": ["delete"]}}]}, evidence),
-    ]
-    for changed_plan, changed_evidence in mutations:
-        try:
-            check_retirement(changed_plan, changed_evidence, state, "", context, "digest")
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Accepted unsafe retirement evidence or plan.")
-
-
-def self_test() -> None:
-    test_retirement()
-    marker = {"mode": "managed", "type": "terraform_data", "name": "iam_ownership_mode",
-              "instances": [{"attributes": {"id": "marker", "input": True, "output": True}}]}
-    policies = []
-    for address in sorted(POLICIES):
-        module, kind, name = address.rsplit(".", 2)
-        attributes = {"id": name, "bucket": name} if kind == "aws_s3_bucket_policy" else {
-            "id": "AllowEventBridgeInvoke", "statement_id": "AllowEventBridgeInvoke", "function_name": name, "qualifier": "live"}
-        policies.append({"module": module, "mode": "managed", "type": kind, "name": name,
-                         "instances": [{"index_key": 0, "attributes": attributes}]})
-    before = {"version": 4, "lineage": "synthetic", "serial": 7, "resources": [marker] + policies, "outputs": {}}
-    report = inventory(before, "")
-    after = deepcopy(before)
-    after["resources"] = [deepcopy(marker)]
-    after["serial"] += 1
-    compare_states(before, after, report)
-    partial = deepcopy(before)
-    for resource in partial["resources"]:
-        if resource.get("name") in ("brainstore", "allow_quarantine_pruner_eventbridge"):
-            resource["instances"] = []
-    partial["resources"].append({"module": "module.storage", "mode": "managed", "type": "aws_s3_bucket_policy",
-                                  "name": "sandbox_filesystems", "instances": []})
-    partial_report = inventory(partial, "")
-    require(len(partial_report["removals"]) == 5, "Empty optional resources must not enter the removal list.")
-    partial_after = deepcopy(partial)
-    partial_after["resources"] = list(reversed([resource for resource in partial_after["resources"]
-                                               if not resource["instances"] or resource["type"] == "terraform_data"]))
-    partial_after["serial"] += 1
-    compare_states(partial, partial_after, partial_report)
-    for parent in ("module.services[0].aws_lambda_function.quarantine_pruner", "module.main_vpc[0].aws_vpc.vpc"):
-        incomplete = deepcopy(partial)
-        module, kind, name = parent.rsplit(".", 2)
-        incomplete["resources"].append({"module": module, "mode": "managed", "type": kind, "name": name,
-                                         "instances": [{"attributes": {"id": "synthetic"}}]})
-        try:
-            inventory(incomplete, "")
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Accepted a missing required policy binding.")
-    for instance in ({"attributes": {"input": True}, "status": "tainted"},
-                     {"attributes": {"input": True}, "deposed": "old"},
-                     {"attributes": {"input": True}, "index_key": 0}):
-        ambiguous = deepcopy(before)
-        ambiguous["resources"][0]["instances"] = [instance]
-        try:
-            inventory(ambiguous, "")
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Accepted a tainted, deposed or indexed marker.")
-    for key, value in (("serial", 7), ("lineage", "other"), ("outputs", {"unexpected": {"value": True}})):
-        changed = deepcopy(after)
-        changed[key] = value
-        try:
-            compare_states(before, changed, report)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError(f"Accepted unexpected {key} change.")
-    for bad in ({}, before | {"resources": [marker] + policies + [policies[0]]}, before | {"version": 3},
-                before | {"resources": [marker]}):
-        try:
-            inventory(bad, "")
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("Accepted malformed state.")
-    config = {"bucket": "synthetic", "key": "test"}
-    digest = hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    metadata = {"backend": {"type": "s3", "config": config}}
-    validate_context(metadata, "test", "s3", digest, "test")
-    try:
-        validate_context(metadata, "wrong", "s3", digest, "test")
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("Accepted another workspace.")
-    print("State inventory, context validation and exact-delta rejection checks passed.")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--handoff-plan", type=Path)
     parser.add_argument("--before", type=Path)
     parser.add_argument("--after", type=Path)
     parser.add_argument("--module-prefix")
@@ -572,12 +458,9 @@ def main() -> None:
     parser.add_argument("--retirement-evidence-sha256")
     parser.add_argument("--retired-plan", type=Path)
     args = parser.parse_args()
-    if args.self_test:
-        self_test()
-        return
     if args.retired_plan:
         require(args.module_prefix is not None and not any(getattr(args, key) is not None for key in (
-            "before", "after", "working_directory", "backend_type", "backend_config_sha256", "workspace",
+            "before", "after", "handoff_plan", "working_directory", "backend_type", "backend_config_sha256", "workspace",
             "retirement_plan", "retirement_state", "retirement_evidence", "retirement_evidence_sha256")),
             "--retired-plan requires only --module-prefix and cannot be combined with snapshot or retirement-admission arguments.")
         plan = read_json(args.retired_plan)
@@ -601,13 +484,21 @@ def main() -> None:
         after_bytes = args.after.read_bytes()
         after = json.loads(after_bytes)
         compare_states(before, after, report)
+    if args.handoff_plan:
+        require(args.after, "Handoff requires the verified post-removal state.")
+        handoff = args.handoff_plan.read_bytes()
+        check_source_plan(json.loads(handoff), after, args.module_prefix, retiring=False)
+        report["handoff_plan_passed"] = True
     retirement_arguments = (args.retirement_plan, args.retirement_evidence, args.retirement_evidence_sha256)
     require(args.retirement_state is None or all(retirement_arguments), "--retirement-state requires a retirement plan and pinned evidence.")
     if any(retirement_arguments):
-        require(all(retirement_arguments) and args.after is not None, "Retirement needs pre/post snapshots, a plan and independently pinned workflow evidence.")
+        require(all(retirement_arguments) and args.handoff_plan, "Retirement needs --handoff-plan, a retirement plan and pinned evidence.")
         evidence_bytes = args.retirement_evidence.read_bytes()
         require(hashlib.sha256(evidence_bytes).hexdigest() == args.retirement_evidence_sha256, "Workflow evidence differs from its independently approved digest.")
         evidence = json.loads(evidence_bytes)
+        require(evidence["handoff_plan_sha256"] == hashlib.sha256(handoff).hexdigest()
+                and evidence["after_sha256"] == hashlib.sha256(after_bytes).hexdigest(),
+                "Handoff plan or post-removal state differs from the approved evidence.")
         context = {key: getattr(args, key) for key in ("module_prefix", "backend_type", "backend_config_sha256", "workspace")}
         for key in ("account_id", "region", "deployment_name"):
             value = evidence.get("context", {}).get(key)

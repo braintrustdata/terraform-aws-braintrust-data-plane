@@ -2761,7 +2761,7 @@ variable "iam_migration_phase" {
   description = <<-EOT
     Leave null for normal deployments. Keep create_iam = true until retirement.
     validate checks customer IAM while workloads use managed roles. cutover switches workloads to customer IAM and stops configuring inline KMS and S3 endpoint policies.
-    handoff also stops managing S3 bucket policies and Lambda permissions. Never apply with those bindings still in state. Review them with scripts/check-iam-migration-state, remove only the reviewed bindings from state and require a clean plan before import.
+    handoff stops managing S3 bucket policies and Lambda permissions. Pause writers and deny policy mutations. Use scripts/check-iam-migration-state to inventory bindings, remove only the reviewed bindings from state, then verify the snapshots and a fresh saved plan with --handoff-plan before importing. Never apply a handoff plan.
     After removing bindings, use handoff_rollback to restore managed workloads without reclaiming policies. Returning to validate, cutover or null would re-enable policy management.
     retired requires create_iam = false. Keep both settings permanently. Before applying, use scripts/check-iam-migration-state to verify the saved retirement plan against the successful cutover, runtime checks and policy adoption. A Terraform checkpoint alone cannot authorize deletion.
     After retirement, the deployment pipeline must enforce the minimum module version and run the helper's --retired-plan check on every deployment. Terraform alone cannot reject a return to managed IAM when both settings are removed.
