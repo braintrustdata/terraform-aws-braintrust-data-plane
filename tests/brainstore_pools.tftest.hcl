@@ -70,10 +70,15 @@ run "task_definitions_use_container_port_4000_and_no_plaintext_secrets" {
     source = "./modules/brainstore-pools"
   }
 
+  variables {
+    ecs_backlog_namespace = "Braintrust/bt-test/ECSReaders"
+  }
+
   assert {
     condition = alltrue([
       for task_definition in aws_ecs_task_definition.brainstore_reader :
       task_definition.network_mode == "host"
+      && { for e in jsondecode(task_definition.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_STATSD_ENDPOINT"] == "127.0.0.1:8135"
       && jsondecode(task_definition.container_definitions)[0].name == "brainstore"
       && jsondecode(task_definition.container_definitions)[0].portMappings == [{ containerPort = 4000, hostPort = 4000, protocol = "tcp" }]
     ])

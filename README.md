@@ -196,6 +196,19 @@ Private mode serves the data plane through an internal API ALB instead of CloudF
 See the [private data plane example](examples/braintrust-data-plane-private/) for requirements, configuration, and deployment steps.
 We still recommend a public dataplane for ease of deployment however a private one is fully supported as long as all prerequisites are met. 
 
+### Dedicated writer autoscaling
+
+Dedicated EC2 writers have a fixed count by default. To use the count as a minimum, set a higher maximum and a backlog threshold (default 0.6 uncompacted segments per permit).
+
+```hcl
+brainstore_writer_instance_count      = 2
+brainstore_writer_backlog_autoscaling = { max_capacity = 16, scale_out_threshold = 0.6 }
+```
+
+Two of three five-minute periods above the threshold add 25% capacity (at least one writer). Scale-in removes one writer at most every 15 minutes after projected load on the remaining writers stays below two thirds of the threshold for 15 minutes and desired capacity has not increased for two hours. Missing recent backlog or capacity data blocks scaling.
+
+Changing reporting rolls hosts. Keep the current count as the floor until CloudWatch shows backlog and permit metrics. Hosts use loopback port 8135 for StatsD. ECS readers publish to `Braintrust/<deployment_name>/ECSReaders`. To disable scaling, restore the desired fixed count and remove `brainstore_writer_backlog_autoscaling` together.
+
 ### Automation writers
 
 Set `brainstore_automation_writer_min_capacity` and `brainstore_automation_writer_max_capacity` to size the dedicated automation writer pool. Both must be positive integers. Enabled pools use a private NLB; otherwise, automation queries use the normal writer endpoint.
