@@ -1072,7 +1072,7 @@ variable "create_loop_runtime_microvm" {
 variable "sandbox_worker_instance_types" {
   type        = list(string)
   default     = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
-  description = "Sandbox worker instance types with local NVMe and nested virtualization (c8id, m8id or r8id), in EKS launch priority order. Availability depends on region and AZ; for example, eu-west-1 offers m8id and r8id but not c8id."
+  description = "Sandbox worker instance types with local NVMe and nested virtualization (c8id, m8id, r8id or i7i), in EKS launch priority order. Availability depends on region and AZ; for example, eu-west-1 offers m8id and r8id but not c8id. Where none of c8id, m8id or r8id is available, use i7i instead."
 }
 
 variable "sandbox_checkpoint_retention_days" {
