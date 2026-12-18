@@ -275,9 +275,6 @@ module "braintrust-data-plane" {
   #     valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:native-inference-AbCdEf"
   #   }
   # ]
-  # braintrust_api_extra_env_vars_by_service = {
-  #   ingest = { WEB_CONCURRENCY = "4" }
-  # }
   # braintrust_api_extra_secrets = [
   #   {
   #     name      = "LAUNCHDARKLY_SDK_KEY"
@@ -294,6 +291,8 @@ module "braintrust-data-plane" {
   #   MigrateDatabaseFunction  = {}
   #   QuarantineWarmupFunction = {}
   #   AutomationCron           = {}
+  #   # Optional per-service API ECS overrides, applied on top of braintrust_api_extra_env_vars.
+  #   # braintrust-api-ingest    = { WEB_CONCURRENCY = "4" }
   # }
 
 

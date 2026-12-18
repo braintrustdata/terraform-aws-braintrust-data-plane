@@ -804,10 +804,8 @@ variable "extra_env_vars" {
   validation {
     condition = length(setintersection(keys(merge(
       var.extra_env_vars,
-      var.extra_env_vars_by_service.foreground,
-      var.extra_env_vars_by_service.ingest,
-      var.extra_env_vars_by_service.background,
       var.managed_env_vars,
+      values(var.extra_env_vars_by_service)...
       )), toset([
       "BRAINSTORE_LICENSE_KEY",
       "NATIVE_INFERENCE_SECRET_KEY",
@@ -824,14 +822,19 @@ variable "extra_env_vars" {
 }
 
 variable "extra_env_vars_by_service" {
-  description = "Extra non-secret environment variables for each API ECS service. Service-specific values override shared extra variables. Use extra_secrets for Secrets Manager ARNs."
-  type = object({
-    foreground = optional(map(string), {})
-    ingest     = optional(map(string), {})
-    background = optional(map(string), {})
-  })
-  default  = {}
-  nullable = false
+  description = "Extra non-secret environment variables keyed by API ECS service name (braintrust-api, braintrust-api-ingest, braintrust-api-background). Service-specific values override extra_env_vars. Use extra_secrets for Secrets Manager ARNs."
+  type        = map(map(string))
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition = length(setsubtract(keys(var.extra_env_vars_by_service), [
+      "braintrust-api",
+      "braintrust-api-ingest",
+      "braintrust-api-background",
+    ])) == 0
+    error_message = "extra_env_vars_by_service keys must be braintrust-api, braintrust-api-ingest, or braintrust-api-background."
+  }
 }
 
 variable "managed_env_vars" {

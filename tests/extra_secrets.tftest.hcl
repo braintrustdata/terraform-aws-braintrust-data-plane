@@ -116,12 +116,17 @@ run "root_rejects_secret_in_api_service_env" {
     braintrust_org_name    = "test-org"
     primary_org_name       = "test-org"
     brainstore_license_key = "test-license"
-    braintrust_api_extra_env_vars_by_service = {
-      ingest = { PG_URL = "should-fail-validation" }
+    service_extra_env_vars = {
+      CatchupETL               = {}
+      BillingCron              = {}
+      MigrateDatabaseFunction  = {}
+      QuarantineWarmupFunction = {}
+      AutomationCron           = {}
+      braintrust-api-ingest    = { PG_URL = "should-fail-validation" }
     }
   }
 
-  expect_failures = [var.braintrust_api_extra_env_vars]
+  expect_failures = [var.service_extra_env_vars]
 }
 
 run "extra_secrets_rejects_owned_name" {

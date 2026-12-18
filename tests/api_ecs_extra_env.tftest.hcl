@@ -120,9 +120,9 @@ run "api_ecs_extra_env_and_secrets" {
       TEST_ROLE   = "shared"
     }
     extra_env_vars_by_service = {
-      foreground = { TEST_ROLE = "foreground" }
-      ingest     = { TEST_ROLE = "ingest", WEB_CONCURRENCY = "4", GATEWAY_URL = "http://ingest.example.com" }
-      background = { TEST_ROLE = "background" }
+      "braintrust-api"            = { TEST_ROLE = "foreground" }
+      "braintrust-api-ingest"     = { TEST_ROLE = "ingest", WEB_CONCURRENCY = "4", GATEWAY_URL = "http://ingest.example.com" }
+      "braintrust-api-background" = { TEST_ROLE = "background" }
     }
     managed_env_vars = {
       GATEWAY_URL = "http://gateway.example.com"
@@ -171,9 +171,25 @@ run "api_ecs_rejects_secret_in_service_env" {
 
   variables {
     extra_env_vars_by_service = {
-      ingest = { PG_URL = "should-fail-validation" }
+      "braintrust-api-ingest" = { PG_URL = "should-fail-validation" }
     }
   }
 
   expect_failures = [var.extra_env_vars]
+}
+
+run "api_ecs_rejects_unknown_service_key" {
+  command = plan
+
+  module {
+    source = "./modules/api-ecs"
+  }
+
+  variables {
+    extra_env_vars_by_service = {
+      ingest = { WEB_CONCURRENCY = "4" }
+    }
+  }
+
+  expect_failures = [var.extra_env_vars_by_service]
 }
