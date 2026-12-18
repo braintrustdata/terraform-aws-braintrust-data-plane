@@ -338,6 +338,10 @@ to its environment-based trust list. When using the managed signer with a verifi
 Secrets Manager, the API combines both keys at container startup. ECS continues
 to load the existing verifier from its original Secret reference.
 
+The [external EKS example](examples/braintrust-data-plane-external-eks-quarantine)
+provisions the signing identity and Secret during cluster setup, before Helm uses
+the default signer.
+
 Forwarded built-in inference usage requires a specific `braintrust_org_name` or a nonempty
 `allowed_org_ids` list. Pinned API and Gateway images must support signed usage.
 
