@@ -8,6 +8,13 @@ locals {
   brainstore_role_custom_ca_bundle_kms_key         = local.create_brainstore_ec2 ? local.custom_ca_bundle_kms_key_arn : null
   brainstore_role_function_keyring_secret_arn      = local.create_brainstore_ec2 ? local.function_secret_keys_secret_arn : null
   brainstore_role_service_token_keyring_secret_arn = local.create_brainstore_ec2 ? local.service_token_secret_keys_secret_arn : null
+
+  brainstore_attachment_delete_statements = local.existing_attachment_s3_bucket_arn == null ? [] : [{
+    Sid      = "AllowDeleteAttachments"
+    Effect   = "Allow"
+    Action   = "s3:DeleteObject"
+    Resource = "${local.existing_attachment_s3_bucket_arn}/*"
+  }]
 }
 
 resource "aws_iam_role" "brainstore" {
@@ -136,7 +143,7 @@ resource "aws_iam_role_policy" "brainstore_s3_access" {
 
   policy = local.is_standalone_call ? local.customer_brainstore_s3_access_policy : jsonencode({ # nosemgrep
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid    = "AllowReadWriteBuckets"
         Effect = "Allow"
@@ -155,18 +162,19 @@ resource "aws_iam_role_policy" "brainstore_s3_access" {
         ]
       },
       {
-        Sid    = "AllowReadCodeBundles"
+        Sid    = "AllowReadAndDeleteCodeBundles"
         Effect = "Allow"
         Action = [
           "s3:GetObject",
-          "s3:ListBucket"
+          "s3:ListBucket",
+          "s3:DeleteObject"
         ]
         Resource = [
           var.created_resources.code_bundle_s3_bucket_arn,
           "${var.created_resources.code_bundle_s3_bucket_arn}/*"
         ]
-      }
-    ]
+      },
+    ], local.brainstore_attachment_delete_statements)
   })
 }
 

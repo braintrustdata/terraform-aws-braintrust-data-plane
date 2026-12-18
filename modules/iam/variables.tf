@@ -378,7 +378,7 @@ variable "existing_brainstore_s3_bucket_kms_key_arn" {
 
 variable "existing_attachment_s3_bucket_arn" {
   type        = string
-  description = "Optional ARN of a caller-provided attachment S3 bucket. The shared API role gets access to the bucket and its objects."
+  description = "Optional ARN of a caller-provided attachment S3 bucket. The shared API role gets access to the bucket and its objects. The Brainstore role can delete its objects."
   default     = null
 }
 
