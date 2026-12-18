@@ -435,6 +435,7 @@ module "redis" {
   existing_redis_host          = var.existing_redis_host
   existing_redis_port          = var.existing_redis_port
   use_redis_replication_group  = var.use_redis_replication_group
+  redis_engine                 = var.redis_engine
   redis_instance_type          = var.redis_instance_type
   redis_version                = var.redis_version
   apply_immediately            = var.redis_apply_immediately
