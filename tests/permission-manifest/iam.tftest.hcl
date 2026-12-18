@@ -223,6 +223,11 @@ override_data {
   values = { json = "{\"ManifestDocument\":\"data.aws_iam_policy_document.ecs_task_assume_role\"}" }
 }
 
+override_data {
+  target = data.aws_iam_policy_document.gateway_task_bedrock_inference
+  values = { json = "{\"ManifestDocument\":\"data.aws_iam_policy_document.gateway_task_bedrock_inference\"}" }
+}
+
 # The baseline: the managed call with ECS ingress and every optional feature on.
 run "iam_managed_ecs_mode" {
   command = apply
@@ -243,6 +248,7 @@ run "iam_managed_ecs_mode" {
     diagnostics_transcript_log_group_name      = "/braintrust-byoc/bt-manifest/diagnostics"
     custom_ca_bundle_secret_arn                = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:custom-ca-bundle-AbCdEf"
     custom_ca_bundle_kms_key_arn               = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000002"
+    database_credentials_kms_key_arn           = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000009"
     existing_attachment_s3_bucket_arn          = "arn:aws-manifest:s3:::existing-attachment-bucket"
     existing_attachment_s3_bucket_kms_key_arn  = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000005"
     external_attachment_s3_bucket_arns         = ["arn:aws-manifest:s3:::external-attachment-bucket"]
@@ -251,6 +257,7 @@ run "iam_managed_ecs_mode" {
     brainstore_additional_policy_arns          = ["arn:aws-manifest:iam::123456789012:policy/brainstore-additional"]
     s3_export_assume_role_arns                 = ["arn:aws:iam::210987654321:role/braintrust-export"]
     ai_gateway_bedrock_assume_role_arns        = ["arn:aws:iam::210987654321:role/braintrust-bedrock"]
+    ai_gateway_bedrock_inference_profiles      = { "arn:aws-manifest:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-5-5" = ["arn:aws-manifest:bedrock:us-east-1::foundation-model/anthropic.claude-opus-5-5", "arn:aws-manifest:bedrock:us-west-2::foundation-model/anthropic.claude-opus-5-5"] }
     ai_gateway_usage_signing_key               = { arn = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000007" }
     braintrust_api_extra_secrets               = [{ name = "API_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:api-extra-AbCdEf:token::" }]
     ai_gateway_extra_secrets                   = [{ name = "GATEWAY_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:gateway-extra-AbCdEf" }]
@@ -293,6 +300,7 @@ run "iam_managed_without_assume_role_lists" {
     diagnostics_transcript_log_group_name      = "/braintrust-byoc/bt-manifest/diagnostics"
     custom_ca_bundle_secret_arn                = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:custom-ca-bundle-AbCdEf"
     custom_ca_bundle_kms_key_arn               = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000002"
+    database_credentials_kms_key_arn           = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000009"
     existing_attachment_s3_bucket_arn          = "arn:aws-manifest:s3:::existing-attachment-bucket"
     existing_attachment_s3_bucket_kms_key_arn  = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000005"
     external_attachment_s3_bucket_arns         = ["arn:aws-manifest:s3:::external-attachment-bucket"]
@@ -337,6 +345,7 @@ run "iam_managed_caller_resources" {
     diagnostics_transcript_log_group_name      = "/braintrust-byoc/bt-manifest/diagnostics"
     custom_ca_bundle_secret_arn                = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:custom-ca-bundle-AbCdEf"
     custom_ca_bundle_kms_key_arn               = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000002"
+    database_credentials_kms_key_arn           = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000009"
     existing_attachment_s3_bucket_arn          = "arn:aws-manifest:s3:::existing-attachment-bucket"
     existing_attachment_s3_bucket_kms_key_arn  = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000005"
     external_attachment_s3_bucket_arns         = ["arn:aws-manifest:s3:::external-attachment-bucket"]
@@ -385,6 +394,7 @@ run "iam_managed_external_eks" {
     diagnostics_transcript_log_group_name      = "/braintrust-byoc/bt-manifest/diagnostics"
     custom_ca_bundle_secret_arn                = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:custom-ca-bundle-AbCdEf"
     custom_ca_bundle_kms_key_arn               = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000002"
+    database_credentials_kms_key_arn           = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000009"
     existing_attachment_s3_bucket_arn          = "arn:aws-manifest:s3:::existing-attachment-bucket"
     existing_attachment_s3_bucket_kms_key_arn  = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000005"
     external_attachment_s3_bucket_arns         = ["arn:aws-manifest:s3:::external-attachment-bucket"]
@@ -460,6 +470,7 @@ run "iam_standalone_module_resources" {
     diagnostics_transcript_log_group_name      = "/braintrust-byoc/bt-manifest/diagnostics"
     custom_ca_bundle_secret_arn                = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:custom-ca-bundle-AbCdEf"
     custom_ca_bundle_kms_key_arn               = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000002"
+    database_credentials_kms_key_arn           = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000009"
     existing_attachment_s3_bucket_arn          = "arn:aws-manifest:s3:::existing-attachment-bucket"
     existing_attachment_s3_bucket_kms_key_arn  = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000005"
     external_attachment_s3_bucket_arns         = ["arn:aws-manifest:s3:::external-attachment-bucket"]
@@ -494,6 +505,7 @@ run "iam_standalone_caller_resources" {
     diagnostics_transcript_log_group_name      = "/braintrust-byoc/bt-manifest/diagnostics"
     custom_ca_bundle_secret_arn                = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:custom-ca-bundle-AbCdEf"
     custom_ca_bundle_kms_key_arn               = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000002"
+    database_credentials_kms_key_arn           = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000009"
     existing_attachment_s3_bucket_arn          = "arn:aws-manifest:s3:::existing-attachment-bucket"
     existing_attachment_s3_bucket_kms_key_arn  = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000005"
     external_attachment_s3_bucket_arns         = ["arn:aws-manifest:s3:::external-attachment-bucket"]

@@ -224,6 +224,41 @@ run "tags_remote_support_role_and_instance_profile_with_braintrust_owner" {
     ])
     error_message = "The support role, bastion role and bastion instance profile must keep unrelated caller tags."
   }
+
+  assert {
+    condition = (
+      !strcontains(aws_instance.bastion[0].user_data, "TPL_DATABASE_PORT")
+      && strcontains(aws_instance.bastion[0].user_data, "export PG_URL=postgres://$DB_USERNAME:$DB_PASSWORD@$TPL_DATABASE_HOST/postgres\n")
+    )
+    error_message = "Port 5432 must keep the bastion user data that an existing shell-access instance already has."
+  }
+}
+
+run "bastion_user_data_includes_a_nondefault_database_port" {
+  command = plan
+  module { source = "./modules/remote-support" }
+
+  variables {
+    deployment_name                        = "bt-test"
+    vpc_id                                 = "vpc-12345678"
+    public_subnet_ids                      = ["subnet-11111111"]
+    private_subnet_ids                     = ["subnet-22222222", "subnet-33333333"]
+    database_host                          = "db.example.internal"
+    database_port                          = 5433
+    database_secret_arn                    = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database"
+    redis_url_secret_arn                   = "arn:aws:secretsmanager:us-east-1:123456789012:secret:redis"
+    redis_url_secret_version_id            = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    kms_key_arn                            = "arn:aws:kms:us-east-1:123456789012:key/test"
+    enable_braintrust_support_shell_access = true
+  }
+
+  assert {
+    condition = (
+      strcontains(aws_instance.bastion[0].user_data, "TPL_DATABASE_PORT=\"5433\"\n")
+      && strcontains(aws_instance.bastion[0].user_data, "export PG_URL=postgres://$DB_USERNAME:$DB_PASSWORD@$TPL_DATABASE_HOST:$TPL_DATABASE_PORT/postgres\n")
+    )
+    error_message = "A database port other than 5432 must be in the bastion user data so the client can connect."
+  }
 }
 
 run "tags_loop_runtime_ecs_roles_with_braintrust_owner" {
