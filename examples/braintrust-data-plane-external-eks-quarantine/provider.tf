@@ -17,3 +17,10 @@ provider "aws" {
   #   }
   # }
 }
+
+provider "kubernetes" {
+  alias = "gateway_signing"
+
+  # Keep the connection available when clearing the cluster ARN removes the Secret.
+  config_path = var.eks_kubeconfig_path == null ? null : pathexpand(var.eks_kubeconfig_path)
+}
