@@ -536,14 +536,45 @@ The default workers use `c8id` instances with nested virtualization and local
 NVMe storage. EKS tries the configured types in order, and the default starts
 with `c8id.2xlarge`; the larger sizes are capacity fallbacks. Regions without
 `c8id`, such as eu-west-1, can set `sandbox_worker_instance_types` to `m8id` or
-`r8id` sizes, which have the same features. This adds EKS, EC2 and interface endpoint costs. Filesystem
-checkpoints use a dedicated private S3 bucket owned by deployment storage. The
-bucket exists only while Loop and `create_sandbox_service` are on; Lambda
-MicroVMs do not use it. It has no force-delete setting, so removing the fleet
-or Loop fails while the bucket holds checkpoints until they are explicitly removed.
-`sandbox_checkpoint_retention_days` defaults to 14 and expires checkpoint objects
-without expiring shared base-image chunks. Expired checkpoints start fresh
-sandboxes. Drain workers before removing the fleet.
+`r8id` sizes, which have the same features. This adds EKS, EC2 and interface endpoint costs.
+
+By default, Sandbox Service stores filesystem checkpoints in a dedicated private
+S3 bucket that the module creates when Loop and `create_sandbox_service` are on.
+Lambda MicroVMs do not use it. The default lifecycle rule expires checkpoints
+after 14 days (`sandbox_checkpoint_retention_days`) and keeps shared base-image
+chunks. Expired checkpoints start fresh sandboxes. Drain workers before removing
+the fleet. S3 refuses to delete the bucket while it contains objects.
+
+To reuse a bucket this module has never managed, set
+`existing_sandbox_filesystems_bucket_arn`. If the ARN is unknown until apply,
+also set `create_sandbox_filesystems_bucket = false` so Terraform can plan the
+bucket resources. For example, when the caller creates the bucket in the same
+apply, pass these inputs in the data plane module block.
+
+```hcl
+create_sandbox_filesystems_bucket       = false
+existing_sandbox_filesystems_bucket_arn = aws_s3_bucket.checkpoints.arn
+```
+
+These settings can stay in place while Loop Runtime or Sandbox Service creation
+is disabled. The caller manages the bucket. To match the module defaults:
+
+- Expire only `sandbox-filesystems/sandbox-checkpoints-v1/` objects after 14 days.
+  Expiring all of `sandbox-filesystems/` also deletes shared base-image chunks.
+- Abort incomplete multipart uploads after one day across the bucket.
+- Enforce TLS with a bucket policy that denies requests with
+  `aws:SecureTransport = false`. Enable all four S3 Block Public Access settings
+  and use `BucketOwnerEnforced` object ownership.
+
+Leave `existing_sandbox_filesystems_bucket_kms_key_arn` unset for SSE-S3 or set
+it to the bucket's customer-managed KMS key ARN for SSE-KMS. Workers restore
+checkpoints using the full URI `s3://<bucket>/sandbox-filesystems`, so changing
+the bucket name changes the checkpoint store.
+
+**Do not switch a module-created bucket to caller ownership with these inputs.**
+Terraform plans to destroy the managed bucket and its configuration. Even if S3
+blocks deletion of a nonempty bucket, Terraform can remove its configuration first.
+
 For optional private operator access, set `sandbox_service_operator_role_arn`
 and authorize the operator host through `sandbox_service_authorized_security_groups`.
 Managed subnet ACLs admit operator hosts in the application subnets; callers
