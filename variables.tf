@@ -1094,13 +1094,8 @@ variable "create_sandbox_filesystems_bucket" {
 
 variable "existing_sandbox_filesystems_bucket_arn" {
   type        = string
-  description = "ARN of a Sandbox Service checkpoint bucket this module has never managed. Requires Loop Runtime and create_sandbox_service. The module then creates no checkpoint bucket and does not manage that bucket's encryption, ownership, policy, or lifecycle. Workers and the installer keep the URI s3://<bucket>/sandbox-filesystems; that URI is the checkpoint store identity. Setting this on a stack that already applied a module-created checkpoint bucket destroys that bucket. S3 refuses to delete a nonempty bucket, so the apply fails after the bucket's managed configuration is already gone."
+  description = "ARN of a Sandbox Service checkpoint bucket this module has never managed. Unused while Loop Runtime or Sandbox Service creation is disabled. The module then creates no checkpoint bucket and does not manage that bucket's encryption, ownership, policy, or lifecycle. Workers and the installer keep the URI s3://<bucket>/sandbox-filesystems; that URI is the checkpoint store identity. Setting this on a stack that already applied a module-created checkpoint bucket destroys that bucket. S3 refuses to delete a nonempty bucket, so the apply fails after the bucket's managed configuration is already gone."
   default     = null
-
-  validation {
-    condition     = var.existing_sandbox_filesystems_bucket_arn == null || (var.enable_loop_runtime && var.create_sandbox_service)
-    error_message = "existing_sandbox_filesystems_bucket_arn requires enable_loop_runtime and create_sandbox_service, because that is when Sandbox Service uses the bucket."
-  }
 
   validation {
     condition     = var.existing_sandbox_filesystems_bucket_arn == null ? true : can(regex("^arn:aws[a-zA-Z-]*:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.existing_sandbox_filesystems_bucket_arn))

@@ -455,7 +455,7 @@ module "storage" {
     ? var.create_sandbox_filesystems_bucket
     : var.existing_sandbox_filesystems_bucket_arn == null
   )
-  existing_sandbox_filesystems_bucket_arn        = var.existing_sandbox_filesystems_bucket_arn
+  existing_sandbox_filesystems_bucket_arn        = local.create_sandbox_service ? var.existing_sandbox_filesystems_bucket_arn : null
   sandbox_checkpoint_retention_days              = var.sandbox_checkpoint_retention_days
   brainstore_locks_s3_path                       = var.brainstore_locks_s3_path
   s3_additional_allowed_origins                  = var.s3_additional_allowed_origins

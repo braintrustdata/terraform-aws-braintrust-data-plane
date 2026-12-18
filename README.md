@@ -556,7 +556,16 @@ create_sandbox_filesystems_bucket       = false
 existing_sandbox_filesystems_bucket_arn = aws_s3_bucket.checkpoints.arn
 ```
 
-The caller manages encryption, ownership, policy and retention on that bucket.
+These settings can stay in place while Loop Runtime or Sandbox Service creation
+is disabled. The caller manages the bucket. To match the module defaults:
+
+- Expire only `sandbox-filesystems/sandbox-checkpoints-v1/` objects after 14 days.
+  Expiring all of `sandbox-filesystems/` also deletes shared base-image chunks.
+- Abort incomplete multipart uploads after one day across the bucket.
+- Enforce TLS with a bucket policy that denies requests with
+  `aws:SecureTransport = false`. Enable all four S3 Block Public Access settings
+  and use `BucketOwnerEnforced` object ownership.
+
 Leave `existing_sandbox_filesystems_bucket_kms_key_arn` unset for SSE-S3 or set
 it to the bucket's customer-managed KMS key ARN for SSE-KMS. Workers restore
 checkpoints using the full URI `s3://<bucket>/sandbox-filesystems`, so changing

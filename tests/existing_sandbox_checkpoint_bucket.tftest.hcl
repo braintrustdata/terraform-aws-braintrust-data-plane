@@ -88,3 +88,17 @@ run "rejects_conflicting_bucket_ownership" {
   }
   expect_failures = [var.create_sandbox_filesystems_bucket]
 }
+
+run "checkpoint_inputs_can_stay_set_with_loop_off" {
+  command = plan
+  variables {
+    enable_loop_runtime                             = false
+    create_sandbox_filesystems_bucket               = false
+    existing_sandbox_filesystems_bucket_arn         = "arn:aws:s3:::existing-sandbox-checkpoints"
+    existing_sandbox_filesystems_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/checkpoint-key"
+  }
+  assert {
+    condition     = output.sandbox_service_checkpoint_store == null && length(module.sandbox_service) == 0
+    error_message = "Checkpoint inputs must not activate Sandbox Service when Loop is off."
+  }
+}

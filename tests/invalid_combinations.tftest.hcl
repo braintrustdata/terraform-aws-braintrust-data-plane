@@ -122,18 +122,6 @@ run "rejects_checkpoint_kms_without_bucket" {
   ]
 }
 
-run "rejects_existing_checkpoint_bucket_without_sandbox_service" {
-  command = plan
-
-  variables {
-    existing_sandbox_filesystems_bucket_arn = "arn:aws:s3:::existing-sandbox-checkpoints"
-  }
-
-  expect_failures = [
-    var.existing_sandbox_filesystems_bucket_arn,
-  ]
-}
-
 run "rejects_invalid_cloudwatch_retention" {
   command = plan
 
