@@ -247,7 +247,7 @@ locals {
     external_attachment_s3_bucket_kms_key_arns = var.external_attachment_s3_bucket_kms_key_arns
     braintrust_api_extra_secret_arns           = local.braintrust_api_extra_secret_arns
     ai_gateway_extra_secret_arns               = local.ai_gateway_extra_secret_arns
-    brainstore_extra_secret_arns               = local.brainstore_extra_secret_arns
+    brainstore_extra_secret_arns               = local.create_brainstore_ec2 ? local.brainstore_extra_secret_arns : []
   }
 
   canonical_policy_booleans = { for name, value in local.policy_input_booleans : name => value == true }

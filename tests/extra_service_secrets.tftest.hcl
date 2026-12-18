@@ -316,6 +316,10 @@ run "external_eks_excludes_customer_brainstore_secret_grants" {
     condition     = !strcontains(aws_iam_role_policy.brainstore_secrets_access[0].policy, "example-AbCdEf")
     error_message = "External EKS must not grant access to EC2-only extra secrets."
   }
+  assert {
+    condition     = !contains(keys(output.policy_inputs), "brainstore_extra_secret_arns")
+    error_message = "External EKS must leave EC2-only extra secrets out of the IAM inputs hash."
+  }
 }
 
 run "external_eks_excludes_braintrust_brainstore_secret_grants" {
