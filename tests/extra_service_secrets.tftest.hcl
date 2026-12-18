@@ -296,3 +296,57 @@ run "brainstore_role_can_read_extra_secrets" {
     error_message = "A set brainstore_extra_secrets list must be part of the IAM config hash."
   }
 }
+
+run "external_eks_excludes_customer_brainstore_secret_grants" {
+  command = plan
+  module { source = "./modules/iam" }
+  variables {
+    deployment_name                  = "bt-test"
+    region                           = "us-east-1"
+    account_id                       = "123456789012"
+    iam_owner                        = "customer"
+    use_deployment_mode_external_eks = true
+    enable_eks_pod_identity          = true
+    brainstore_extra_secrets = [{
+      name      = "EXAMPLE_SDK_KEY"
+      valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:example-AbCdEf"
+    }]
+  }
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.brainstore_secrets_access[0].policy, "example-AbCdEf")
+    error_message = "External EKS must not grant access to EC2-only extra secrets."
+  }
+}
+
+run "external_eks_excludes_braintrust_brainstore_secret_grants" {
+  command = plan
+  module { source = "./modules/iam" }
+  variables {
+    deployment_name                  = "bt-test"
+    region                           = "us-east-1"
+    account_id                       = "123456789012"
+    iam_owner                        = "braintrust"
+    use_deployment_mode_external_eks = true
+    enable_eks_pod_identity          = true
+    brainstore_extra_secrets = [{
+      name      = "EXAMPLE_SDK_KEY"
+      valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:example-AbCdEf"
+    }]
+    created_resources = {
+      kms_key_arn                       = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000001"
+      database_secret_arn               = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/DatabaseSecret-AbCdEf"
+      database_url_secret_arn           = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/DatabaseUrl-AbCdEf"
+      function_tools_secret_arn         = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/FunctionToolsSecret-AbCdEf"
+      redis_url_secret_arn              = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/RedisUrl-AbCdEf"
+      brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/brainstore/license-key-AbCdEf"
+      brainstore_s3_bucket_arn          = "arn:aws:s3:::bt-test-brainstore-0"
+      code_bundle_s3_bucket_arn         = "arn:aws:s3:::bt-test-code-bundles-0"
+      lambda_responses_s3_bucket_arn    = "arn:aws:s3:::bt-test-lambda-responses-0"
+      quarantine_vpc_id                 = "vpc-0000000000000000a"
+    }
+  }
+  assert {
+    condition     = !strcontains(aws_iam_role_policy.brainstore_secrets_access[0].policy, "example-AbCdEf")
+    error_message = "External EKS must not grant access to EC2-only extra secrets."
+  }
+}

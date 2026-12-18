@@ -2570,7 +2570,7 @@ variable "brainstore_extra_env_vars" {
 }
 
 variable "brainstore_extra_secrets" {
-  description = "Extra secrets for Brainstore EC2 nodes and dedicated compute pools. Each entry is a name plus a Secrets Manager valueFrom ARN, optionally with :json-key:stage:version-id. Every EC2 role fetches them at boot into /etc/brainstore.env. Specify a version stage or a version ID, never both. Omit both to use AWSCURRENT. Dedicated compute pools pass valueFrom through to ECS. Burst readers use brainstore_burst_reader_extra_secrets. The secret must use the deployment KMS key or the default Secrets Manager key."
+  description = "Extra secrets for Brainstore EC2 nodes and dedicated compute pools. Each entry is a name plus a Secrets Manager valueFrom ARN, optionally with :json-key:stage:version-id. Every EC2 role fetches them at boot into /etc/brainstore.env. Specify a version stage or a version ID, never both. Omit both to use AWSCURRENT. EC2 accepts a single line or one JSON document. Multiline non-JSON values such as PEM files fail boot. Changing this list updates all four launch templates and rolls the fleets. Without a pinned version ID, rotation reaches nodes only at boot, so versions can differ during a rollout. Dedicated compute pools pass valueFrom through to ECS and inject the selected value verbatim. Burst readers use brainstore_burst_reader_extra_secrets. The secret must use the deployment KMS key or the default Secrets Manager key."
   type = list(object({
     name      = string
     valueFrom = string
