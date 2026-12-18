@@ -6,6 +6,12 @@
       "reason": "Give Gateway tasks private HTTPS access to regional KMS in the managed VPC."
     },
     {
+      "address": "module\\.main_vpc\\[0\\]\\.aws_vpc_security_group_ingress_rule\\.kms_endpoint_https\\[\"API\"\\]",
+      "actions": ["create"],
+      "runs": ["plans_working_tree_with_optional_iam_inputs"],
+      "reason": "Preserve API ECS Exec session decryption as private DNS directs KMS calls to the new endpoint."
+    },
+    {
       "address": "module\\.iam\\.aws_kms_key\\.gateway_usage\\[0\\]",
       "actions": ["create"],
       "reason": "Create the dedicated Gateway usage signing key."

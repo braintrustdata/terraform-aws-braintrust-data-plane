@@ -49,6 +49,33 @@ run "ai_gateway_plans" {
     condition     = length(module.api_ecs) == 1
     error_message = "standard deployments should still create api_ecs alongside the gateway"
   }
+
+  assert {
+    condition     = toset(keys(local.main_vpc_kms_authorized_security_groups)) == toset(["Gateway"])
+    error_message = "The default managed KMS endpoint must admit only Gateway tasks."
+  }
+}
+
+run "api_exec_uses_the_private_kms_endpoint" {
+  command = plan
+
+  variables {
+    api_ecs_enable_execute_command = true
+  }
+
+  override_resource {
+    target          = module.services_common.aws_security_group.api
+    override_during = plan
+    values          = { id = "sg-0abcdef0123456789" }
+  }
+
+  assert {
+    condition = (
+      toset(keys(local.main_vpc_kms_authorized_security_groups)) == toset(["Gateway", "API"]) &&
+      local.main_vpc_kms_authorized_security_groups["API"] == "sg-0abcdef0123456789"
+    )
+    error_message = "API tasks must be able to decrypt their ECS Exec sessions through the managed KMS endpoint."
+  }
 }
 
 run "all_private_paths" {

@@ -329,9 +329,9 @@ Terraform provisions the Gateway's KMS signing key and configures the API to tru
 With external IAM, the standalone IAM stack provisions the signer. The data-plane stack
 reads its public key with `kms:GetPublicKey`. Gateway tasks need HTTPS access to regional KMS.
 The managed main VPC provides a KMS interface endpoint with private DNS and HTTPS
-access from the Gateway task security group and from Loop tasks when a sandbox CA
-key is configured. In an existing VPC, the caller provides KMS access for these
-tasks.
+access from Gateway tasks. API and Loop tasks can reach the endpoint when ECS
+Exec is enabled for their service. Loop tasks also get access when a sandbox CA
+key is configured. In an existing VPC, the caller provides KMS access for these tasks.
 
 An existing signer keeps signing. Each API service adds the managed public key
 to its environment-based trust list. When using the managed signer with a verifier in
