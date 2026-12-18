@@ -4,6 +4,7 @@ For the latest guidance, always refer to the official Braintrust documentation:
 
 - [Self-hosting overview](https://docs.braintrust.dev/admin/self-hosting)
 - [Protected Diagnostics transcripts](docs/diagnostics-transcripts.md)
+- [Customer-managed IAM](docs/customer-managed-iam.md)
 - [Upgrade your deployment](https://docs.braintrust.dev/admin/self-hosting/upgrade/routine)
 - [Data Plane 2.0 upgrade guide](https://docs.braintrust.dev/admin/self-hosting/upgrade/v2)
 
@@ -48,15 +49,15 @@ A `moved` block keeps an existing invocation at its new address, so this upgrade
 
 ## Who creates the IAM roles?
 
-By default the module creates every IAM role, policy and instance profile through `modules/iam`. If your security team creates IAM separately, set `create_iam = false` on a **new** stack. The module then looks the roles up by name, or by an ARN in `existing_iam`, and creates no IAM, no S3 bucket policy and no Lambda permission. Your security team runs `modules/iam` on its own with `iam_owner = "customer"`, in the same account and region, to create them.
+By default the module creates every IAM role, policy and instance profile through `modules/iam`. If your security team creates IAM separately, set `create_iam = false` on a **new** stack, or move an existing stack over with the [migration](docs/customer-managed-iam.md#migrate-an-existing-stack). The module then looks the roles up by name, or by an ARN in `existing_iam`, and creates no IAM, no S3 bucket policy and no Lambda permission. Your security team runs `modules/iam` on its own with `iam_owner = "customer"`, in the same account and region, to create them.
 
 ```hcl
 create_iam = false
 ```
 
-The plan fails unless every role it looks up carries `BraintrustIAMOwner = customer`. Those roles must also carry the region and a hash of the policy-shaping inputs that your security team's `modules/iam` call set, and both have to match this stack, so the two calls can't drift apart without a plan failure. `terraform_data.iam_ownership_mode` then fails any later plan that changes `create_iam`, because a flip would plan to destroy every role. External mode rejects several features and inputs, which [MIGRATION_V8.md](MIGRATION_V8.md#what-external-mode-rejects) lists in full.
+The plan fails unless every role it looks up carries `BraintrustIAMOwner = customer`. Those roles must also carry the region and a hash of the policy-shaping inputs that your security team's `modules/iam` call set, and both have to match this stack, so the two calls can't drift apart without a plan failure. `terraform_data.iam_ownership_mode` then fails any later plan that changes `create_iam`, because a flip would plan to destroy every role. The migration switches it only at its last step. External mode rejects several features and inputs, which the [customer-managed IAM guide](docs/customer-managed-iam.md#what-external-mode-rejects) lists in full.
 
-The [external IAM example](examples/braintrust-data-plane-external-iam) shows the configuration, and [MIGRATION_V8.md](MIGRATION_V8.md#external-iam-mode-create_iam--false) covers the checks, names, security's standalone call, teardown and what goes wrong if you retag a module-managed role.
+The [external IAM example](examples/braintrust-data-plane-external-iam) shows the configuration, and the [customer-managed IAM guide](docs/customer-managed-iam.md) covers the checks, names, security's standalone call, the migration, teardown and what goes wrong if you retag a module-managed role.
 
 ### What does the IAM permission manifest list?
 
@@ -196,6 +197,19 @@ Private mode serves the data plane through an internal API ALB instead of CloudF
 See the [private data plane example](examples/braintrust-data-plane-private/) for requirements, configuration, and deployment steps.
 We still recommend a public dataplane for ease of deployment however a private one is fully supported as long as all prerequisites are met. 
 
+### Dedicated writer autoscaling
+
+Dedicated EC2 writers have a fixed count by default. To use the count as a minimum, set a higher maximum and a backlog threshold (default 0.6 uncompacted segments per permit).
+
+```hcl
+brainstore_writer_instance_count      = 2
+brainstore_writer_backlog_autoscaling = { max_capacity = 16, scale_out_threshold = 0.6 }
+```
+
+Two of three five-minute periods above the threshold add 25% capacity (at least one writer). Scale-in removes one writer at most every 15 minutes after projected load on the remaining writers stays below two thirds of the threshold for 15 minutes and desired capacity has not increased for two hours. Missing recent backlog or capacity data blocks scaling.
+
+Changing reporting rolls hosts. Keep the current count as the floor until CloudWatch shows backlog and permit metrics. Hosts use loopback port 8135 for StatsD. ECS readers publish to `Braintrust/<deployment_name>/ECSReaders`. To disable scaling, restore the desired fixed count and remove `brainstore_writer_backlog_autoscaling` together.
+
 ### Automation writers
 
 Set `brainstore_automation_writer_min_capacity` and `brainstore_automation_writer_max_capacity` to size the dedicated automation writer pool. Both must be positive integers. Enabled pools use a private NLB; otherwise, automation queries use the normal writer endpoint.
@@ -333,8 +347,8 @@ access from the Gateway task security group and from Loop tasks when a sandbox C
 key is configured. In an existing VPC, the caller provides KMS access for these
 tasks.
 
-An existing signer keeps signing. The API adds the managed public key to its
-environment-based trust list. When using the managed signer with a verifier in
+An existing signer keeps signing. Each API service adds the managed public key
+to its environment-based trust list. When using the managed signer with a verifier in
 Secrets Manager, the API combines both keys at container startup. ECS continues
 to load the existing verifier from its original Secret reference.
 

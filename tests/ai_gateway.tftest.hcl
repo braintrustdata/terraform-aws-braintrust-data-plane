@@ -82,9 +82,10 @@ run "retains_an_existing_signer_and_adds_trust_for_the_default_key" {
   assert {
     condition = (
       local.gateway_usage_signing_key.arn == var.ai_gateway_usage_signing_key.arn &&
-      local.gateway_usage_api_env_vars.GATEWAY_USAGE_SIGNING_PUBLIC_KEY == "existing-public-key,managed-public-key"
+      local.gateway_usage_verifier.managed_public_key == "managed-public-key" &&
+      !local.gateway_usage_verifier.uses_managed_signer
     )
-    error_message = "The Gateway must keep signing with the existing key while the API trusts both keys."
+    error_message = "The Gateway must keep signing with the existing key while passing the managed public key to the API."
   }
 }
 

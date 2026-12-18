@@ -107,46 +107,9 @@ run "standard_gateway_defaults" {
   assert {
     condition = (
       length(data.aws_kms_public_key.gateway_usage) == 1
-      && contains(keys(local.gateway_usage_api_env_vars), "GATEWAY_USAGE_SIGNING_PUBLIC_KEY")
+      && local.gateway_usage_verifier.uses_managed_signer
     )
     error_message = "The standard Gateway must use a dedicated, tagged KMS signing key and give the API its public key."
-  }
-}
-
-run "retains_an_existing_api_verifier_secret_in_ecs" {
-  command = plan
-
-  variables {
-    use_deployment_mode_external_eks = false
-    braintrust_api_extra_secrets = [{
-      name      = "GATEWAY_USAGE_SIGNING_PUBLIC_KEY"
-      valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:hosted-gateway-public-key"
-    }]
-  }
-
-  override_resource {
-    target          = module.iam.aws_kms_key.gateway_usage[0]
-    override_during = plan
-    values          = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001" }
-  }
-
-  override_data {
-    target          = data.aws_kms_public_key.gateway_usage[0]
-    override_during = plan
-    values = {
-      arn        = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001"
-      public_key = "managed-public-key"
-    }
-  }
-
-  assert {
-    condition = (
-      length(data.aws_kms_public_key.gateway_usage) == 1 &&
-      length(local.gateway_usage_api_env_vars) == 0 &&
-      local.gateway_usage_uses_managed_signer &&
-      local.gateway_usage_signing_key.arn == "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001"
-    )
-    error_message = "The default signer must activate while the existing verifier is loaded through Secrets Manager."
   }
 }
 

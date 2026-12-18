@@ -131,6 +131,7 @@ module "braintrust-data-plane" {
   # Recommended Graviton instance type with 32GB of memory
   brainstore_writer_instance_count = 1
   brainstore_writer_instance_type  = "m8gd.8xlarge"
+  # brainstore_writer_backlog_autoscaling = { max_capacity = 8, scale_out_threshold = 0.6 }
 
   # Automation writers are optional. Enable only when instructed by Braintrust.
   brainstore_automation_writer_instance_count = 0
@@ -303,6 +304,8 @@ module "braintrust-data-plane" {
   #     valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:launchdarkly-XyZ123"
   #   }
   # ]
+  # loop_runtime_extra_secrets and brainstore_extra_secrets use the same
+  # list of name and valueFrom pairs shown above.
   # brainstore_extra_env_vars = {}
   #
   # brainstore_extra_env_vars_writer = {}
@@ -313,6 +316,10 @@ module "braintrust-data-plane" {
   #   MigrateDatabaseFunction  = {}
   #   QuarantineWarmupFunction = {}
   #   AutomationCron           = {}
+  #   # Optional per-service API ECS overrides, applied on top of braintrust_api_extra_env_vars.
+  #   braintrust-api            = {}
+  #   braintrust-api-ingest     = {}
+  #   braintrust-api-background = {}
   # }
 
 

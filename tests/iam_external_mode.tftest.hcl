@@ -178,7 +178,7 @@ run "plans_external_mode_without_iam_writers" {
   assert {
     condition = (
       data.aws_kms_public_key.gateway_usage[0].key_id == "alias/braintrust/${var.deployment_name}/gateway-usage"
-      && local.gateway_usage_api_env_vars.GATEWAY_USAGE_SIGNING_PUBLIC_KEY == "security-managed-public-key"
+      && local.gateway_usage_verifier.managed_public_key == "security-managed-public-key"
     )
     error_message = "External IAM must look up the security stack's key and configure its ARN and public key together."
   }
@@ -342,6 +342,14 @@ run "rejects_brainstore_dedicated_compute_in_external_mode" {
 
   variables {
     enable_brainstore_dedicated_compute = true
+  }
+
+  override_data {
+    target = module.brainstore_pools[0].data.http.pool_deployment_artifact
+    values = {
+      status_code   = 200
+      response_body = "lambda/BrainstorePoolDeployment/versions/a1b2c3d4e5f6.zip"
+    }
   }
 
   expect_failures = [terraform_data.external_iam_requirements]
@@ -749,7 +757,7 @@ run "reports_only_ownership_failure_for_braintrust_role" {
   expect_failures = [data.aws_iam_role.external["api_handler"]]
 }
 
-# The standalone call in MIGRATION_V8.md sets every shared feature gate, and the
+# The standalone call in docs/customer-managed-iam.md sets every shared feature gate, and the
 # external IAM example sets the same values. Both hash like a root external call on
 # the root defaults with the same supplied VPC, which is the hash that this file's
 # lookups carry.
@@ -900,9 +908,9 @@ run "applies_a_managed_stack_with_the_ownership_marker" {
     condition = (
       data.aws_kms_public_key.gateway_usage[0].arn == "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001"
       && data.aws_kms_public_key.gateway_usage[0].key_id == data.aws_kms_public_key.gateway_usage[0].arn
-      && local.gateway_usage_api_env_vars.GATEWAY_USAGE_SIGNING_PUBLIC_KEY == "existing-public-key,managed-public-key"
+      && local.gateway_usage_verifier.managed_public_key == "managed-public-key"
     )
-    error_message = "The API trust list must include the public key for the Gateway signer and retain existing public keys."
+    error_message = "The API must receive the public key for the Gateway signer."
   }
 }
 

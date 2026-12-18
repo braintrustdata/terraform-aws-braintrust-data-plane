@@ -71,5 +71,5 @@ ECS_RESERVED_MEMORY=$ECS_RESERVED_MEMORY_MIB
 ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=true
 EOF
 
-systemctl enable ecs
+${backlog_agent}systemctl enable ecs
 systemctl start ecs --no-block

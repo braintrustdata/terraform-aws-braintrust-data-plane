@@ -77,6 +77,7 @@ locals {
     } : {},
     local.default_otlp_env_vars,
     var.extra_env_vars,
+    var.ecs_backlog_namespace != null ? { BRAINSTORE_STATSD_ENDPOINT = "127.0.0.1:8135" } : {},
     var.internal_observability_enabled ? module.datadog_agent_telemetry.otlp_env_vars : {},
   )
 

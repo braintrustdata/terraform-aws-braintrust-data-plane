@@ -48,6 +48,7 @@ module "dataplane" {
   diagnostics_transcript_log_group_name      = "transcripts-${terraform_data.caller_resource.id}"
   braintrust_api_extra_secrets               = [{ name = "API_EXTRA", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:api-${terraform_data.caller_resource.id}" }]
   ai_gateway_extra_secrets                   = [{ name = "GATEWAY_EXTRA", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:gateway-${terraform_data.caller_resource.id}" }]
+  brainstore_extra_secrets                   = [{ name = "BRAINSTORE_EXTRA", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:brainstore-${terraform_data.caller_resource.id}" }]
   ai_gateway_usage_signing_key               = { arn = "arn:aws:kms:us-east-1:123456789012:key/signing-${terraform_data.caller_resource.id}" }
   function_secret_keys                       = { secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-keyring-${terraform_data.caller_resource.id}" }
   service_token_secret_keys                  = { secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-${terraform_data.caller_resource.id}" }
