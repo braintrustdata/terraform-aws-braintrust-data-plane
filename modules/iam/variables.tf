@@ -514,13 +514,16 @@ variable "brainstore_extra_secrets" {
 }
 
 variable "ai_gateway_usage_signing_key" {
-  description = "Existing KMS signing key the Gateway task role may continue to use alongside the key this module creates."
-  type        = object({ arn = string })
-  default     = null
+  description = "Optional KMS key the gateway task role may sign usage credentials with."
+  type = object({
+    arn = string
+  })
+  default = null
 
+  # The policy's count tests whether the object is set, so an empty ARN would create a policy with no resource.
   validation {
-    condition     = var.ai_gateway_usage_signing_key == null || try(trimspace(var.ai_gateway_usage_signing_key.arn) != "", false)
-    error_message = "ai_gateway_usage_signing_key.arn must be nonempty when the signing key is set."
+    condition     = var.ai_gateway_usage_signing_key == null || try(var.ai_gateway_usage_signing_key.arn != "", true)
+    error_message = "ai_gateway_usage_signing_key.arn can't be an empty string. Leave ai_gateway_usage_signing_key unset (null) when there's no signing key."
   }
 }
 

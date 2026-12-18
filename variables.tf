@@ -872,14 +872,11 @@ variable "ai_gateway_alb_drop_invalid_header_fields" {
 }
 
 variable "ai_gateway_usage_signing_key" {
-  description = "Existing KMS signing key for Gateway usage credentials. When set, the Gateway continues to use this key. The module also provisions its own signing key. Keep the existing key's public key in the API verifier configuration."
-  type        = object({ arn = string })
-  default     = null
-
-  validation {
-    condition     = var.ai_gateway_usage_signing_key == null || try(trimspace(var.ai_gateway_usage_signing_key.arn) != "", false)
-    error_message = "ai_gateway_usage_signing_key.arn must be nonempty when the signing key is set."
-  }
+  description = "Existing KMS signing key for Gateway usage. The API trusts both keys. Omit to sign with the deployment key."
+  type = object({
+    arn = string
+  })
+  default = null
 }
 
 variable "ai_gateway_extra_env_vars" {

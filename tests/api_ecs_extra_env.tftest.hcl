@@ -133,7 +133,7 @@ run "api_ecs_extra_env_and_secrets" {
     managed_env_vars = {
       GATEWAY_URL = "http://gateway.example.com"
     }
-    gateway_usage_verifier = { managed_public_key = "managed-public-key", uses_managed_signer = true }
+    gateway_usage_public_keys = ["managed-public-key"]
     extra_secrets = [
       {
         name      = "LAUNCHDARKLY_SDK_KEY"
@@ -189,7 +189,7 @@ run "api_ecs_preserves_a_secret_backed_gateway_verifier" {
   module { source = "./modules/api-ecs" }
 
   variables {
-    gateway_usage_verifier = { managed_public_key = "managed-public-key", uses_managed_signer = true }
+    gateway_usage_public_keys = ["managed-public-key"]
     extra_secrets = [{
       name      = "GATEWAY_USAGE_SIGNING_PUBLIC_KEY"
       valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:hosted-gateway-public-key:verifier::"
@@ -200,7 +200,7 @@ run "api_ecs_preserves_a_secret_backed_gateway_verifier" {
     condition = alltrue([
       for task in [aws_ecs_task_definition.braintrust_api, aws_ecs_task_definition.braintrust_api_ingest, aws_ecs_task_definition.braintrust_api_background] :
       contains(one([for c in jsondecode(task.container_definitions) : c.secrets if c.name == "api"]), var.extra_secrets[0]) &&
-      contains(one([for c in jsondecode(task.container_definitions) : c.entryPoint if c.name == "api"]), var.gateway_usage_verifier.managed_public_key)
+      contains(one([for c in jsondecode(task.container_definitions) : c.entryPoint if c.name == "api"]), one(var.gateway_usage_public_keys))
     ])
     error_message = "Each API pool must load the existing verifier from its original secret and combine it with the managed key at startup."
   }

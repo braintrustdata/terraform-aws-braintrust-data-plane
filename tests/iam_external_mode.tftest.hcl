@@ -48,13 +48,7 @@ mock_provider "aws" {
     defaults = { arn = "arn:aws:iam::123456789012:role/mock" }
   }
   mock_resource "aws_kms_key" {
-    defaults = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000" }
-  }
-  mock_data "aws_kms_public_key" {
-    defaults = {
-      arn        = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000123"
-      public_key = "security-managed-public-key"
-    }
+    defaults = { arn = "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-4abc-8def-123456789012" }
   }
   mock_resource "aws_lambda_function" {
     defaults = {
@@ -174,14 +168,6 @@ override_data {
 
 run "plans_external_mode_without_iam_writers" {
   command = plan
-
-  assert {
-    condition = (
-      data.aws_kms_public_key.gateway_usage[0].key_id == "alias/braintrust/${var.deployment_name}/gateway-usage"
-      && local.gateway_usage_verifier.managed_public_key == "security-managed-public-key"
-    )
-    error_message = "External IAM must look up the security stack's key and configure its ARN and public key together."
-  }
 
   assert {
     condition     = terraform_data.iam_ownership_mode.input == false
@@ -881,36 +867,12 @@ run "applies_a_managed_stack_with_the_ownership_marker" {
   state_key = "marked_managed"
 
   variables {
-    create_iam                    = true
-    ai_gateway_extra_env_vars     = {}
-    braintrust_api_extra_env_vars = { GATEWAY_USAGE_SIGNING_PUBLIC_KEY = "existing-public-key" }
-  }
-
-  override_resource {
-    target = module.iam.aws_kms_key.gateway_usage[0]
-    values = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001" }
-  }
-
-  override_data {
-    target = data.aws_kms_public_key.gateway_usage[0]
-    values = {
-      arn        = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001"
-      public_key = "managed-public-key"
-    }
+    create_iam = true
   }
 
   assert {
     condition     = terraform_data.iam_ownership_mode.output == true
     error_message = "A managed stack must record create_iam = true in the ownership marker."
-  }
-
-  assert {
-    condition = (
-      data.aws_kms_public_key.gateway_usage[0].arn == "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001"
-      && data.aws_kms_public_key.gateway_usage[0].key_id == data.aws_kms_public_key.gateway_usage[0].arn
-      && local.gateway_usage_verifier.managed_public_key == "managed-public-key"
-    )
-    error_message = "The API must receive the public key for the Gateway signer."
   }
 }
 

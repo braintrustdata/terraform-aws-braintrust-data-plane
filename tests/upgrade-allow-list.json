@@ -12,36 +12,26 @@
       "reason": "Preserve API ECS Exec session decryption as private DNS directs KMS calls to the new endpoint."
     },
     {
-      "address": "module\\.iam\\.aws_kms_key\\.gateway_usage\\[0\\]",
-      "actions": ["create"],
-      "reason": "Create the dedicated Gateway usage signing key."
-    },
-    {
-      "address": "data\\.aws_kms_public_key\\.gateway_usage\\[0\\]",
-      "actions": ["read"],
-      "reason": "Read the public key after the signing key is created."
-    },
-    {
-      "address": "output\\.gateway_managed_usage_signing_key",
-      "actions": ["create"],
-      "reason": "Expose the provisioned signer for a later cutover."
-    },
-    {
-      "address": "module\\.iam\\.aws_iam_role_policy\\.gateway_task_usage_signing\\[0\\]",
-      "actions": ["create"],
-      "reason": "Grant the Gateway task role permission to sign with the new key."
+      "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
+      "actions": ["update"],
+      "changed_attributes": ["container_definitions"],
+      "reason": "Trust the Gateway signing key in every API pool."
     },
     {
       "address": "module\\.gateway_ecs\\[0\\]\\.aws_ecs_task_definition\\.gateway",
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],
-      "reason": "Configure the Gateway container to sign its usage writes."
+      "reason": "Sign usage with the deployment key."
     },
     {
-      "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
-      "actions": ["update"],
-      "changed_attributes": ["container_definitions"],
-      "reason": "Configure API containers to verify the Gateway usage credential."
+      "address": "module\\.gateway_usage_signing\\[0\\]\\.aws_kms_key\\.gateway_usage",
+      "actions": ["create"],
+      "reason": "Create a dedicated signing key for Gateway usage."
+    },
+    {
+      "address": "module\\.gateway_usage_signing\\[0\\]\\.data\\.aws_kms_public_key\\.gateway_usage",
+      "actions": ["read"],
+      "reason": "Read the new public key for API verification."
     }
   ]
 }

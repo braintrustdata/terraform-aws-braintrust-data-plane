@@ -1,15 +1,5 @@
 # Mocked providers only: even apply runs create no AWS resources. The managed
 # VPC outputs are fixed so subnet lookups can verify both ownership paths.
-override_resource {
-  target = module.iam.aws_kms_key.gateway_usage[0]
-  values = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001" }
-}
-
-override_data {
-  target = data.aws_kms_public_key.gateway_usage[0]
-  values = { public_key = "managed-public-key" }
-}
-
 mock_provider "aws" {
   source = "./tests/mocks/aws"
   mock_data "aws_partition" {
@@ -81,11 +71,6 @@ override_module {
     private_subnet_2_id = "subnet-22222222222222222"
     private_subnet_3_id = "subnet-33333333333333333"
     public_subnet_1_id  = "subnet-77777777777777777"
-    kms_client_private_subnet_ids = [
-      "subnet-11111111111111111",
-      "subnet-22222222222222222",
-      "subnet-33333333333333333",
-    ]
   }
 }
 override_module {

@@ -37,7 +37,7 @@ resource "aws_iam_role_policy" "gateway_task_execution_custom_ca_bundle_secret" 
   # knows such a string isn't null even while its value is unknown. A direct reference such as
   # aws_secretsmanager_secret.ca.arn isn't known to be non-null, and neither is "${aws_secretsmanager_secret.ca.arn}",
   # which is the same reference. Either fails the plan with Invalid count argument, as on v7. Create that secret in an
-  # earlier apply.
+  # earlier apply. The signing key gate below tests an object, so it works with a direct reference too.
   count = var.create_iam && local.create_ai_gateway && var.custom_ca_bundle_secret_arn != null ? 1 : 0
 
   name = "${var.deployment_name}-gateway-task-exec-custom-ca"
@@ -165,41 +165,9 @@ resource "aws_iam_role" "gateway_task" {
   }, local.iam_tags)
 }
 
-locals {
-  gateway_usage_signing_key_alias = "alias/braintrust/${var.deployment_name}/gateway-usage"
-}
-
-resource "aws_kms_key" "gateway_usage" {
-  count = var.create_iam && local.create_ai_gateway ? 1 : 0
-
-  description              = "Signs Gateway usage credentials for ${var.deployment_name}"
-  customer_master_key_spec = "RSA_2048"
-  key_usage                = "SIGN_VERIFY"
-  deletion_window_in_days  = 30
-
-  policy = jsonencode({ # nosemgrep
-    Version = "2012-10-17"
-    Statement = [{
-      Sid       = "AllowAccountIAMPermissions"
-      Effect    = "Allow"
-      Principal = { AWS = "arn:${local.partition}:iam::${var.account_id}:root" }
-      Action    = "kms:*"
-      Resource  = "*"
-    }]
-  })
-
-  tags = merge(local.common_tags_deployment_name_wins, { Name = "${var.deployment_name}-gateway-usage" })
-}
-
-resource "aws_kms_alias" "gateway_usage" {
-  count = local.is_standalone_call ? length(aws_kms_key.gateway_usage) : 0
-
-  name          = local.gateway_usage_signing_key_alias
-  target_key_id = aws_kms_key.gateway_usage[0].key_id
-}
-
 resource "aws_iam_role_policy" "gateway_task_usage_signing" {
-  count = length(aws_kms_key.gateway_usage)
+  # Gate on whether the key object is set, not on its ARN, which a caller may create in the same apply and so be unknown at plan.
+  count = var.create_iam && local.create_ai_gateway && var.ai_gateway_usage_signing_key != null ? 1 : 0
 
   name = "GatewayUsageSigning"
   role = aws_iam_role.gateway_task[0].id
@@ -210,7 +178,7 @@ resource "aws_iam_role_policy" "gateway_task_usage_signing" {
       Sid      = "AllowSignUsageCredentials"
       Effect   = "Allow"
       Action   = ["kms:Sign"]
-      Resource = distinct(compact([aws_kms_key.gateway_usage[0].arn, local.ai_gateway_usage_signing_key_arn]))
+      Resource = local.ai_gateway_usage_signing_key_arn
       Condition = {
         StringEquals = {
           "kms:SigningAlgorithm" = "RSASSA_PKCS1_V1_5_SHA_256"

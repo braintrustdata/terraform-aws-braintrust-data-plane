@@ -49,33 +49,6 @@ run "ai_gateway_plans" {
     condition     = length(module.api_ecs) == 1
     error_message = "standard deployments should still create api_ecs alongside the gateway"
   }
-
-  assert {
-    condition     = toset(keys(local.main_vpc_kms_authorized_security_groups)) == toset(["Gateway"])
-    error_message = "The default managed KMS endpoint must admit only Gateway tasks."
-  }
-}
-
-run "api_exec_uses_the_private_kms_endpoint" {
-  command = plan
-
-  variables {
-    api_ecs_enable_execute_command = true
-  }
-
-  override_resource {
-    target          = module.services_common.aws_security_group.api
-    override_during = plan
-    values          = { id = "sg-0abcdef0123456789" }
-  }
-
-  assert {
-    condition = (
-      toset(keys(local.main_vpc_kms_authorized_security_groups)) == toset(["Gateway", "API"]) &&
-      local.main_vpc_kms_authorized_security_groups["API"] == "sg-0abcdef0123456789"
-    )
-    error_message = "API tasks must be able to decrypt their ECS Exec sessions through the managed KMS endpoint."
-  }
 }
 
 run "all_private_paths" {
@@ -83,36 +56,6 @@ run "all_private_paths" {
   variables {
     enable_loop_runtime                  = true
     use_private_gateway_quarantine_proxy = true
-  }
-}
-
-run "retains_an_existing_signer_and_adds_trust_for_the_default_key" {
-  command = plan
-
-  variables {
-    ai_gateway_usage_signing_key  = { arn = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-4111-8111-111111111111" }
-    braintrust_api_extra_env_vars = { GATEWAY_USAGE_SIGNING_PUBLIC_KEY = "existing-public-key" }
-  }
-
-  override_resource {
-    target          = module.iam.aws_kms_key.gateway_usage[0]
-    override_during = plan
-    values          = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001" }
-  }
-
-  override_data {
-    target          = data.aws_kms_public_key.gateway_usage[0]
-    override_during = plan
-    values          = { public_key = "managed-public-key" }
-  }
-
-  assert {
-    condition = (
-      local.gateway_usage_signing_key.arn == var.ai_gateway_usage_signing_key.arn &&
-      local.gateway_usage_verifier.managed_public_key == "managed-public-key" &&
-      !local.gateway_usage_verifier.uses_managed_signer
-    )
-    error_message = "The Gateway must keep signing with the existing key while passing the managed public key to the API."
   }
 }
 

@@ -65,6 +65,27 @@ run "signed_usage_uses_the_private_callback_and_scoped_key" {
 
 }
 
+run "empty_overrides_do_not_disable_signing" {
+  command = plan
+  module { source = "./modules/gateway-ecs" }
+
+  variables {
+    usage_signing_key = { arn = "managed" }
+    extra_env_vars = {
+      GATEWAY_USAGE_SIGNING_KEY_ARN       = ""
+      GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN = " "
+    }
+  }
+
+  assert {
+    condition = (
+      local.merged_env_vars.GATEWAY_USAGE_SIGNING_KEY_ARN == "managed" &&
+      local.merged_env_vars.GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN == "managed"
+    )
+    error_message = "Empty values must not shadow the automatic key."
+  }
+}
+
 run "keeps_signing_configuration_from_environment_and_secrets" {
   command = plan
   module { source = "./modules/gateway-ecs" }
