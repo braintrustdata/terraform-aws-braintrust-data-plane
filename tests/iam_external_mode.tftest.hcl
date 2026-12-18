@@ -889,6 +889,39 @@ run "validates_customer_iam_with_supplied_networks" {
   }
 }
 
+run "validates_the_same_iam_inputs_for_an_existing_database" {
+  command = plan
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "validate"
+    create_database     = false
+    existing_postgres_connection = {
+      host                    = "database.example.internal"
+      credentials_secret_arn  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-test"
+      credentials_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+    }
+  }
+
+  override_data {
+    target = module.customer_iam[0].data.aws_iam_role.external
+    values = {
+      arn  = "arn:aws:iam::123456789012:role/mock"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "d337a1f03bb8f72b07db49afb4a929e98c06f88264350c4b115d232dd63a338f"
+      }
+    }
+  }
+
+  assert {
+    condition     = module.customer_iam[0].policy_inputs == module.iam.policy_inputs
+    error_message = "Migration must validate the same database secret and encryption key used at retirement."
+  }
+}
+
 run "rejects_retirement_before_cutover" {
   command   = plan
   state_key = "marked_managed"

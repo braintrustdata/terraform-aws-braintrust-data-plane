@@ -114,6 +114,11 @@ locals {
     ? module.database.postgres_database_port
     : var.existing_postgres_connection.port
   )
+  iam_database_credentials_secret_arn = (
+    var.create_database
+    ? try(var.postgres_connection_override.credentials_secret_arn, null)
+    : try(var.existing_postgres_connection.credentials_secret_arn, null)
+  )
   database_credentials_kms_key_arn = var.create_database ? null : var.existing_postgres_connection.credentials_kms_key_arn
   database_url_override_suffix = substr(sha1(join("|", concat(
     [
@@ -1125,12 +1130,8 @@ module "iam" {
   # A standalone run has no created_resources, so the child needs to know when the
   # URL secret is the assembled one and which caller credentials secret to read.
   # That is postgres_connection_override, and also an existing database.
-  use_postgres_connection_override = local.use_assembled_database_url
-  postgres_connection_override_credentials_secret_arn = (
-    var.create_database
-    ? try(var.postgres_connection_override.credentials_secret_arn, null)
-    : try(var.existing_postgres_connection.credentials_secret_arn, null)
-  )
+  use_postgres_connection_override                    = local.use_assembled_database_url
+  postgres_connection_override_credentials_secret_arn = local.iam_database_credentials_secret_arn
 
   # Exact ARNs of the KMS key, secrets, buckets and quarantine VPC this module
   # creates. Terraform tracks this object as one value, so every policy that
@@ -1200,8 +1201,9 @@ module "customer_iam" {
   service_token_secret_keys             = var.service_token_secret_keys
   ai_gateway_usage_signing_key          = var.ai_gateway_usage_signing_key
 
-  use_postgres_connection_override                    = local.use_postgres_connection_override
-  postgres_connection_override_credentials_secret_arn = try(var.postgres_connection_override.credentials_secret_arn, null)
+  database_credentials_kms_key_arn                    = local.database_credentials_kms_key_arn
+  use_postgres_connection_override                    = local.use_assembled_database_url
+  postgres_connection_override_credentials_secret_arn = local.iam_database_credentials_secret_arn
 }
 
 # A fresh retirement plan would create this with input = false and fail.
