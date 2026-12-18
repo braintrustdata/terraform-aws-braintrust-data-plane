@@ -840,6 +840,7 @@ module "loop_runtime_ecs" {
     BRAINTRUST_API_URL        = local.internal_api_url
     LOOP_RUNTIME_AI_PROXY_URL = local.loop_runtime_ai_proxy_url
   } : {})
+  extra_secrets = var.loop_runtime_extra_secrets
 
   internal_observability_enabled                = local.create_internal_observability_secret
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
@@ -955,7 +956,12 @@ module "api_ecs" {
   unsafe_url_request_mode                                      = var.unsafe_url_request_mode
   url_security_dns_servers                                     = var.url_security_dns_servers
   url_security_allow_cidrs                                     = var.url_security_allow_cidrs
-  extra_env_vars = merge(var.braintrust_api_extra_env_vars, local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, var.enable_private_dataplane ? {
+  extra_env_vars                                               = var.braintrust_api_extra_env_vars
+  extra_env_vars_by_service = {
+    for svc in ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"] :
+    svc => var.service_extra_env_vars[svc]
+  }
+  managed_env_vars = merge(local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, var.enable_private_dataplane ? {
     QUARANTINE_API_ACCESS_ENABLED = tostring(local.create_private_quarantine_api_access)
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
@@ -1110,6 +1116,7 @@ module "iam" {
   ai_gateway_bedrock_inference_profiles      = var.ai_gateway_bedrock_inference_profiles
   braintrust_api_extra_secrets               = var.braintrust_api_extra_secrets
   ai_gateway_extra_secrets                   = var.ai_gateway_extra_secrets
+  brainstore_extra_secrets                   = var.brainstore_extra_secrets
   function_secret_keys                       = var.function_secret_keys
   service_token_secret_keys                  = var.service_token_secret_keys
   ai_gateway_usage_signing_key               = var.ai_gateway_usage_signing_key
@@ -1301,6 +1308,7 @@ module "brainstore" {
   version_override                              = var.brainstore_version_override
   skip_pg_for_brainstore_objects                = var.skip_pg_for_brainstore_objects
   extra_env_vars                                = var.brainstore_extra_env_vars
+  extra_secrets                                 = var.brainstore_extra_secrets
   extra_env_vars_writer                         = var.brainstore_extra_env_vars_writer
   writer_instance_count                         = var.brainstore_writer_instance_count
   writer_instance_type                          = var.brainstore_writer_instance_type
@@ -1468,6 +1476,7 @@ module "brainstore_pools" {
   monitoring_telemetry           = var.monitoring_telemetry
   skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
   extra_env_vars                 = var.brainstore_extra_env_vars
+  extra_secrets                  = var.brainstore_extra_secrets
 
   brainstore_s3_bucket_arn       = module.storage.brainstore_bucket_arn
   lambda_responses_s3_bucket_arn = module.storage.lambda_responses_bucket_arn

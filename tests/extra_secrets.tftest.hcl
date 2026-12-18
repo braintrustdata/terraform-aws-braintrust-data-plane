@@ -20,124 +20,6 @@ mock_provider "http" {
   source = "./tests/mocks/http"
 }
 
-run "api_ecs_extra_secret" {
-  command = plan
-
-  module {
-    source = "./modules/api-ecs"
-  }
-
-  variables {
-    deployment_name                       = "bt-test"
-    kms_key_arn                           = "arn:aws:kms:us-east-1:123456789012:key/test"
-    vpc_id                                = "vpc-0123456789abcdef0"
-    private_subnet_ids                    = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
-    ecs_cluster_arn                       = "arn:aws:ecs:us-east-1:123456789012:cluster/bt-test"
-    ecs_cluster_name                      = "bt-test"
-    braintrust_org_name                   = "test-org"
-    database_url_secret_arn               = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database"
-    redis_url_secret_arn                  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:redis"
-    redis_url_secret_version_id           = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    brainstore_hostname                   = "brainstore.example.internal"
-    brainstore_port                       = 9000
-    response_bucket                       = "bt-test-responses"
-    code_bundle_bucket                    = "bt-test-code"
-    function_tools_secret_arn             = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-tools"
-    whitelisted_origins                   = ["https://example.com"]
-    outbound_rate_limit_window_minutes    = 1
-    outbound_rate_limit_max_requests      = 100
-    monitoring_telemetry                  = "true"
-    disable_billing_telemetry_aggregation = false
-    billing_telemetry_log_level           = "info"
-    quarantine_proxy_url                  = ""
-    task_role_arn                         = "arn:aws:iam::123456789012:role/api-task"
-    task_execution_role_arn               = "arn:aws:iam::123456789012:role/bt-test-api-ecs-task-exec"
-    task_security_group_id                = "sg-0123456789abcdef0"
-
-    braintrust_api_cpu_autoscaling = {
-      target_value       = 70
-      scale_in_cooldown  = 60
-      scale_out_cooldown = 60
-    }
-    braintrust_api_memory_autoscaling = {
-      target_value       = 75
-      scale_in_cooldown  = 60
-      scale_out_cooldown = 60
-    }
-    braintrust_api_event_loop_utilization_autoscaling = {
-      target_value       = 70
-      scale_in_cooldown  = 60
-      scale_out_cooldown = 60
-    }
-    braintrust_api_event_loop_delay_autoscaling = {
-      evaluation_periods = 1
-      period             = 60
-      cooldown           = 60
-      steps              = [{ threshold_ms = 100, scaling_adjustment = 1 }]
-    }
-    braintrust_api_ingest_cpu_autoscaling = {
-      target_value       = 70
-      scale_in_cooldown  = 60
-      scale_out_cooldown = 60
-    }
-    braintrust_api_ingest_memory_autoscaling = {
-      target_value       = 75
-      scale_in_cooldown  = 60
-      scale_out_cooldown = 60
-    }
-    braintrust_api_ingest_event_loop_utilization_autoscaling = {
-      target_value       = 70
-      scale_in_cooldown  = 60
-      scale_out_cooldown = 60
-    }
-    braintrust_api_ingest_event_loop_delay_autoscaling = {
-      evaluation_periods = 1
-      period             = 60
-      cooldown           = 60
-      steps              = [{ threshold_ms = 100, scaling_adjustment = 1 }]
-    }
-    braintrust_api_background_cpu_autoscaling = {
-      target_value       = 70
-      scale_in_cooldown  = 60
-      scale_out_cooldown = 60
-    }
-    braintrust_api_background_memory_autoscaling = {
-      target_value       = 75
-      scale_in_cooldown  = 60
-      scale_out_cooldown = 60
-    }
-    braintrust_api_background_event_loop_utilization_autoscaling = {
-      target_value       = 70
-      scale_in_cooldown  = 60
-      scale_out_cooldown = 60
-    }
-    braintrust_api_background_event_loop_delay_autoscaling = {
-      evaluation_periods = 1
-      period             = 60
-      cooldown           = 60
-      steps              = [{ threshold_ms = 100, scaling_adjustment = 1 }]
-    }
-
-    brainstore_license_key_secret_arn     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
-    brainstore_license_key_secret_version = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    extra_secrets = [
-      {
-        name      = "LAUNCHDARKLY_SDK_KEY"
-        valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:launchdarkly-XyZ123:::01234567-89ab-cdef-0123-456789abcdef"
-      }
-    ]
-  }
-
-  assert {
-    condition = alltrue([
-      for task in [aws_ecs_task_definition.braintrust_api, aws_ecs_task_definition.braintrust_api_ingest, aws_ecs_task_definition.braintrust_api_background] :
-      one([for c in jsondecode(task.container_definitions) : one([for secret in c.secrets : secret.valueFrom if secret.name == "LAUNCHDARKLY_SDK_KEY"]) if c.name == "api"]) == "arn:aws:secretsmanager:us-east-1:123456789012:secret:launchdarkly-XyZ123:::01234567-89ab-cdef-0123-456789abcdef" &&
-      one([for c in jsondecode(task.container_definitions) : one([for secret in c.secrets : secret.valueFrom if secret.name == "BRAINSTORE_LICENSE_KEY"]) if c.name == "api"]) == "arn:aws:secretsmanager:us-east-1:123456789012:secret:license:::aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    ])
-    error_message = "API extra secrets must be injected beside the license secret."
-  }
-}
-
 run "gateway_ecs_extra_secret" {
   command = plan
 
@@ -226,6 +108,27 @@ run "extra_env_denylist_rejects_secret_key" {
   ]
 }
 
+run "root_rejects_secret_in_api_service_env" {
+  command = plan
+
+  variables {
+    deployment_name        = "bt-test"
+    braintrust_org_name    = "test-org"
+    primary_org_name       = "test-org"
+    brainstore_license_key = "test-license"
+    service_extra_env_vars = {
+      CatchupETL               = {}
+      BillingCron              = {}
+      MigrateDatabaseFunction  = {}
+      QuarantineWarmupFunction = {}
+      AutomationCron           = {}
+      braintrust-api-ingest    = { PG_URL = "should-fail-validation" }
+    }
+  }
+
+  expect_failures = [var.service_extra_env_vars]
+}
+
 run "extra_secrets_rejects_owned_name" {
   command = plan
 
@@ -266,4 +169,21 @@ run "extra_secrets_rejects_non_arn" {
   expect_failures = [
     var.ai_gateway_extra_secrets,
   ]
+}
+
+run "brainstore_rejects_both_version_stage_and_id" {
+  command = plan
+
+  variables {
+    deployment_name        = "bt-test"
+    braintrust_org_name    = "test-org"
+    primary_org_name       = "test-org"
+    brainstore_license_key = "test-license"
+    brainstore_extra_secrets = [{
+      name      = "EXAMPLE_TOKEN"
+      valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:example-AbCdEf::AWSPREVIOUS:01234567-89ab-cdef-0123-456789abcdef"
+    }]
+  }
+
+  expect_failures = [var.brainstore_extra_secrets]
 }

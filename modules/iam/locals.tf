@@ -175,6 +175,9 @@ locals {
   ai_gateway_extra_secret_arns = [
     for s in var.ai_gateway_extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
   ]
+  brainstore_extra_secret_arns = [
+    for s in var.brainstore_extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
+  ]
 
   # OIDC issuer URL for the EKS cluster, for the IRSA trust on the shared API and Brainstore roles.
   eks_oidc_issuer_url = var.eks_cluster_arn != null && var.enable_eks_irsa ? data.aws_eks_cluster.cluster[0].identity[0].oidc[0].issuer : null
@@ -248,6 +251,7 @@ locals {
     external_attachment_s3_bucket_kms_key_arns = var.external_attachment_s3_bucket_kms_key_arns
     braintrust_api_extra_secret_arns           = local.braintrust_api_extra_secret_arns
     ai_gateway_extra_secret_arns               = local.ai_gateway_extra_secret_arns
+    brainstore_extra_secret_arns               = local.create_brainstore_ec2 ? local.brainstore_extra_secret_arns : []
   }
 
   canonical_policy_booleans = { for name, value in local.policy_input_booleans : name => value == true }

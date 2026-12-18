@@ -261,6 +261,7 @@ run "iam_managed_ecs_mode" {
     ai_gateway_usage_signing_key               = { arn = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000007" }
     braintrust_api_extra_secrets               = [{ name = "API_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:api-extra-AbCdEf:token::" }]
     ai_gateway_extra_secrets                   = [{ name = "GATEWAY_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:gateway-extra-AbCdEf" }]
+    brainstore_extra_secrets                   = [{ name = "BRAINSTORE_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:brainstore-extra-AbCdEf:sdk-key::" }]
     function_secret_keys                       = { secret_arn = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf" }
     service_token_secret_keys                  = { secret_arn = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf" }
     brainstore_asg_names                       = ["bt-manifest-brainstore-reader-0", "bt-manifest-brainstore-writer-0"]
@@ -532,6 +533,7 @@ run "iam_standalone_caller_resources" {
     postgres_connection_override_credentials_secret_arn = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:postgres-credentials-AbCdEf"
     braintrust_api_extra_secrets                        = [{ name = "API_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:api-extra-AbCdEf:token::" }]
     ai_gateway_extra_secrets                            = [{ name = "GATEWAY_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:gateway-extra-AbCdEf" }]
+    brainstore_extra_secrets                            = [{ name = "BRAINSTORE_EXTRA", valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:brainstore-extra-AbCdEf:sdk-key::" }]
     function_secret_keys                                = { secret_arn = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf" }
     service_token_secret_keys                           = { secret_arn = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf" }
   }

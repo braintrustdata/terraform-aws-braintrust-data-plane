@@ -1120,6 +1120,7 @@ run "drops_default_inputs_from_config_hash" {
     external_attachment_s3_bucket_kms_key_arns = []
     braintrust_api_extra_secrets               = []
     ai_gateway_extra_secrets                   = []
+    brainstore_extra_secrets                   = []
   }
 
   assert {
@@ -1331,6 +1332,7 @@ run "hashes_every_input_with_its_own_value" {
     braintrust_api_extra_secrets               = [{ name = "API_EXTRA", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/api-extra-AbCdEf:token::" }]
     database_credentials_kms_key_arn           = "arn:aws:kms:us-east-1:123456789012:key/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
     ai_gateway_extra_secrets                   = [{ name = "GATEWAY_EXTRA", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/gateway-extra-AbCdEf" }]
+    brainstore_extra_secrets                   = [{ name = "BRAINSTORE_EXTRA", valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/brainstore-extra-AbCdEf" }]
     ai_gateway_usage_signing_key               = { arn = "arn:aws:kms:us-east-1:123456789012:key/99999999-9999-9999-9999-999999999999" }
     existing_code_bundle_s3_bucket_arn         = "arn:aws:s3:::caller-code-bundles"
     existing_code_bundle_s3_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/12121212-1212-1212-1212-121212121212"
@@ -1340,7 +1342,7 @@ run "hashes_every_input_with_its_own_value" {
 
   assert {
     condition     = jsonencode(keys(output.policy_inputs)) == "[\"ai_gateway_enable_execute_command\",\"ai_gateway_extra_secret_arns\",\"ai_gateway_usage_signing_key_arn\",\"api_ecs_enable_execute_command\",\"brainstore_enable_export\",\"braintrust_api_extra_secret_arns\",\"custom_ca_bundle_kms_key_arn\",\"custom_ca_bundle_secret_arn\",\"database_credentials_kms_key_arn\",\"deployment_name\",\"diagnostics_transcript_log_group_name\",\"enable_brainstore_ec2_ssm\",\"enable_quarantine_pruner\",\"enable_quarantine_vpc\",\"existing_attachment_s3_bucket_arn\",\"existing_attachment_s3_bucket_kms_key_arn\",\"existing_brainstore_license_key_secret\",\"existing_brainstore_s3_bucket_arn\",\"existing_brainstore_s3_bucket_kms_key_arn\",\"existing_code_bundle_s3_bucket_arn\",\"existing_code_bundle_s3_bucket_kms_key_arn\",\"existing_quarantine_vpc_id\",\"external_attachment_s3_bucket_arns\",\"external_attachment_s3_bucket_kms_key_arns\",\"function_secret_keys_secret_arn\",\"internal_observability_enabled\",\"kms_key_arn\",\"postgres_connection_override_credentials_secret_arn\",\"service_token_secret_keys_secret_arn\",\"use_deployment_mode_external_eks\",\"use_postgres_connection_override\"]" && length(keys(output.policy_inputs)) == 31
-    error_message = "With every input set, all 31 hashed keys must be present."
+    error_message = "With every input set in external EKS mode, all 31 hashed keys must be present. EC2-only brainstore_extra_secret_arns is excluded."
   }
 
   assert {
