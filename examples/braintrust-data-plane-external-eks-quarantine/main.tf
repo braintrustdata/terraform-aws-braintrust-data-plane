@@ -20,7 +20,7 @@ module "braintrust-data-plane" {
 
   # This is primarily used for tagging and naming resources in your AWS account.
   # Do not change this after deployment. RDS and S3 resources can not be renamed.
-  deployment_name = "braintrust"
+  deployment_name = local.deployment_name
 
   # Braintrust org to allow by name. For multi-org or ID-only access, use "*"
   # and set primary_org_name for service-token management.
@@ -73,8 +73,8 @@ module "braintrust-data-plane" {
   # IRSA needs the cluster to exist before the first plan.
   enable_eks_pod_identity = true
   #enable_eks_irsa = true
-  #existing_eks_cluster_arn = "<your EKS cluster ARN>"
-  #eks_namespace = "<your EKS namespace>"
+  existing_eks_cluster_arn = var.existing_eks_cluster_arn
+  eks_namespace            = local.eks_namespace
   # Enable the Quarantine VPC to run user defined functions in an isolated environment
   enable_quarantine_vpc = true
 
@@ -241,4 +241,38 @@ module "braintrust-data-plane" {
   # (main and/or quarantine); does not modify customer-managed existing_* VPC endpoints.
   # s3_vpc_endpoint_resource_org_ids     = ["o-xxxxxxxxxx"]
   # s3_vpc_endpoint_resource_account_ids = ["123456789012"]
+}
+
+locals {
+  deployment_name    = "braintrust"
+  eks_cluster_name   = var.existing_eks_cluster_arn == null ? null : split("/", var.existing_eks_cluster_arn)[1]
+  eks_cluster_region = var.existing_eks_cluster_arn == null ? null : split(":", var.existing_eks_cluster_arn)[3]
+  eks_namespace      = var.existing_eks_cluster_arn == null ? var.eks_namespace : coalesce(var.eks_namespace, "braintrust")
+}
+
+data "aws_eks_cluster" "gateway_signing" {
+  count  = var.existing_eks_cluster_arn == null ? 0 : 1
+  name   = local.eks_cluster_name
+  region = local.eks_cluster_region
+
+  lifecycle {
+    postcondition {
+      condition     = self.arn == var.existing_eks_cluster_arn
+      error_message = "The AWS provider must resolve existing_eks_cluster_arn in the configured account."
+    }
+  }
+}
+
+module "eks_gateway_signing" {
+  source = "../../modules/eks-gateway-signing"
+  count  = var.existing_eks_cluster_arn == null ? 0 : 1
+
+  providers = {
+    aws        = aws
+    kubernetes = kubernetes.gateway_signing
+  }
+
+  deployment_name = local.deployment_name
+  eks_cluster_arn = data.aws_eks_cluster.gateway_signing[0].arn
+  namespace       = local.eks_namespace
 }
