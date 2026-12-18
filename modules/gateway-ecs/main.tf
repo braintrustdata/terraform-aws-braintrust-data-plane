@@ -59,7 +59,6 @@ locals {
     OTLP_HTTP_ENDPOINT            = local.observability_enabled ? "http://localhost:4318" : "https://pulse.braintrust.dev/otel"
     },
     local.url_security_env_vars,
-    local.usage_signing_env_vars,
     local.observability_enabled ? {
       DD_ENV     = var.internal_observability_env_name
       DD_VERSION = local.gateway_version_tag
@@ -72,6 +71,7 @@ locals {
     local.base_env_vars,
     { GATEWAY_KEEP_ALIVE_SECONDS = tostring(var.alb_idle_timeout + 60) },
     var.extra_env_vars,
+    local.usage_signing_env_vars,
   )
   # Pin the secret version in valueFrom so rotating the key revises the task definition and rolls the service.
   # Format: arn:...:secret:name:json-key:version-stage:version-id

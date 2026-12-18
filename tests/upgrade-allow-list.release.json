@@ -7,24 +7,14 @@
       "reason": "Give Gateway tasks private HTTPS access to regional KMS in the managed VPC."
     },
     {
-      "address": "module\\.iam\\.aws_kms_key\\.gateway_usage\\[0\\]",
+      "address": "module\\.gateway_usage_signing\\[0\\]\\.aws_kms_key\\.gateway_usage",
       "actions": ["create"],
-      "reason": "Create the dedicated Gateway usage signing key."
+      "reason": "Create a dedicated signing key for Gateway usage."
     },
     {
-      "address": "data\\.aws_kms_public_key\\.gateway_usage\\[0\\]",
+      "address": "module\\.gateway_usage_signing\\[0\\]\\.data\\.aws_kms_public_key\\.gateway_usage",
       "actions": ["read"],
-      "reason": "Read the public key after the signing key is created."
-    },
-    {
-      "address": "output\\.gateway_managed_usage_signing_key",
-      "actions": ["create"],
-      "reason": "Expose the provisioned signer for a later cutover."
-    },
-    {
-      "address": "module\\.iam\\.aws_iam_role_policy\\.gateway_task_usage_signing\\[0\\]",
-      "actions": ["create"],
-      "reason": "Grant the Gateway task role permission to sign with the new key."
+      "reason": "Read the new public key for API verification."
     },
     {
       "address": "module\\.main_vpc\\[0\\]\\.aws_security_group\\.vpc_endpoints_tls\\[0\\]",
@@ -40,13 +30,13 @@
       "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],
-      "reason": "Update the API image and configure API containers to verify the Gateway usage credential."
+      "reason": "Update the API image and trust the new Gateway public key."
     },
     {
       "address": "module\\.gateway_ecs\\[0\\]\\.aws_ecs_task_definition\\.gateway",
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],
-      "reason": "Update the Gateway image and configure its keep-alive and usage signer."
+      "reason": "Update the Gateway image, configure the keep-alive timeout and sign usage with KMS."
     },
     {
       "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",

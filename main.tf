@@ -16,11 +16,6 @@ module "loop_runtime_sandbox_ca_key" {
   custom_tags     = local.all_custom_tags
 }
 
-data "aws_kms_public_key" "gateway_usage" {
-  count  = local.create_ai_gateway ? 1 : 0
-  key_id = module.iam.gateway_usage_signing_key_id
-}
-
 locals {
   # AWS Partner Network (APN) resource tag identifying Braintrust as the partner
   # for every resource this module deploys. This lets AWS provide and route
@@ -137,27 +132,6 @@ locals {
   create_ai_gateway             = !var.use_deployment_mode_external_eks
   create_brainstore_ec2         = !var.use_deployment_mode_external_eks
   enable_internal_observability = trimspace(nonsensitive(var.internal_observability_api_key)) != ""
-
-  gateway_usage_signer_names = toset([
-    "GATEWAY_USAGE_SIGNING_KEY_ARN",
-    "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN",
-    "GATEWAY_USAGE_SIGNING_GCP_KEY_VERSION",
-    "GATEWAY_USAGE_SIGNING_AZURE_KEY_ID",
-  ])
-  gateway_usage_has_env_signer = length(setintersection(local.gateway_usage_signer_names, concat(
-    [for name, value in var.ai_gateway_extra_env_vars : name if try(trimspace(value) != "", false)],
-    [for secret in var.ai_gateway_extra_secrets : secret.name],
-  ))) > 0
-  gateway_usage_signing_key = (
-    local.create_ai_gateway && !local.gateway_usage_has_env_signer
-    ? coalesce(var.ai_gateway_usage_signing_key, { arn = data.aws_kms_public_key.gateway_usage[0].arn })
-    : var.ai_gateway_usage_signing_key
-  )
-  gateway_usage_verifier = local.create_ai_gateway ? {
-    managed_public_key  = data.aws_kms_public_key.gateway_usage[0].public_key
-    uses_managed_signer = !local.gateway_usage_has_env_signer && var.ai_gateway_usage_signing_key == null
-  } : null
-
   # Secret is shared by API ECS, gateway ECS, and Brainstore EC2 (Datadog agent).
   create_internal_observability_secret = local.enable_internal_observability && (
     local.create_ecs_api || local.create_ai_gateway || local.create_brainstore_ec2
@@ -279,6 +253,7 @@ locals {
   loop_runtime_authorized_security_groups = local.create_loop_runtime ? {
     "Loop Runtime" = module.loop_runtime_ecs[0].task_security_group_id
   } : {}
+
   loop_runtime_uses_kms = local.create_loop_runtime && (local.loop_runtime_sandbox_ca_kms_key != null || var.loop_runtime_enable_execute_command)
   main_vpc_kms_authorized_security_groups = var.create_vpc ? merge(
     local.create_ai_gateway ? { Gateway = module.gateway_ecs[0].task_security_group_id } : {},
@@ -621,6 +596,41 @@ module "gateway_alb" {
   alb_deregistration_delay       = var.ai_gateway_alb_deregistration_delay
   alb_drop_invalid_header_fields = var.ai_gateway_alb_drop_invalid_header_fields
   custom_tags                    = local.all_custom_tags
+}
+
+module "gateway_usage_signing" {
+  source = "./modules/gateway-usage-signing"
+  count  = local.create_ai_gateway ? 1 : 0
+
+  deployment_name  = var.deployment_name
+  gateway_role_arn = module.iam.gateway_task_role_arn
+  custom_tags      = local.all_custom_tags
+}
+
+data "aws_kms_public_key" "existing_gateway_usage" {
+  count  = local.create_ai_gateway && var.ai_gateway_usage_signing_key != null ? 1 : 0
+  key_id = var.ai_gateway_usage_signing_key.arn
+  region = split(":", var.ai_gateway_usage_signing_key.arn)[3]
+}
+
+locals {
+  gateway_usage_signer_names = toset([
+    "GATEWAY_USAGE_SIGNING_KEY_ARN",
+    "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN",
+    "GATEWAY_USAGE_SIGNING_GCP_KEY_VERSION",
+    "GATEWAY_USAGE_SIGNING_AZURE_KEY_ID",
+  ])
+  gateway_usage_has_env_signer = length(setintersection(local.gateway_usage_signer_names, concat(
+    [for name, value in var.ai_gateway_extra_env_vars : name if try(trimspace(value) != "", false)],
+    [for secret in var.ai_gateway_extra_secrets : secret.name],
+  ))) > 0
+  gateway_usage_signing_key = !local.create_ai_gateway || local.gateway_usage_has_env_signer ? null : coalesce(
+    var.ai_gateway_usage_signing_key, { arn = module.gateway_usage_signing[0].key_arn }
+  )
+  gateway_usage_public_keys = concat(
+    data.aws_kms_public_key.existing_gateway_usage[*].public_key,
+    module.gateway_usage_signing[*].public_key,
+  )
 }
 
 module "gateway_ecs" {
@@ -995,8 +1005,8 @@ module "api_ecs" {
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
   } : {})
-  extra_secrets          = var.braintrust_api_extra_secrets
-  gateway_usage_verifier = local.gateway_usage_verifier
+  extra_secrets             = var.braintrust_api_extra_secrets
+  gateway_usage_public_keys = local.gateway_usage_public_keys
 
   # Quarantine VPC
   use_quarantine_vpc = var.enable_quarantine_vpc

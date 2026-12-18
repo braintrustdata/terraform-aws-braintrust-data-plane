@@ -164,10 +164,10 @@ locals {
   api_service_env_vars = {
     for service_name, env_vars in local.api_service_configured_env_vars :
     service_name => merge(env_vars,
-      var.gateway_usage_verifier != null && !local.gateway_usage_verifier_is_secret ? {
+      length(var.gateway_usage_public_keys) > 0 && !local.gateway_usage_verifier_is_secret ? {
         GATEWAY_USAGE_SIGNING_PUBLIC_KEY = join(",", distinct(compact(concat(
           [for key in try(split(",", env_vars["GATEWAY_USAGE_SIGNING_PUBLIC_KEY"]), []) : trimspace(key)],
-          [var.gateway_usage_verifier.managed_public_key],
+          var.gateway_usage_public_keys,
         ))))
         } : {}, {
         OTEL_SERVICE_NAME                  = service_name
@@ -250,22 +250,16 @@ locals {
     mountPoints    = []
     systemControls = []
     volumesFrom    = []
-    }, local.gateway_usage_verifier_is_secret && try(var.gateway_usage_verifier.uses_managed_signer, false) ? {
+    }, local.gateway_usage_verifier_is_secret && length(var.gateway_usage_public_keys) > 0 ? {
     # ECS injects the existing verifier before startup. Compose the API's key list
     # in the container so Terraform never reads the caller's secret.
     entryPoint = [
       "/bin/sh", "-ec", trimspace(<<-EOT
-        existing="$${GATEWAY_USAGE_SIGNING_PUBLIC_KEY:-}"
-        managed="$1"
+        export GATEWAY_USAGE_SIGNING_PUBLIC_KEY="$${GATEWAY_USAGE_SIGNING_PUBLIC_KEY:+$GATEWAY_USAGE_SIGNING_PUBLIC_KEY,}$1"
         shift
-        if [ -n "$existing" ]; then
-          export GATEWAY_USAGE_SIGNING_PUBLIC_KEY="$existing,$managed"
-        else
-          export GATEWAY_USAGE_SIGNING_PUBLIC_KEY="$managed"
-        fi
         exec ./docker_entrypoint_loader.sh python docker_entrypoint.py "$@"
       EOT
-      ), "gateway-usage-verifier", var.gateway_usage_verifier.managed_public_key
+      ), "gateway-usage-verifier", join(",", var.gateway_usage_public_keys)
     ]
   } : {})
 

@@ -26,13 +26,8 @@ run "external_eks_plans" {
   command = plan
 
   assert {
-    condition     = length(module.gateway_ecs) == 0 && length(module.gateway_alb) == 0
+    condition     = length(module.gateway_ecs) == 0 && length(module.gateway_alb) == 0 && length(module.gateway_usage_signing) == 0
     error_message = "External EKS must leave gateway resources to Helm by default."
-  }
-
-  assert {
-    condition     = length(data.aws_kms_public_key.gateway_usage) == 0
-    error_message = "External EKS must leave Gateway signing key management to the caller."
   }
 
   assert {
@@ -102,14 +97,6 @@ run "standard_gateway_defaults" {
   assert {
     condition     = length(module.gateway_ecs) == 1 && local.create_ai_gateway && local.create_ecs_api
     error_message = "Standard deployments must create API ECS and the private gateway."
-  }
-
-  assert {
-    condition = (
-      length(data.aws_kms_public_key.gateway_usage) == 1
-      && local.gateway_usage_verifier.uses_managed_signer
-    )
-    error_message = "The standard Gateway must use a dedicated, tagged KMS signing key and give the API its public key."
   }
 }
 

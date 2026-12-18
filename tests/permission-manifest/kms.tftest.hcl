@@ -40,3 +40,18 @@ run "loop_runtime_sandbox_ca_key_policy" {
     error_message = "The sandbox CA wrapping key must rotate automatically."
   }
 }
+
+run "gateway_usage_signing_key_policy" {
+  command = apply
+  module { source = "./modules/gateway-usage-signing" }
+
+  variables {
+    deployment_name  = "bt-manifest"
+    gateway_role_arn = "arn:aws-manifest:iam::123456789012:role/manifest-iam.gateway_task"
+  }
+
+  override_resource {
+    target = aws_kms_key.gateway_usage
+    values = { arn = "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-4abc-8def-123456789011" }
+  }
+}

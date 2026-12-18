@@ -872,13 +872,10 @@ variable "extra_secrets" {
   }
 }
 
-variable "gateway_usage_verifier" {
-  description = "Managed Gateway public key and whether the Gateway uses its managed signer. Secret-backed verifiers pair with the managed public key at startup when the signer is active."
-  type = object({
-    managed_public_key  = string
-    uses_managed_signer = bool
-  })
-  default = null
+variable "gateway_usage_public_keys" {
+  description = "Public keys to trust alongside the configured verifier in every API pool."
+  type        = list(string)
+  default     = []
 }
 
 variable "brainstore_license_key_secret_arn" {

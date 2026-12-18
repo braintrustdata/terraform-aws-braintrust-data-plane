@@ -1247,88 +1247,33 @@ run "rejects_the_quarantine_policies_without_the_quarantine_vpc" {
   expect_failures = [aws_iam_policy.api_handler_quarantine[0], aws_iam_role_policy.quarantine_warmup[0]]
 }
 
-run "gateway_usage_signing_uses_the_module_created_key" {
+run "gateway_usage_signing_is_off_by_default" {
   command = plan
   module { source = "./modules/iam" }
 
-  override_resource {
-    target          = aws_kms_key.gateway_usage[0]
-    override_during = plan
-    values          = { arn = "arn:aws:kms:us-east-1:123456789012:key/managed-usage-signer" }
-  }
-
   assert {
-    condition = (
-      aws_kms_key.gateway_usage[0].key_usage == "SIGN_VERIFY"
-      && aws_kms_key.gateway_usage[0].customer_master_key_spec == "RSA_2048"
-      && aws_kms_key.gateway_usage[0].tags.BraintrustDeploymentName == var.deployment_name
-    )
-    error_message = "The managed signer must use a dedicated RSA signing key tagged with the deployment name."
-  }
-
-  assert {
-    condition = jsondecode(aws_iam_role_policy.gateway_task_usage_signing[0].policy).Statement[0] == {
-      Sid      = "AllowSignUsageCredentials"
-      Effect   = "Allow"
-      Action   = ["kms:Sign"]
-      Resource = [aws_kms_key.gateway_usage[0].arn]
-      Condition = {
-        StringEquals = { "kms:SigningAlgorithm" = "RSASSA_PKCS1_V1_5_SHA_256" }
-      }
-    }
-    error_message = "The Gateway task may only sign with its module-created key using RS256."
+    condition     = length(aws_iam_role_policy.gateway_task_usage_signing) == 0
+    error_message = "Private ingestion must not grant KMS signing by default."
   }
 }
 
-run "standalone_iam_creates_the_default_gateway_usage_signer" {
+run "gateway_usage_signing_uses_the_scoped_key" {
   command = plan
   module { source = "./modules/iam" }
 
   variables {
-    iam_owner = "customer"
-  }
-
-  override_resource {
-    target          = aws_kms_key.gateway_usage[0]
-    override_during = plan
-    values = {
-      arn    = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001"
-      key_id = "00000000-0000-4000-8000-000000000001"
+    ai_gateway_usage_signing_key = {
+      arn = "arn:aws:kms:us-east-1:123456789012:key/usage-signer"
     }
   }
 
   assert {
     condition = (
-      aws_kms_key.gateway_usage[0].key_usage == "SIGN_VERIFY"
-      && aws_kms_key.gateway_usage[0].customer_master_key_spec == "RSA_2048"
-      && aws_kms_alias.gateway_usage[0].name == "alias/braintrust/${var.deployment_name}/gateway-usage"
-      && aws_kms_alias.gateway_usage[0].target_key_id == aws_kms_key.gateway_usage[0].key_id
-      && one(jsondecode(aws_iam_role_policy.gateway_task_usage_signing[0].policy).Statement[0].Resource) == aws_kms_key.gateway_usage[0].arn
+      jsondecode(aws_iam_role_policy.gateway_task_usage_signing[0].policy).Statement[0].Resource == var.ai_gateway_usage_signing_key.arn &&
+      toset(jsondecode(aws_iam_role_policy.gateway_task_usage_signing[0].policy).Statement[0].Action) == toset(["kms:Sign"]) &&
+      jsondecode(aws_iam_role_policy.gateway_task_usage_signing[0].policy).Statement[0].Condition.StringEquals["kms:SigningAlgorithm"] == "RSASSA_PKCS1_V1_5_SHA_256"
     )
-    error_message = "Standalone IAM must publish the regional signing key under the deployment alias and scope the Gateway policy to that key."
-  }
-}
-
-run "preserves_signing_permissions_for_the_existing_key" {
-  command = plan
-  module { source = "./modules/iam" }
-
-  variables {
-    ai_gateway_usage_signing_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-4111-8111-111111111111" }
-  }
-
-  override_resource {
-    target          = aws_kms_key.gateway_usage[0]
-    override_during = plan
-    values          = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001" }
-  }
-
-  assert {
-    condition = toset(jsondecode(aws_iam_role_policy.gateway_task_usage_signing[0].policy).Statement[0].Resource) == toset([
-      aws_kms_key.gateway_usage[0].arn,
-      var.ai_gateway_usage_signing_key.arn,
-    ])
-    error_message = "The Gateway task must be able to sign with its existing key and the newly provisioned key."
+    error_message = "The gateway task may only sign with the configured KMS key using RS256."
   }
 }
 

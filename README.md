@@ -325,25 +325,43 @@ Caller-supplied network paths retain their own readiness requirements.
 Existing deployments retain their resource addresses. The change adds one ingress rule for the gateway on the API ALB.
 The separate gateway authorization map preserves the existing legacy rules and follows the separate Loop authorization maps in adjacent modules.
 
-Terraform provisions the Gateway's KMS signing key and configures the API to trust it.
-With external IAM, the standalone IAM stack provisions the signer. The data-plane stack
-reads its public key with `kms:GetPublicKey`. Gateway tasks need HTTPS access to regional KMS.
-The managed main VPC provides a KMS interface endpoint with private DNS and HTTPS
-access from Gateway tasks. API and Loop tasks can reach the endpoint when ECS
-Exec is enabled for their service. Loop tasks also get access when a sandbox CA
-key is configured. In an existing VPC, the caller provides KMS access for these tasks.
+### Gateway usage signing
 
-An existing signer keeps signing. Each API service adds the managed public key
-to its environment-based trust list. When using the managed signer with a verifier in
-Secrets Manager, the API combines both keys at container startup. ECS continues
-to load the existing verifier from its original Secret reference.
+Standard deployments create a dedicated RSA KMS key. The Gateway signs usage
+credentials with RS256 and all API pools trust the public key. Usage follows
+the existing API callback URL. Terraform needs `kms:GetPublicKey` on the new
+key and any supplied signer. Update the managed BYOC bootstrap first so the
+deployment role can read public keys and the Gateway boundary permits signing.
+
+If you already set `ai_gateway_usage_signing_key = { arn = "<KMS key ARN>" }`,
+keep it during the first rollout. The Gateway keeps signing with that key.
+The API trusts both keys and preserves additional comma-separated base64 DER
+SPKI keys in `GATEWAY_USAGE_SIGNING_PUBLIC_KEY`.
+
+To switch, wait for all API tasks to roll out, then remove
+`ai_gateway_usage_signing_key`. Keep the previous public key in
+`braintrust_api_extra_env_vars` until old tasks drain and their tokens expire.
+Removing the input also removes its IAM signing grant. Keep any required
+access for draining tasks. Remove the old public key only after all its
+senders have switched, including any hosted Gateways. Terraform never deletes
+the caller's key.
+
+Gateway signer overrides in `ai_gateway_extra_env_vars` or
+`ai_gateway_extra_secrets` stay active. Keep their existing permissions and
+matching public keys during the transition. If the verifier comes from
+`braintrust_api_extra_secrets`, ECS injects it and each API container adds
+the new public key at startup. Terraform never reads the secret value.
+
+The managed main VPC provides a regional KMS interface endpoint. It permits
+HTTPS from Gateway tasks, API and Loop tasks using ECS Exec, and Loop tasks
+using a sandbox CA key. Interface endpoints incur hourly and data charges.
+Existing VPCs must provide KMS access. A signer in another region still
+needs connectivity to that region's KMS endpoint.
 
 The [external EKS example](examples/braintrust-data-plane-external-eks-quarantine)
-provisions the signing identity and Secret during cluster setup, before Helm uses
-the default signer.
-
-Forwarded built-in inference usage requires a specific `braintrust_org_name` or a nonempty
-`allowed_org_ids` list. Pinned API and Gateway images must support signed usage.
+provisions the key, Pod Identity association and `braintrust-gateway-usage`
+Secret when you connect the cluster. Custom external EKS stacks can use
+`modules/eks-gateway-signing` with their AWS and Kubernetes providers.
 
 ## Hosted voice sessions
 

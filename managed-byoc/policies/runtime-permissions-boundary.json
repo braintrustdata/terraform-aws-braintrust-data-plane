@@ -256,6 +256,20 @@
       "Sid": "SandboxReads"
     },
     {
+      "Action": "kms:Sign",
+      "Condition": {
+        "ArnLike": {
+          "aws:PrincipalArn": "arn:<AWS_PARTITION>:iam::<AWS_ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*-gateway-task"
+        },
+        "StringEquals": {
+          "kms:SigningAlgorithm": "RSASSA_PKCS1_V1_5_SHA_256"
+        }
+      },
+      "Effect": "Allow",
+      "Resource": "arn:<AWS_PARTITION>:kms:<AWS_REGION>:<AWS_ACCOUNT_ID>:key/*",
+      "Sid": "AllowGatewayUsageSigning"
+    },
+    {
       "Action": "s3express:CreateSession",
       "Effect": "Allow",
       "Resource": [
