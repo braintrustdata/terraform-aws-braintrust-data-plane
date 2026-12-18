@@ -846,6 +846,14 @@ variable "extra_secrets" {
   }
 }
 
+variable "gateway_usage_secret_verifier" {
+  description = "Managed Gateway public key to append at startup to the existing Secrets Manager verifier."
+  type = object({
+    managed_public_key = string
+  })
+  default = null
+}
+
 variable "brainstore_license_key_secret_arn" {
   type        = string
   description = "Secrets Manager secret ARN for the Brainstore license."

@@ -179,7 +179,7 @@ locals {
     ] : dep if local.observability_enabled
   ]
 
-  api_container_base = {
+  api_container_base = merge({
     name      = "api"
     image     = "${var.container_image_repository}:${local.api_version_tag}"
     essential = true
@@ -238,7 +238,24 @@ locals {
     mountPoints    = []
     systemControls = []
     volumesFrom    = []
-  }
+    }, var.gateway_usage_secret_verifier == null ? {} : {
+    # ECS injects the existing verifier before startup. Compose the API's key list
+    # in the container so Terraform never reads the caller's secret.
+    entryPoint = [
+      "/bin/sh", "-ec", trimspace(<<-EOT
+        existing="$${GATEWAY_USAGE_SIGNING_PUBLIC_KEY:-}"
+        managed="$1"
+        shift
+        if [ -n "$existing" ]; then
+          export GATEWAY_USAGE_SIGNING_PUBLIC_KEY="$existing,$managed"
+        else
+          export GATEWAY_USAGE_SIGNING_PUBLIC_KEY="$managed"
+        fi
+        exec ./docker_entrypoint_loader.sh python docker_entrypoint.py "$@"
+      EOT
+      ), "gateway-usage-verifier", var.gateway_usage_secret_verifier.managed_public_key
+    ]
+  })
 
   api_log_configurations = {
     for service_name in local.api_service_names :

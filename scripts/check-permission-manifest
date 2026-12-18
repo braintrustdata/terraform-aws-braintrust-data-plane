@@ -291,6 +291,7 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "custom_tags": TAGS,
         "enable_brainstore_ec2_ssm": "With create_ssm_vpc_endpoints, adds the SSM endpoints, which have no endpoint policy.",
         "endpoint_authorized_security_groups": NO_POLICY,
+        "kms_endpoint_authorized_security_groups": "Controls network access to the KMS endpoint and has no endpoint policy.",
         "manage_s3_public_access_block": NO_POLICY,
         "permissions_boundary_arn": BOUNDARY,
     },
@@ -396,6 +397,7 @@ SENTINELS = [
     (f"{SECRET}gateway-extra-AbCdEf", "${input:ai_gateway_extra_secret_arn}"),
     (f"{SECRET}function-keyring-AbCdEf", "${input:function_secret_keys_secret_arn}"),
     (f"{SECRET}service-token-keyring-AbCdEf", "${input:service_token_secret_keys_secret_arn}"),
+    (f"{KEY}00000000-0000-4000-8000-000000000007", "${input:ai_gateway_usage_signing_key_arn}"),
     # Module validation requires arn:aws:iam:: on these two, so they keep the real partition.
     ("arn:aws:iam::210987654321:role/braintrust-export", "${input:s3_export_assume_role_arn}"),
     ("arn:aws:iam::210987654321:role/braintrust-bedrock", "${input:ai_gateway_bedrock_assume_role_arn}"),

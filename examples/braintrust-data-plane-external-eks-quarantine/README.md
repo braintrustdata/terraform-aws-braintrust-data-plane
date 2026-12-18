@@ -51,6 +51,11 @@ These resources are available for use by your EKS-deployed services via EKS Pod 
    - Deploy your EKS cluster in your AWS account
    - Enable the EKS Pod Identity Agent and create the Helm release namespace
    - Note the EKS cluster ARN, namespace, and security group ID
+   - Generate a kubeconfig for this cluster. Terraform uses this file to connect to Kubernetes during setup and cleanup.
+
+     ```bash
+     aws eks update-kubeconfig --name <cluster-name> --region <cluster-region> --kubeconfig ~/.kube/braintrust-eks
+     ```
 
 5. **Configure post-EKS settings** (after EKS cluster exists):
 
@@ -62,7 +67,8 @@ These resources are available for use by your EKS-deployed services via EKS Pod 
 
       ```hcl
       existing_eks_cluster_arn = "<your EKS cluster ARN>"
-      eks_namespace = "<your EKS namespace>"
+      eks_namespace            = "<your EKS namespace>"
+      eks_kubeconfig_path      = "~/.kube/braintrust-eks"
       ```
 
    b. **Configure database and Redis security groups**:
@@ -89,6 +95,13 @@ These resources are available for use by your EKS-deployed services via EKS Pod 
    - Set up EKS Pod Identity associations for the API and Brainstore IAM roles
    - Deploy Braintrust with Helm in the configured namespace. The Gateway uses the signing resources from Terraform with its default service account.
    - Ensure services can access the Quarantine VPC
+
+## Removing the EKS integration
+
+Uninstall the Helm release before removing its signing resources. Keep the cluster
+and its kubeconfig available while applying with `existing_eks_cluster_arn` cleared,
+or while destroying the stack. After Terraform removes `braintrust-gateway-usage`,
+you can remove the kubeconfig and cluster.
 
 ## Outputs
 

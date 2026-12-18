@@ -19,16 +19,8 @@ provider "aws" {
 }
 
 provider "kubernetes" {
-  alias                  = "gateway_signing"
-  host                   = one(data.aws_eks_cluster.gateway_signing[*].endpoint)
-  cluster_ca_certificate = var.existing_eks_cluster_arn == null ? null : base64decode(data.aws_eks_cluster.gateway_signing[0].certificate_authority[0].data)
+  alias = "gateway_signing"
 
-  dynamic "exec" {
-    for_each = data.aws_eks_cluster.gateway_signing
-    content {
-      api_version = "client.authentication.k8s.io/v1beta1"
-      command     = "aws"
-      args        = ["eks", "get-token", "--cluster-name", exec.value.name, "--region", local.eks_cluster_region]
-    }
-  }
+  # Keep the connection available when clearing the cluster ARN removes the Secret.
+  config_path = var.eks_kubeconfig_path == null ? null : pathexpand(var.eks_kubeconfig_path)
 }

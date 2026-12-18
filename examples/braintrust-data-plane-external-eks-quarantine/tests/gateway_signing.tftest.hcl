@@ -28,8 +28,16 @@ override_module {
   target = module.braintrust-data-plane
 }
 
+variables {
+  eks_kubeconfig_path = "~/.kube/braintrust-test"
+}
+
 run "initial_apply_can_run_before_eks_exists" {
   command = plan
+
+  variables {
+    eks_kubeconfig_path = null
+  }
 
   assert {
     condition     = length(data.aws_eks_cluster.gateway_signing) == 0 && length(module.eks_gateway_signing) == 0
@@ -51,6 +59,15 @@ run "cluster_setup_provisions_gateway_signing" {
   }
 }
 
+run "remove_signing_while_keeping_cluster_connection" {
+  command = apply
+
+  assert {
+    condition     = length(data.aws_eks_cluster.gateway_signing) == 0 && length(module.eks_gateway_signing) == 0 && var.eks_kubeconfig_path == "~/.kube/braintrust-test"
+    error_message = "Clearing the cluster ARN must remove signing while keeping the Kubernetes connection configured."
+  }
+}
+
 run "rejects_a_cluster_from_a_different_account" {
   command = plan
 
@@ -59,4 +76,15 @@ run "rejects_a_cluster_from_a_different_account" {
   }
 
   expect_failures = [data.aws_eks_cluster.gateway_signing]
+}
+
+run "requires_a_kubeconfig_when_enabling_signing" {
+  command = plan
+
+  variables {
+    existing_eks_cluster_arn = "arn:aws:eks:us-east-1:123456789012:cluster/test-eks"
+    eks_kubeconfig_path      = null
+  }
+
+  expect_failures = [var.eks_kubeconfig_path]
 }

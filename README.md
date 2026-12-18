@@ -328,13 +328,16 @@ The separate gateway authorization map preserves the existing legacy rules and f
 Terraform provisions the Gateway's KMS signing key and configures the API to trust it.
 With external IAM, the standalone IAM stack provisions the signer. The data-plane stack
 reads its public key with `kms:GetPublicKey`. Gateway tasks need HTTPS access to regional KMS.
+The managed main VPC provides a KMS interface endpoint with private DNS and HTTPS
+access from the Gateway task security group. In an existing VPC, the caller
+provides Gateway access to KMS.
 The [external EKS example](examples/braintrust-data-plane-external-eks-quarantine)
 provisions signing in the apply that configures the EKS cluster for Helm.
 
-An existing signer keeps signing while the API adds the managed public key to its
-environment-based trust list. If the verifier comes from Secrets Manager, Terraform
-preserves that reference. Add `gateway_managed_usage_signing_key.public_key` to
-the verifier Secret before switching signers.
+An existing signer keeps signing. The API adds the managed public key to its
+environment-based trust list. When using the managed signer with a verifier in
+Secrets Manager, the API combines both keys at container startup. ECS continues
+to load the existing verifier from its original Secret reference.
 
 Forwarded built-in inference usage requires a specific `braintrust_org_name` or a nonempty
 `allowed_org_ids` list. Pinned API and Gateway images must support signed usage.

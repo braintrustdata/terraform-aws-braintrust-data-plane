@@ -150,10 +150,11 @@ locals {
   ))) > 0
   gateway_usage_api_verifier_is_secret = contains([for secret in var.braintrust_api_extra_secrets : secret.name], "GATEWAY_USAGE_SIGNING_PUBLIC_KEY")
   gateway_usage_signing_key = (
-    local.create_ai_gateway && !local.gateway_usage_has_env_signer && !local.gateway_usage_api_verifier_is_secret
+    local.create_ai_gateway && !local.gateway_usage_has_env_signer
     ? coalesce(var.ai_gateway_usage_signing_key, { arn = data.aws_kms_public_key.gateway_usage[0].arn })
     : var.ai_gateway_usage_signing_key
   )
+  gateway_usage_uses_managed_signer = local.create_ai_gateway && !local.gateway_usage_has_env_signer && var.ai_gateway_usage_signing_key == null
   gateway_usage_api_env_vars = local.create_ai_gateway && !local.gateway_usage_api_verifier_is_secret ? {
     GATEWAY_USAGE_SIGNING_PUBLIC_KEY = join(",", distinct(compact(concat(
       [for key in try(split(",", var.braintrust_api_extra_env_vars["GATEWAY_USAGE_SIGNING_PUBLIC_KEY"]), []) : trimspace(key)],
@@ -349,6 +350,9 @@ module "main_vpc" {
   api_task_secondary_cidr = var.vpc_api_task_secondary_cidr
   endpoint_authorized_security_groups = local.create_ecs_api ? {
     API = module.services_common.api_security_group_id
+  } : {}
+  kms_endpoint_authorized_security_groups = local.create_ai_gateway ? {
+    Gateway = module.gateway_ecs[0].task_security_group_id
   } : {}
 
   public_subnet_1_cidr                 = cidrsubnet(var.vpc_cidr, 3, 0)
@@ -628,7 +632,7 @@ module "gateway_ecs" {
   task_execution_role_arn = module.iam.gateway_task_execution_role_arn
   task_role_arn           = module.iam.gateway_task_role_arn
   vpc_id                  = local.main_vpc_id
-  private_subnet_ids      = local.main_vpc_private_subnet_ids
+  private_subnet_ids      = var.create_vpc ? module.main_vpc[0].gateway_private_subnet_ids : local.main_vpc_private_subnet_ids
   ecs_cluster_arn         = module.ecs[0].cluster_arn
   ecs_cluster_name        = module.ecs[0].cluster_name
   container_image = format(
@@ -987,6 +991,9 @@ module "api_ecs" {
     QUARANTINE_PROXY_URL          = ""
   } : {})
   extra_secrets = var.braintrust_api_extra_secrets
+  gateway_usage_secret_verifier = local.gateway_usage_uses_managed_signer && local.gateway_usage_api_verifier_is_secret ? {
+    managed_public_key = data.aws_kms_public_key.gateway_usage[0].public_key
+  } : null
 
   # Quarantine VPC
   use_quarantine_vpc = var.enable_quarantine_vpc

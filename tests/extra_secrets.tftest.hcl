@@ -120,10 +120,15 @@ run "api_ecs_extra_secret" {
 
     brainstore_license_key_secret_arn     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
     brainstore_license_key_secret_version = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    gateway_usage_secret_verifier         = { managed_public_key = "managed-public-key" }
     extra_secrets = [
       {
         name      = "LAUNCHDARKLY_SDK_KEY"
         valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:launchdarkly-XyZ123:::01234567-89ab-cdef-0123-456789abcdef"
+      },
+      {
+        name      = "GATEWAY_USAGE_SIGNING_PUBLIC_KEY"
+        valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:hosted-gateway-public-key:verifier::"
       }
     ]
   }
@@ -135,6 +140,18 @@ run "api_ecs_extra_secret" {
       one([for c in jsondecode(task.container_definitions) : one([for secret in c.secrets : secret.valueFrom if secret.name == "BRAINSTORE_LICENSE_KEY"]) if c.name == "api"]) == "arn:aws:secretsmanager:us-east-1:123456789012:secret:license:::aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     ])
     error_message = "API extra secrets must be injected beside the license secret."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for task in [aws_ecs_task_definition.braintrust_api, aws_ecs_task_definition.braintrust_api_ingest, aws_ecs_task_definition.braintrust_api_background] : [
+        for container in jsondecode(task.container_definitions) : (
+          contains(container.secrets, var.extra_secrets[1]) &&
+          contains(container.entryPoint, var.gateway_usage_secret_verifier.managed_public_key)
+        ) if container.name == "api"
+      ]
+    ]))
+    error_message = "Each API pool must load the existing verifier from its original Secret and pass the managed public key to the startup wrapper."
   }
 }
 

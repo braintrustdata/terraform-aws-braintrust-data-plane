@@ -14,3 +14,14 @@ variable "eks_namespace" {
   type        = string
   default     = null
 }
+
+variable "eks_kubeconfig_path" {
+  description = "Path to the kubeconfig for this EKS cluster. Keep it configured while removing the Gateway signing resources."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.existing_eks_cluster_arn == null || try(trimspace(var.eks_kubeconfig_path) != "", false)
+    error_message = "Set eks_kubeconfig_path to this cluster's kubeconfig when existing_eks_cluster_arn is set."
+  }
+}

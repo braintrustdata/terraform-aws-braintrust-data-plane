@@ -124,12 +124,29 @@ run "retains_an_existing_api_verifier_secret_in_ecs" {
     }]
   }
 
+  override_resource {
+    target          = module.iam.aws_kms_key.gateway_usage[0]
+    override_during = plan
+    values          = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001" }
+  }
+
+  override_data {
+    target          = data.aws_kms_public_key.gateway_usage[0]
+    override_during = plan
+    values = {
+      arn        = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001"
+      public_key = "managed-public-key"
+    }
+  }
+
   assert {
     condition = (
       length(data.aws_kms_public_key.gateway_usage) == 1 &&
-      length(local.gateway_usage_api_env_vars) == 0 && local.gateway_usage_signing_key == null
+      length(local.gateway_usage_api_env_vars) == 0 &&
+      local.gateway_usage_uses_managed_signer &&
+      local.gateway_usage_signing_key.arn == "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001"
     )
-    error_message = "An existing verifier Secret must stay in use while Terraform provisions the automatic key."
+    error_message = "The default signer must activate while the existing verifier is loaded through Secrets Manager."
   }
 }
 

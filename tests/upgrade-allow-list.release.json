@@ -2,6 +2,11 @@
   "base_ref": "v7.3.0",
   "allowed_changes": [
     {
+      "address": "module\\.main_vpc\\[0\\]\\.(aws_vpc_endpoint\\.kms\\[0\\]|aws_security_group\\.kms_endpoint\\[0\\]|aws_vpc_security_group_ingress_rule\\.kms_endpoint_https\\[\"Gateway\"\\])",
+      "actions": ["create"],
+      "reason": "Give Gateway tasks private HTTPS access to regional KMS in the managed VPC."
+    },
+    {
       "address": "module\\.iam\\.aws_kms_key\\.gateway_usage\\[0\\]",
       "actions": ["create"],
       "reason": "Create the dedicated Gateway usage signing key."
