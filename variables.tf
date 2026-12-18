@@ -1227,6 +1227,36 @@ variable "loop_runtime_extra_env_vars" {
   }
 }
 
+variable "loop_runtime_extra_secrets" {
+  description = "Extra ECS secrets for the Loop runtime container. Each entry is a name plus a Secrets Manager valueFrom ARN, optionally with :json-key:stage:version-id. The Loop task execution role gets GetSecretValue on each secret ARN. The secret must use the deployment KMS key or the default Secrets Manager key."
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  default = []
+
+  validation {
+    condition = alltrue([
+      for s in var.loop_runtime_extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom))
+    ])
+    error_message = "loop_runtime_extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.loop_runtime_extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "BRAINSTORE_METADATA_URI",
+      "BRAINSTORE_WAL_URI",
+      "BRAINSTORE_XACT_MANAGER_URI",
+      "BRAINSTORE_REDIS_URI",
+      "BRAINSTORE_LOCKS_URI",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in loop_runtime_extra_secrets."
+  }
+}
+
 variable "loop_runtime_microvm_minimum_memory_mib" {
   type        = number
   description = "Minimum memory in MiB for sandbox MicroVMs."
@@ -1731,7 +1761,7 @@ variable "braintrust_api_background_event_loop_delay_autoscaling" {
 }
 
 variable "braintrust_api_extra_env_vars" {
-  description = "Extra non-secret environment variables for the API ECS container. Do not put secret values here. Use braintrust_api_extra_secrets with Secrets Manager ARNs."
+  description = "Extra non-secret environment variables shared by foreground, ingest, and background API ECS containers. Use braintrust_api_extra_secrets for Secrets Manager ARNs."
   type        = map(string)
   default     = {}
 
@@ -1942,7 +1972,7 @@ variable "s3_server_access_logging" {
 }
 
 variable "existing_attachment_s3_bucket_arn" {
-  description = "Opt-in. ARN of a caller-provided S3 bucket used to store attachments. This module does not create, own, or modify the bucket; it only grants the API roles access and wires the ATTACHMENT_BUCKET env var. Leave null to disable (default)."
+  description = "Optional ARN of a caller-provided S3 bucket used to store attachments. The module configures the API and Terraform-managed Brainstore to use this bucket, grants API roles access, and allows Brainstore to list and delete attachment objects. By default attachments use the code bundle bucket."
   type        = string
   default     = null
 
@@ -2172,8 +2202,22 @@ variable "brainstore_instance_count" {
 
 variable "brainstore_writer_instance_count" {
   type        = number
-  description = "The number of dedicated writer nodes to create"
+  description = "Dedicated writer count, or the minimum when backlog autoscaling is enabled."
   default     = 1
+}
+
+variable "brainstore_writer_backlog_autoscaling" {
+  description = "Opt in to dedicated writer scaling on uncompacted segments per permit. Set max_capacity above the writer count. Null keeps a fixed count."
+  type = object({
+    max_capacity        = number
+    scale_out_threshold = optional(number, 0.6)
+  })
+  default = null
+
+  validation {
+    condition     = var.brainstore_writer_backlog_autoscaling == null || !var.use_deployment_mode_external_eks
+    error_message = "Writer backlog scaling requires dedicated EC2 writers."
+  }
 }
 
 variable "brainstore_writer_instance_type" {
@@ -2539,6 +2583,36 @@ variable "brainstore_extra_env_vars" {
   default     = {}
 }
 
+variable "brainstore_extra_secrets" {
+  description = "Extra secrets for Brainstore EC2 nodes and dedicated compute pools. Each entry is a name plus a Secrets Manager valueFrom ARN, optionally with :json-key:stage:version-id. Every EC2 role fetches them at boot into /etc/brainstore.env. Specify a version stage or a version ID, never both. Omit both to use AWSCURRENT. EC2 accepts a single line or one JSON document. Multiline non-JSON values such as PEM files fail boot. Changing this list updates all four launch templates and rolls the fleets. Without a pinned version ID, rotation reaches nodes only at boot, so versions can differ during a rollout. Dedicated compute pools pass valueFrom through to ECS and inject the selected value verbatim. Burst readers use brainstore_burst_reader_extra_secrets. The secret must use the deployment KMS key or the default Secrets Manager key."
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  default = []
+
+  validation {
+    condition = alltrue([
+      for s in var.brainstore_extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+(:[^:]*:([^:]*:|:[^:]*))?$", s.valueFrom))
+    ])
+    error_message = "brainstore_extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id. Set at most one of stage and version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.brainstore_extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "BRAINSTORE_METADATA_URI",
+      "BRAINSTORE_WAL_URI",
+      "BRAINSTORE_REDIS_URI",
+      "BRAINSTORE_XACT_MANAGER_URI",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "BRAINTRUST_CUSTOM_CA_BUNDLE",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in brainstore_extra_secrets."
+  }
+}
+
 variable "brainstore_extra_env_vars_writer" {
   type        = map(string)
   description = "Extra environment variables to set for Brainstore writer nodes"
@@ -2648,8 +2722,12 @@ variable "service_extra_env_vars" {
     QuarantineWarmupFunction = map(string)
     AutomationCron           = map(string)
     QuarantinePrunerFunction = optional(map(string), {})
+    # API ECS services. Values override braintrust_api_extra_env_vars for that service only.
+    braintrust-api            = optional(map(string), {})
+    braintrust-api-ingest     = optional(map(string), {})
+    braintrust-api-background = optional(map(string), {})
   })
-  description = "Extra environment variables to set for services"
+  description = "Extra environment variables to set for services. The braintrust-api, braintrust-api-ingest, and braintrust-api-background keys add non-secret variables to one API ECS service on top of braintrust_api_extra_env_vars. Use braintrust_api_extra_secrets for Secrets Manager ARNs."
   default = {
     CatchupETL               = {}
     BillingCron              = {}
@@ -2657,6 +2735,25 @@ variable "service_extra_env_vars" {
     QuarantineWarmupFunction = {}
     AutomationCron           = {}
     QuarantinePrunerFunction = {}
+  }
+
+  validation {
+    condition = length(setintersection(keys(merge(
+      var.service_extra_env_vars["braintrust-api"],
+      var.service_extra_env_vars["braintrust-api-ingest"],
+      var.service_extra_env_vars["braintrust-api-background"],
+      )), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "NATIVE_INFERENCE_SECRET_KEY",
+      "LAUNCHDARKLY_SDK_KEY",
+      "DD_API_KEY",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "PG_URL",
+      "REDIS_URL",
+      "CRON_OVERRIDE_SECRET_KEY",
+    ]))) == 0
+    error_message = "Do not set secret-shaped keys in the braintrust-api, braintrust-api-ingest, or braintrust-api-background entries of service_extra_env_vars. Use braintrust_api_extra_secrets for consumer secrets, or brainstore_license_key / existing_brainstore_license_key_secret for the license."
   }
 }
 

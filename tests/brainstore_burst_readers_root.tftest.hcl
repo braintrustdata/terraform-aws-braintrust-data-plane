@@ -25,7 +25,18 @@ run "burst_readers_off_by_default" {
 run "burst_readers_on_with_ecs_api" {
   command = plan
 
+  override_data {
+    target = module.brainstore_pools[0].data.http.pool_deployment_artifact
+    values = {
+      status_code   = 200
+      response_body = "lambda/BrainstorePoolDeployment/versions/a1b2c3d4e5f6.zip"
+    }
+  }
+
   variables {
+    brainstore_writer_backlog_autoscaling = { max_capacity = 25 }
+    enable_brainstore_dedicated_compute   = true
+
     enable_brainstore_burst_readers = true
     brainstore_version_override     = ""
   }
@@ -33,6 +44,11 @@ run "burst_readers_on_with_ecs_api" {
   assert {
     condition     = length(module.brainstore_burst_readers) == 1
     error_message = "enable_brainstore_burst_readers must create the burst reader fleet."
+  }
+
+  assert {
+    condition     = local.ecs_backlog_namespace == "Braintrust/bt-test/ECSReaders"
+    error_message = "Burst and dedicated readers must share a deployment-specific namespace."
   }
 
   assert {

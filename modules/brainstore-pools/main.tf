@@ -60,6 +60,7 @@ locals {
       BRAINSTORE_LOG_AUTOMATIONS_OBJECTS = var.skip_pg_for_brainstore_objects
     } : {},
     var.extra_env_vars,
+    var.ecs_backlog_namespace != null ? { BRAINSTORE_STATSD_ENDPOINT = "127.0.0.1:8135" } : {},
   )
 
   container_secrets = concat(
@@ -75,7 +76,12 @@ locals {
     var.custom_ca_bundle_secret_arn == null ? [] : [
       { name = "BRAINTRUST_CUSTOM_CA_BUNDLE", valueFrom = var.custom_ca_bundle_secret_arn },
     ],
+    var.extra_secrets,
   )
+
+  extra_secret_arns = distinct([
+    for s in var.extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
+  ])
 }
 
 data "aws_region" "current" {}

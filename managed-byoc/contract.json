@@ -50,7 +50,7 @@
     "policies/deployment-eks-policy.json": "253d7b3856daa9ba78f82d9e40e92a2e92ee94cf068db4471784ca0e4579a369",
     "policies/deployment-infrastructure-policy.json": "6da5c260118358cb1179d9f6182209ca56c6ecee747d730745c54efef4dedf94",
     "policies/deployment-service-linked-roles-policy.json": "d60523c6d33035de3ca4ad913e18d1dee68f0b21ee2a9dab068e1715eea94061",
-    "policies/deployment-services-policy.json": "2575dc98c0f186761bd4c65621b73329bc4943194571fc1991b460828f0d19aa",
+    "policies/deployment-services-policy.json": "915d550a6c8c2f4b48e64b25623f13117c61b51a0ffa4d6ff3c455d04aa8bd5b",
     "policies/deployment-workload-policy.json": "d2873ecfd30abc2c4c8ba22c5c42c5f8b3399e3939eccb7c8bfba4bab4ec0a46",
     "policies/diagnostics-policy.json": "6ac7bf28ca9f05c3f8221055858b71fc33aa4514000b2a0cdbf1f494890d9a60",
     "policies/inspection-policy.json": "23840a696148890897cf6c222be3358dc42009bd43b57b0dd0e356d98db78d07",

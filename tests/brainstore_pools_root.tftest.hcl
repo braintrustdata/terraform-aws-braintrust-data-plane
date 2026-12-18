@@ -6,6 +6,16 @@ mock_provider "http" {
   source = "./tests/mocks/http"
 }
 
+# The shared HTTP mock returns the BrainstoreDeployment artifact, which the pool
+# artifact lookup rejects.
+override_data {
+  target = module.brainstore_pools[0].data.http.pool_deployment_artifact
+  values = {
+    status_code   = 200
+    response_body = "lambda/BrainstorePoolDeployment/versions/a1b2c3d4e5f6.zip"
+  }
+}
+
 variables {
   braintrust_org_name    = "test-org"
   primary_org_name       = "test-org"
@@ -47,6 +57,25 @@ run "rejects_pools_with_brainstore_trust_override" {
   expect_failures = [
     var.enable_brainstore_dedicated_compute,
   ]
+}
+
+run "pools_use_an_existing_database" {
+  command = plan
+
+  variables {
+    enable_brainstore_dedicated_compute = true
+    create_database                     = false
+    existing_postgres_connection = {
+      host                   = "database.example.internal"
+      port                   = 5433
+      credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-test"
+    }
+  }
+
+  assert {
+    condition     = length(module.brainstore_pools) == 1
+    error_message = "Dedicated compute must plan with an existing database."
+  }
 }
 
 run "pools_use_the_existing_vpc" {

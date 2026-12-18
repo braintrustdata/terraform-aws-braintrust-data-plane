@@ -76,7 +76,7 @@ run "rejects_removed_overrides_on_standalone_roles" {
   expect_failures = [aws_iam_role.api_handler, aws_iam_role.brainstore, aws_iam_role.db_monitoring]
 }
 
-# The rename that MIGRATION_V8.md documents: a replaced role takes the new name,
+# The rename that docs/customer-managed-iam.md documents: a replaced role takes the new name,
 # so the guard passes.
 run "renames_standalone_roles_when_they_are_replaced" {
   command   = plan

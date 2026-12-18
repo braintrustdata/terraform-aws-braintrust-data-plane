@@ -4,8 +4,9 @@
 # IAM role and the Brainstore instance profile by running modules/iam on its own.
 # This configuration looks them up by name and deploys everything else.
 #
-# External IAM mode is for new stacks only. Once a stack has applied, create_iam
-# can't change in either direction. See MIGRATION_V8.md and this example's README.
+# This example is for a new stack. Once a stack has applied, create_iam can't change
+# except at the end of a migration. See docs/customer-managed-iam.md and this
+# example's README.
 
 module "braintrust-data-plane" {
   # Using local source for testing - change to GitHub source for production
@@ -91,7 +92,8 @@ module "braintrust-data-plane" {
   redis_instance_type    = "cache.r7g.large"
 
   # External IAM mode rejects several features and inputs, such as trust overrides,
-  # permissions boundaries and additional policy ARNs. See MIGRATION_V8.md for the list.
+  # permissions boundaries and additional policy ARNs. See docs/customer-managed-iam.md
+  # for the list.
 
   ### Tagging
   # Do not set BraintrustIAMOwner. The module reserves it.
