@@ -1164,7 +1164,8 @@ module "iam" {
 # Destroy plans don't evaluate it, so a plain terraform destroy works. It lives at
 # the root, not in modules/iam, because it describes this stack and must not exist
 # in security's own state. It can't stop a manual state edit, -replace or taint on
-# the marker, a -target run that skips it, or a stale saved plan. See MIGRATION_V8.md.
+# the marker, a -target run that skips it, or a stale saved plan. See
+# docs/customer-managed-iam.md.
 resource "terraform_data" "iam_ownership_mode" {
   input = var.create_iam
 

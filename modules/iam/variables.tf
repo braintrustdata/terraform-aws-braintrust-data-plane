@@ -71,7 +71,7 @@ variable "override_iam_names" {
         "role.quarantine_pruner_schedule", "instance_profile.brainstore",
       ], key)
     ])
-    error_message = "override_iam_names accepts only role.<key> for a role that external mode looks up (see the Role keys table in MIGRATION_V8.md), and instance_profile.brainstore. The default and AIProxy invoke roles can't be overridden."
+    error_message = "override_iam_names accepts only role.<key> for a role that external mode looks up (see the Role keys table in docs/customer-managed-iam.md), and instance_profile.brainstore. The default and AIProxy invoke roles can't be overridden."
   }
 
   validation {
@@ -121,7 +121,7 @@ variable "existing_iam" {
         "role.quarantine_pruner_schedule", "instance_profile.brainstore",
       ], key)
     ])
-    error_message = "existing_iam accepts only role.<key> for a role that external mode looks up (see the Role keys table in MIGRATION_V8.md), and instance_profile.brainstore. The default and AIProxy invoke roles aren't looked up."
+    error_message = "existing_iam accepts only role.<key> for a role that external mode looks up (see the Role keys table in docs/customer-managed-iam.md), and instance_profile.brainstore. The default and AIProxy invoke roles aren't looked up."
   }
 
   validation {
@@ -189,9 +189,10 @@ variable "custom_tags" {
 #
 #   - Hashed: both calls set it, and it changes policy content or which roles exist.
 #     It goes into policy_input_values in locals.tf and HASHED_INPUTS in
-#     scripts/check-iam-dependencies, and it appears in MIGRATION_V8.md's must-match
-#     table. These are deployment_name, the feature gates, the caller-supplied
-#     resources, the extra secrets and the usage signing key below.
+#     scripts/check-iam-dependencies, and it appears in the must-match table in
+#     docs/customer-managed-iam.md. These are deployment_name, the feature gates,
+#     the caller-supplied resources, the extra secrets and the usage signing key
+#     below.
 #   - Region tag: region. It gets its own tag so a mismatch names the region.
 #   - Checked by lookup: account_id, override_iam_names and existing_iam. The role
 #     lookups check them, and the name maps stay out of the hash on purpose.

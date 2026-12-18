@@ -208,7 +208,8 @@ locals {
 # The key list and this canonicalization are part of the module's interface. A
 # change to either changes every external stack's hash, and
 # pins_config_hash_inputs_and_value fails when one does. A release that makes the
-# change must say so in its notes. See MIGRATION_V8.md.
+# change must say so in its notes. See "Upgrading an external stack" in
+# docs/customer-managed-iam.md.
 locals {
   policy_input_booleans = {
     use_deployment_mode_external_eks  = var.use_deployment_mode_external_eks
