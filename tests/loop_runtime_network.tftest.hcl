@@ -80,7 +80,30 @@ run "loop_with_private_gateway" {
   }
   assert {
     condition     = toset(keys(local.main_vpc_kms_authorized_security_groups)) == toset(["Gateway"])
-    error_message = "The KMS endpoint must admit only Gateway when Loop has no CA key."
+    error_message = "The KMS endpoint must admit only Gateway when Loop has no CA key and ECS Exec is disabled."
+  }
+}
+
+run "loop_exec_uses_the_private_kms_endpoint_without_a_ca_key" {
+  command = plan
+
+  variables {
+    loop_runtime_enable_execute_command = true
+  }
+
+  override_resource {
+    target          = module.loop_runtime_ecs[0].aws_security_group.task
+    override_during = plan
+    values          = { id = "sg-0abcdef0123456789" }
+  }
+
+  assert {
+    condition = (
+      local.loop_runtime_sandbox_ca_kms_key == null &&
+      toset(keys(local.main_vpc_kms_authorized_security_groups)) == toset(["Gateway", "Loop Runtime"]) &&
+      local.main_vpc_kms_authorized_security_groups["Loop Runtime"] == "sg-0abcdef0123456789"
+    )
+    error_message = "Loop tasks with ECS Exec enabled must have a network path to decrypt their sessions even without a sandbox CA key."
   }
 }
 

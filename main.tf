@@ -281,9 +281,10 @@ locals {
   loop_runtime_authorized_security_groups = local.create_loop_runtime ? {
     "Loop Runtime" = module.loop_runtime_ecs[0].task_security_group_id
   } : {}
-  loop_runtime_uses_kms = local.create_loop_runtime && local.loop_runtime_sandbox_ca_kms_key != null
+  loop_runtime_uses_kms = local.create_loop_runtime && (local.loop_runtime_sandbox_ca_kms_key != null || var.loop_runtime_enable_execute_command)
   main_vpc_kms_authorized_security_groups = var.create_vpc ? merge(
     local.create_ai_gateway ? { Gateway = module.gateway_ecs[0].task_security_group_id } : {},
+    local.create_ecs_api && var.api_ecs_enable_execute_command ? { API = module.services_common.api_security_group_id } : {},
     local.loop_runtime_uses_kms ? local.loop_runtime_authorized_security_groups : {},
   ) : {}
 
