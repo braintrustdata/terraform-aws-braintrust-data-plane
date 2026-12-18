@@ -1731,7 +1731,7 @@ variable "braintrust_api_background_event_loop_delay_autoscaling" {
 }
 
 variable "braintrust_api_extra_env_vars" {
-  description = "Extra non-secret environment variables for the API ECS container. Do not put secret values here. Use braintrust_api_extra_secrets with Secrets Manager ARNs."
+  description = "Extra non-secret environment variables shared by foreground, ingest, and background API ECS containers. Use braintrust_api_extra_secrets for Secrets Manager ARNs."
   type        = map(string)
   default     = {}
 
@@ -2648,8 +2648,12 @@ variable "service_extra_env_vars" {
     QuarantineWarmupFunction = map(string)
     AutomationCron           = map(string)
     QuarantinePrunerFunction = optional(map(string), {})
+    # API ECS services. Values override braintrust_api_extra_env_vars for that service only.
+    braintrust-api            = optional(map(string), {})
+    braintrust-api-ingest     = optional(map(string), {})
+    braintrust-api-background = optional(map(string), {})
   })
-  description = "Extra environment variables to set for services"
+  description = "Extra environment variables to set for services. The braintrust-api, braintrust-api-ingest, and braintrust-api-background keys add non-secret variables to one API ECS service on top of braintrust_api_extra_env_vars. Use braintrust_api_extra_secrets for Secrets Manager ARNs."
   default = {
     CatchupETL               = {}
     BillingCron              = {}
@@ -2657,6 +2661,25 @@ variable "service_extra_env_vars" {
     QuarantineWarmupFunction = {}
     AutomationCron           = {}
     QuarantinePrunerFunction = {}
+  }
+
+  validation {
+    condition = length(setintersection(keys(merge(
+      var.service_extra_env_vars["braintrust-api"],
+      var.service_extra_env_vars["braintrust-api-ingest"],
+      var.service_extra_env_vars["braintrust-api-background"],
+      )), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "NATIVE_INFERENCE_SECRET_KEY",
+      "LAUNCHDARKLY_SDK_KEY",
+      "DD_API_KEY",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "PG_URL",
+      "REDIS_URL",
+      "CRON_OVERRIDE_SECRET_KEY",
+    ]))) == 0
+    error_message = "Do not set secret-shaped keys in the braintrust-api, braintrust-api-ingest, or braintrust-api-background entries of service_extra_env_vars. Use braintrust_api_extra_secrets for consumer secrets, or brainstore_license_key / existing_brainstore_license_key_secret for the license."
   }
 }
 
