@@ -247,3 +247,20 @@ run "rejects_secret_keys_in_extra_env_vars" {
     var.extra_env_vars,
   ]
 }
+
+run "writer_backlog_on_host_network" {
+  command = plan
+  module {
+    source = "./modules/brainstore-pools"
+  }
+  variables {
+    ecs_backlog_namespace = "Braintrust/bt-test/ECSReaders"
+  }
+  assert {
+    condition = alltrue([for task in aws_ecs_task_definition.brainstore_reader :
+      task.network_mode == "host" &&
+      { for e in jsondecode(task.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_STATSD_ENDPOINT"] == "127.0.0.1:8135"
+    ])
+    error_message = "ECS readers must send backlog to the local CloudWatch agent."
+  }
+}

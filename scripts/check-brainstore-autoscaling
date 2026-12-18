@@ -43,6 +43,15 @@ def check_plan(plan, run_name):
         assert ["InstanceId"] in config["aggregation_dimensions"], address
         assert [] in config["aggregation_dimensions"], address
 
+        if run_name == "writer_backlog_renders_statsd":
+            assert config["append_dimensions"]["AutoScalingGroupName"] == "${aws:AutoScalingGroupName}", address
+            assert ["AutoScalingGroupName"] in config["aggregation_dimensions"], address
+            endpoint = config["metrics_collected"]["statsd"]["service_address"]
+            assert endpoint == "127.0.0.1:8135" and f"BRAINSTORE_STATSD_ENDPOINT={endpoint}" in script, address
+            if "brainstore_automation_writer" not in address:
+                assert "BRAINSTORE_AUTOMATION_QUEUE_METRICS" not in script, address
+                continue
+
         if "aws_launch_template.brainstore_automation_writer" in address:
             assert config["append_dimensions"]["AutoScalingGroupName"] == "${aws:AutoScalingGroupName}", address
             alarm_address = address.replace(

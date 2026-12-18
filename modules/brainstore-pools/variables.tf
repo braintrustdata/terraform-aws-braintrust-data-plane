@@ -226,3 +226,9 @@ variable "custom_ca_bundle_kms_key_arn" {
   description = "Optional KMS key ARN for the custom CA bundle secret."
   default     = null
 }
+
+variable "ecs_backlog_namespace" {
+  type        = string
+  description = "Deployment-specific CloudWatch namespace for ECS reader backlog. Null disables reporting."
+  default     = null
+}

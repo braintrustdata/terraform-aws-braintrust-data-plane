@@ -196,6 +196,24 @@ Private mode serves the data plane through an internal API ALB instead of CloudF
 See the [private data plane example](examples/braintrust-data-plane-private/) for requirements, configuration, and deployment steps.
 We still recommend a public dataplane for ease of deployment however a private one is fully supported as long as all prerequisites are met. 
 
+### Dedicated writer autoscaling
+
+By default, Terraform keeps the dedicated EC2 writer pool at `brainstore_writer_instance_count`. To scale on the compaction backlog, set a positive minimum and a separate maximum. For example, a pool with a floor of two writers can grow to 16.
+
+```hcl
+brainstore_writer_instance_count = 2
+brainstore_writer_backlog_autoscaling = {
+  max_capacity        = 16
+  scale_out_threshold = 0.6
+}
+```
+
+The threshold defaults to 0.6 uncompacted segments per permit. Two of three five-minute periods above the threshold add 25% capacity, with a minimum increase of one writer. Scale-in removes one writer at most every 15 minutes. The projected backlog per permit on the remaining writers must stay below two thirds of the threshold for 15 minutes, with no desired capacity increase for two hours. Missing recent backlog or capacity data blocks scaling.
+
+Enabling or disabling reporting rolls Brainstore hosts. Start with the current writer count as the minimum and allow headroom for refreshes. Verify the CloudWatch backlog and permit metrics before lowering the minimum. Hosts use port 8135 on loopback for StatsD. A deployment with ECS readers also publishes to `Braintrust/<deployment_name>/ECSReaders`.
+
+To return to fixed capacity, set `brainstore_writer_instance_count` to the intended fixed count and remove `brainstore_writer_backlog_autoscaling` in the same apply.
+
 ### Automation writers
 
 Set `brainstore_automation_writer_min_capacity` and `brainstore_automation_writer_max_capacity` to size the dedicated automation writer pool. Both must be positive integers. Enabled pools use a private NLB; otherwise, automation queries use the normal writer endpoint.

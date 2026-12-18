@@ -42,8 +42,9 @@ resource "aws_launch_template" "pool_host" {
   }
 
   user_data = base64gzip(templatefile("${path.module}/templates/user_data.sh.tpl", {
-    cache_dir    = local.cache_dir
-    cluster_name = aws_ecs_cluster.pools.name
+    backlog_agent = var.ecs_backlog_namespace == null ? "" : templatefile("${path.module}/../brainstore-ec2/templates/ecs-backlog.sh.tpl", { namespace = var.ecs_backlog_namespace })
+    cache_dir     = local.cache_dir
+    cluster_name  = aws_ecs_cluster.pools.name
   }))
 
   tags = merge({

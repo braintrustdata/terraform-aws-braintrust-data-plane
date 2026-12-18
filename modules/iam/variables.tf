@@ -567,3 +567,9 @@ variable "enable_brainstore_ecs" {
   description = "Internal-only. Lets the Brainstore role run Brainstore on ECS: trusted by ECS tasks and usable as an ECS container instance role. Managed mode only: it has no effect when create_iam is false, and the root rejects Brainstore on ECS in external mode."
   default     = false
 }
+
+variable "ecs_backlog_namespace" {
+  type        = string
+  description = "Deployment-specific CloudWatch namespace for ECS reader backlog. Null disables reporting."
+  default     = null
+}

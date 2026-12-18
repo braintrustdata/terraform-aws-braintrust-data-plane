@@ -87,3 +87,17 @@ run "burst_readers_in_existing_vpc" {
     error_message = "In an existing VPC, the burst reader fleet must use the supplied VPC and private subnets."
   }
 }
+
+run "writer_backlog_shares_one_ecs_namespace" {
+  command = plan
+  variables {
+    enable_brainstore_burst_readers       = true
+    enable_brainstore_dedicated_compute   = true
+    brainstore_writer_instance_count      = 2
+    brainstore_writer_backlog_autoscaling = { max_capacity = 25 }
+  }
+  assert {
+    condition     = local.ecs_backlog_namespace == "Braintrust/bt-test/ECSReaders"
+    error_message = "Burst and dedicated readers must report to one deployment-specific namespace."
+  }
+}

@@ -65,6 +65,8 @@ run "automation_writer_loop_config_is_rendered" {
 
   assert {
     condition = (
+      length(aws_cloudwatch_metric_alarm.writer_backlog) == 0 &&
+      aws_autoscaling_group.brainstore_writer[0].desired_capacity == var.writer_instance_count &&
       aws_launch_template.brainstore_writer[0].user_data != aws_launch_template.brainstore_automation_writer[0].user_data &&
       aws_autoscaling_group.brainstore_automation_writer[0].min_size == 1 &&
       aws_autoscaling_group.brainstore_automation_writer[0].max_size == 2 &&
@@ -336,4 +338,77 @@ run "automation_writer_requires_local_storage_with_cache_override" {
   }
 
   expect_failures = [data.aws_ec2_instance_type.brainstore_automation_writer[0]]
+}
+
+run "writer_backlog_scales_independently_of_automation_writers" {
+  command = apply
+  module {
+    source = "./modules/brainstore-ec2"
+  }
+  variables {
+    writer_instance_count      = 2
+    writer_backlog_autoscaling = { max_capacity = 25 }
+    fast_reader_instance_count = 1
+    ecs_backlog_namespace      = "Braintrust/bt-test/ECSReaders"
+  }
+  assert {
+    condition = (
+      aws_autoscaling_group.brainstore_writer[0].min_size == 2 &&
+      aws_autoscaling_group.brainstore_writer[0].max_size == 25 &&
+      aws_autoscaling_group.brainstore_writer[0].min_elb_capacity == 2 &&
+      aws_autoscaling_group.brainstore_writer[0].enabled_metrics == toset(["GroupInServiceInstances", "GroupDesiredCapacity"]) &&
+      length(aws_autoscaling_policy.brainstore_automation_writer_memory_target) == 1 &&
+      length(aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out) == 0
+    )
+    error_message = "A low writer floor must preserve scale-out headroom and automation writer resource policies."
+  }
+  assert {
+    condition = alltrue([for alarm in aws_cloudwatch_metric_alarm.writer_backlog :
+      toset([for q in alarm.metric_query : q.id if startswith(q.id, "segments_")]) == toset(["segments_writer", "segments_reader", "segments_automation_writer", "segments_fast_reader", "segments_ecs"]) &&
+      one([for q in alarm.metric_query : one(q.metric).namespace if q.id == "segments_ecs"]) == var.ecs_backlog_namespace &&
+      one([for q in alarm.metric_query : one(q.metric).dimensions["AutoScalingGroupName"] if q.id == "permits_per_writer"]) == aws_autoscaling_group.brainstore_writer[0].name &&
+      alarm.threshold == 0.6 && alarm.treat_missing_data == "notBreaching"
+    ])
+    error_message = "All pools report backlog but only writers supply permits."
+  }
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.writer_backlog["out"].datapoints_to_alarm == 2 &&
+      aws_cloudwatch_metric_alarm.writer_backlog["out"].evaluation_periods == 3 &&
+      aws_cloudwatch_metric_alarm.writer_backlog["in"].datapoints_to_alarm == 24 &&
+      aws_cloudwatch_metric_alarm.writer_backlog["in"].evaluation_periods == 24 &&
+      aws_autoscaling_policy.writer_backlog_in[0].cooldown == 900 &&
+      aws_autoscaling_policy.writer_backlog_in[0].scaling_adjustment == -1 &&
+      one(aws_autoscaling_policy.writer_backlog_out[0].step_adjustment).scaling_adjustment == 25
+    )
+    error_message = "Scale out on sustained pressure and hold removals for two hours after growth."
+  }
+}
+
+run "rejects_writer_ceiling_below_floor" {
+  command = plan
+  module {
+    source = "./modules/brainstore-ec2"
+  }
+  variables {
+    writer_instance_count      = 3
+    writer_backlog_autoscaling = { max_capacity = 2 }
+  }
+  expect_failures = [var.writer_backlog_autoscaling]
+}
+
+run "writer_backlog_renders_statsd" {
+  command = plan
+  module {
+    source = "./modules/brainstore-ec2"
+  }
+  variables {
+    writer_backlog_autoscaling          = { max_capacity = 8, scale_out_threshold = 1.2 }
+    fast_reader_instance_count          = 1
+    automation_writer_queue_autoscaling = true
+  }
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.writer_backlog["out"].threshold == 1.2 && length(aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out) == 1
+    error_message = "The writer threshold override must coexist with automation queue scaling."
+  }
 }
