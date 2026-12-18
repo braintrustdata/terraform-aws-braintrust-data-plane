@@ -1128,3 +1128,18 @@ module "brainstore_burst_readers" {
 
   custom_tags = local.all_custom_tags
 }
+
+# dp-alexpatel's experimental directory bucket and its lifecycle rule were deleted.
+removed {
+  from = aws_s3_bucket_lifecycle_configuration.brainstore_active_write_markers
+  lifecycle {
+    destroy = false
+  }
+}
+
+removed {
+  from = aws_s3_directory_bucket.brainstore_active_write_markers
+  lifecycle {
+    destroy = false
+  }
+}
