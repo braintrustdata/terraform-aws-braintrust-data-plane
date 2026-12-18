@@ -14,7 +14,6 @@ run "gateway_registers_direct_customer_targets" {
   }
 
   variables {
-    usage_signing_key                 = { arn = "arn:aws:kms:us-east-1:123456789012:key/usage-signer" }
     brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
 
     deployment_name                           = "bt-test"

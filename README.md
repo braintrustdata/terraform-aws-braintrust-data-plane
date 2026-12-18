@@ -332,8 +332,6 @@ The managed main VPC provides a KMS interface endpoint with private DNS and HTTP
 access from the Gateway task security group and from Loop tasks when a sandbox CA
 key is configured. In an existing VPC, the caller provides KMS access for these
 tasks.
-The [external EKS example](examples/braintrust-data-plane-external-eks-quarantine)
-provisions signing in the apply that configures the EKS cluster for Helm.
 
 An existing signer keeps signing. The API adds the managed public key to its
 environment-based trust list. When using the managed signer with a verifier in

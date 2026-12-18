@@ -995,6 +995,17 @@ run "rejects_empty_custom_ca_bundle_secret_arn" {
   expect_failures = [var.custom_ca_bundle_secret_arn]
 }
 
+run "rejects_empty_ai_gateway_usage_signing_key_arn" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    ai_gateway_usage_signing_key = { arn = "" }
+  }
+
+  expect_failures = [var.ai_gateway_usage_signing_key]
+}
+
 run "plans_with_caller_created_ca_bundle_and_signing_key_arns" {
   command = plan
   module { source = "./tests/fixtures/external-iam-caller-created-arns" }

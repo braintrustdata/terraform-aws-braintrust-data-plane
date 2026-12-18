@@ -163,7 +163,6 @@ run "gateway_containers_have_one_million_nofile_limit" {
   }
 
   variables {
-    usage_signing_key                 = { arn = "arn:aws:kms:us-east-1:123456789012:key/usage-signer" }
     brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
 
     deployment_name                           = "bt-test"
@@ -227,7 +226,6 @@ run "gateway_skips_redis_secrets_when_extra_env_overrides" {
   }
 
   variables {
-    usage_signing_key                 = { arn = "arn:aws:kms:us-east-1:123456789012:key/usage-signer" }
     brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
 
     deployment_name                = "bt-test"

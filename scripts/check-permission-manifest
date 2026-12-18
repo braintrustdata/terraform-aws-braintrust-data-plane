@@ -157,10 +157,6 @@ PROFILE_FILES = [
         [Profile("sandbox_service_cluster_and_installer", "sandbox-service")],
     ),
     GenerationFile(
-        "eks_gateway_signing.tftest.hcl",
-        [Profile("eks_gateway_usage_signing", "eks-gateway-signing")],
-    ),
-    GenerationFile(
         "brainstore_ecs.tftest.hcl",
         [Profile("brainstore_ecs_reader", "brainstore-ecs")],
     ),
@@ -413,13 +409,6 @@ SENTINELS = [
 # Sentinels that only one generation file uses. In the other files the same literal
 # would hide a value that shouldn't be there, instead of failing as a leftover.
 FILE_SENTINELS = {
-    "eks_gateway_signing.tftest.hcl": [
-        ("gateway-signing-sa", "${input:gateway_service_account_name}"),
-        (
-            f"{KEY}00000000-0000-4000-8000-000000000009",
-            "${binding:eks_gateway_signing.aws_kms_key.gateway_usage.arn}",
-        ),
-    ],
     "vpc.tftest.hcl": [
         ("210987654321", "${input:s3_vpc_endpoint_resource_account_id}"),
     ],
