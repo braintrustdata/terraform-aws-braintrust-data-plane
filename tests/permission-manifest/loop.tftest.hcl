@@ -99,6 +99,13 @@ run "loop_microvm" {
     }
   }
   override_resource {
+    target = aws_iam_role.microvm_cleanup
+    values = {
+      arn = "arn:aws-manifest:iam::123456789012:role/manifest-loop_runtime_sandbox_aws_microvm.microvm_cleanup"
+      id  = "manifest-loop_runtime_sandbox_aws_microvm.microvm_cleanup"
+    }
+  }
+  override_resource {
     target = aws_iam_role.microvm_execution[0]
     values = {
       arn = "arn:aws-manifest:iam::123456789012:role/manifest-loop_runtime_sandbox_aws_microvm.microvm_execution"
@@ -135,6 +142,10 @@ run "loop_microvm" {
   override_data {
     target = data.aws_iam_policy_document.microvm_image_build
     values = { json = "{\"ManifestDocument\":\"data.aws_iam_policy_document.microvm_image_build\"}" }
+  }
+  override_data {
+    target = data.aws_iam_policy_document.microvm_cleanup
+    values = { json = "{\"ManifestDocument\":\"data.aws_iam_policy_document.microvm_cleanup\"}" }
   }
   override_data {
     target = data.aws_iam_policy_document.microvm_execution_assume_role

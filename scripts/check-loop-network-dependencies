@@ -149,6 +149,18 @@ def check_graph(dot):
             if not dependency_path(graph, caller, dependency):
                 errors.append(f"Direct ingress must precede ECS registration: {caller} -> {dependency}")
 
+    # Terraform destroys a resource before the resources it depends on. The
+    # cleanup run must end before either stack or the cleanup permissions go.
+    microvm = "module.loop_runtime_sandbox_aws_microvm"
+    microvm_cleanup = node(f"{microvm}.aws_lambda_invocation.microvm_cleanup")
+    for dependency in [
+        node(f"{microvm}.aws_cloudformation_stack.microvm_image"),
+        node(f"{microvm}.aws_cloudformation_stack.restricted_egress_connector"),
+        node(f"{microvm}.aws_iam_role_policy.microvm_cleanup"),
+    ]:
+        if not dependency_path(graph, microvm_cleanup, dependency):
+            errors.append(f"MicroVM cleanup must run on destroy before {dependency} is deleted.")
+
     brainstore_policies = [
         node("module.iam.aws_iam_role_policy.brainstore_secrets_access"),
         node("module.iam.aws_iam_role_policy.brainstore_kms_policy"),

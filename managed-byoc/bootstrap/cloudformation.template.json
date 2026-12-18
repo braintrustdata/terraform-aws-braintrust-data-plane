@@ -1124,7 +1124,8 @@
                 "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-QuarantineWarmupFunction:$LATEST",
                 "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-BrainstoreDeployment",
                 "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-BrainstoreDeployment:$LATEST",
-                "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-*:$LATEST"
+                "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-*:$LATEST",
+                "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-loop-microvm-cleanup:$LATEST"
               ]
             },
             {
@@ -1688,6 +1689,7 @@
                 "lambda:ListVersionsByFunction",
                 "lambda:RunMicrovm",
                 "lambda:GetMicrovm",
+                "lambda:ListMicrovms",
                 "lambda:ResumeMicrovm",
                 "lambda:SuspendMicrovm",
                 "lambda:CreateMicrovmAuthToken",

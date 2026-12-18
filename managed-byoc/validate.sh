@@ -21,7 +21,7 @@ command -v rg >/dev/null
 if [[ "$package_dir" == "$source_dir" ]]; then
   command -v shasum >/dev/null
   jq -e '.profile == "customer" and .audience == "customer" and
-    .revision == "aws-customer-2026-12-02-sandbox-service.1" and
+    .revision == "aws-customer-2026-12-18-microvm-cleanup.1" and
     .status == "reference" and .deployment_ready == false and
     .diagnostics_activation_mode == "temporary-trust" and
     .default_deprovision_mode == "retain-data" and
@@ -71,6 +71,19 @@ jq -e '
   ($a | index("lambda:ListVersionsByFunction")) != null and
   ($a | index("lambda:ListAliases")) != null
 ' "$policy_dir/runtime-permissions-boundary.json" >/dev/null
+
+# Destroying Loop MicroVM infrastructure invokes a cleanup function that lists
+# and terminates the image's MicroVMs.
+jq -e '
+  .Statement[] | select(.Sid == "AllowWorkloadServicePermissions") |
+  .Action as $a |
+  ($a | index("lambda:ListMicrovms")) != null and
+  ($a | index("lambda:TerminateMicrovm")) != null
+' "$policy_dir/runtime-permissions-boundary.json" >/dev/null
+jq -e '
+  .Statement[] | select(.Sid == "InvokeModuleDeploymentHooks") |
+  .Resource | index("arn:<AWS_PARTITION>:lambda:<AWS_REGION>:<AWS_ACCOUNT_ID>:function:<MANAGED_RESOURCE_PREFIX>*-loop-microvm-cleanup:$LATEST") != null
+' "$policy_dir/deployment-workload-policy.json" >/dev/null
 
 measure_policy() {
   local file="$1"

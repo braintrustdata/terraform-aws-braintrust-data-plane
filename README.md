@@ -509,6 +509,25 @@ for each step:
 Recreating the Lambda sandbox infrastructure later gives fresh sandboxes; it
 cannot recover earlier environments.
 
+Any apply or `terraform destroy` that removes the Lambda sandbox
+infrastructure first terminates every remaining MicroVM of its image. That
+includes `create_loop_runtime_microvm = false` and `enable_loop_runtime = false`.
+A running or suspended MicroVM blocks deletion of its image. Terminating it ends
+its chat session, so wait for the MicroVMs to expire when you can. The module
+creates the cleanup function on the first apply that keeps this infrastructure.
+Apply this module version once before you remove the infrastructure.
+
+If an earlier version already failed with `DELETE_FAILED` on
+`AWS::Lambda::MicrovmImage`, terminate the remaining MicroVMs and apply again.
+The image ARN is
+`arn:aws:lambda:<region>:<account ID>:microvm-image:bt-loop-<deployment_name>`.
+
+```sh
+aws lambda-microvms list-microvms --image-identifier <image ARN> \
+  --query 'items[?state!=`TERMINATED`].microvmId' --output text
+aws lambda-microvms terminate-microvm --microvm-identifier <MicroVM ID>
+```
+
 With `create_vpc = true`, the module creates three dedicated worker subnets in
 the main VPC, using address blocks 4, 5 and 6 of its eight equal CIDR divisions.
 They share the existing NAT route and have a separate network ACL. Existing

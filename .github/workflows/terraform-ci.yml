@@ -7,8 +7,8 @@ on:
       - main
 
 # How this workflow is laid out:
-#   - `check` runs lint, validate, validate-tofu, check-scripts and
-#     test-installer as 5 separate jobs at the same time.
+#   - `check` runs lint, validate, validate-tofu, check-scripts,
+#     test-installer and test-microvm-cleanup as 6 separate jobs at the same time.
 #   - `test` splits the Terraform test files into 8 groups ("shards") and runs
 #     each group as its own job at the same time.
 #   - `manifest` generates and uploads the permission manifest.
@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [lint, validate, validate-tofu, check-scripts, test-installer]
+        task: [lint, validate, validate-tofu, check-scripts, test-installer, test-microvm-cleanup]
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1

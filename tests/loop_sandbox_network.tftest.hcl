@@ -31,6 +31,12 @@ mock_provider "aws" {
   mock_resource "aws_lb_target_group" {
     defaults = { arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bt-test-loop-egress/2222222222222222" }
   }
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::123456789012:role/bt-test-loop-runtime-mock" }
+  }
+  mock_resource "aws_cloudwatch_log_group" {
+    defaults = { arn = "arn:aws:logs:us-east-1:123456789012:log-group:/aws/lambda/microvms/bt-loop-bt-test" }
+  }
 }
 mock_provider "http" {
   source = "./tests/mocks/http"
@@ -551,4 +557,63 @@ run "rejects_too_small_managed_vpc_cidr" {
     vpc_cidr = "10.254.0.0/22"
   }
   expect_failures = [var.vpc_cidr]
+}
+
+run "microvm_cleanup_runs_on_destroy" {
+  command = apply
+  module {
+    source = "./modules/loop-runtime-sandbox-aws-microvm"
+  }
+
+  assert {
+    condition = (
+      aws_lambda_invocation.microvm_cleanup.lifecycle_scope == "CRUD"
+      && aws_lambda_invocation.microvm_cleanup.function_name == aws_lambda_function.microvm_cleanup.function_name
+      && jsondecode(aws_lambda_invocation.microvm_cleanup.input) == { image_arn = "arn:aws:lambda:us-east-1:123456789012:microvm-image:bt-loop-bt-test" }
+    )
+    error_message = "Terraform must invoke the cleanup function with the image ARN when it destroys the module."
+  }
+
+  assert {
+    condition = (
+      aws_lambda_function.microvm_cleanup.function_name == "bt-test-loop-microvm-cleanup"
+      && aws_lambda_function.microvm_cleanup.handler == "cleanup.handler"
+      && aws_lambda_function.microvm_cleanup.runtime == "python3.13"
+      && aws_lambda_function.microvm_cleanup.timeout == 900
+      && aws_lambda_function.microvm_cleanup.source_code_hash == filebase64sha256("./modules/loop-runtime-sandbox-aws-microvm/cleanup/cleanup.zip")
+      && aws_lambda_function.microvm_cleanup.logging_config[0].log_group == aws_cloudwatch_log_group.microvm_image.name
+      && aws_lambda_function.microvm_cleanup.role == aws_iam_role.microvm_cleanup.arn
+      && aws_lambda_function.microvm_cleanup.tags.BraintrustDeploymentName == "bt-test"
+    )
+    error_message = "The cleanup function must run the committed package with the maximum Lambda timeout and log to the MicroVM log group."
+  }
+
+  assert {
+    condition = (
+      aws_iam_role.microvm_cleanup.tags.BraintrustIAMOwner == "braintrust"
+      && aws_iam_role.microvm_cleanup.permissions_boundary == null
+      && aws_iam_role_policy.microvm_cleanup.role == aws_iam_role.microvm_cleanup.id
+      && { for statement in data.aws_iam_policy_document.microvm_cleanup.statement : statement.sid => [statement.actions, statement.resources] } == {
+        AllowListMicroVMs           = [toset(["lambda:ListMicrovms"]), toset(["*"])]
+        AllowTerminateImageMicroVMs = [toset(["lambda:TerminateMicrovm"]), toset(["arn:aws:lambda:us-east-1:123456789012:microvm-image:bt-loop-bt-test"])]
+        AllowWriteCleanupLogs       = [toset(["logs:CreateLogStream", "logs:PutLogEvents"]), toset(["${aws_cloudwatch_log_group.microvm_image.arn}:*"])]
+      }
+    )
+    error_message = "The cleanup role may terminate only MicroVMs of this image and write only to its log group."
+  }
+}
+
+run "microvm_cleanup_role_uses_permissions_boundary" {
+  command = plan
+  module {
+    source = "./modules/loop-runtime-sandbox-aws-microvm"
+  }
+  variables {
+    permissions_boundary_arn = "arn:aws:iam::123456789012:policy/bt-boundary"
+  }
+
+  assert {
+    condition     = aws_iam_role.microvm_cleanup.permissions_boundary == "arn:aws:iam::123456789012:policy/bt-boundary"
+    error_message = "The cleanup role must use the supplied permissions boundary."
+  }
 }

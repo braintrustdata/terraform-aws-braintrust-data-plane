@@ -570,7 +570,7 @@ enable_loop_runtime = true
    create_loop_runtime_microvm = true
    ```
 
-4. **Remove the MicroVM infrastructure** after running MicroVMs have expired: wait at least `loop_runtime_microvm_maximum_duration_seconds` (8 hours by default) after step 3. Loop tasks restart once to detach the MicroVM egress path. Removing the three inputs gives the same result.
+4. **Remove the MicroVM infrastructure** after running MicroVMs have expired: wait at least `loop_runtime_microvm_maximum_duration_seconds` (8 hours by default) after step 3. The apply terminates any MicroVMs that remain before it deletes their image, which ends their chat sessions. Earlier versions failed to delete the image while a MicroVM was running or suspended. The cleanup function exists only after an apply on this version that keeps the infrastructure, so don't combine the module upgrade with this step. Loop tasks restart once to detach the MicroVM egress path. Removing the three inputs gives the same result.
 
    ```hcl
    create_sandbox_service      = true

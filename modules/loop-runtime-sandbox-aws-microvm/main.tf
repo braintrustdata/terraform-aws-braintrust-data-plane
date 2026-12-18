@@ -536,6 +536,85 @@ resource "aws_cloudformation_stack" "microvm_image" {
   }
 }
 
+# A running or suspended MicroVM blocks deletion of its image, so turning off
+# Loop or this backend, or a terraform destroy, failed until the MicroVMs
+# expired. When Terraform destroys this module, it invokes this function before
+# it deletes the image, and the function terminates every MicroVM of the image.
+# scripts/build-microvm-cleanup builds the committed zip, so callers need no
+# archive provider.
+locals {
+  microvm_cleanup_package = "${path.module}/cleanup/cleanup.zip"
+}
+
+resource "aws_iam_role" "microvm_cleanup" {
+  name                 = "${var.deployment_name}-loop-runtime-microvm-cleanup"
+  assume_role_policy   = data.aws_iam_policy_document.microvm_build_assume_role.json
+  permissions_boundary = var.permissions_boundary_arn
+  tags = merge({
+    Name = "${var.deployment_name}-loop-runtime-microvm-cleanup"
+  }, local.iam_tags)
+}
+
+data "aws_iam_policy_document" "microvm_cleanup" {
+  statement {
+    sid = "AllowListMicroVMs"
+    # ListMicrovms supports no resource-level permissions. The function lists
+    # only MicroVMs that run this image.
+    actions   = ["lambda:ListMicrovms"]
+    resources = ["*"]
+  }
+  statement {
+    sid     = "AllowTerminateImageMicroVMs"
+    actions = ["lambda:TerminateMicrovm"]
+    # As in the task role policy, TerminateMicrovm authorizes against the image.
+    resources = [local.image_arn]
+  }
+  statement {
+    sid       = "AllowWriteCleanupLogs"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.microvm_image.arn}:*"]
+  }
+}
+
+resource "aws_iam_role_policy" "microvm_cleanup" {
+  name   = "${var.deployment_name}-loop-runtime-microvm-cleanup"
+  role   = aws_iam_role.microvm_cleanup.id
+  policy = data.aws_iam_policy_document.microvm_cleanup.json
+}
+
+resource "aws_lambda_function" "microvm_cleanup" {
+  function_name    = "${var.deployment_name}-loop-microvm-cleanup"
+  description      = "Terminates Loop runtime MicroVMs before Terraform deletes their image."
+  filename         = local.microvm_cleanup_package
+  source_code_hash = filebase64sha256(local.microvm_cleanup_package)
+  role             = aws_iam_role.microvm_cleanup.arn
+  runtime          = "python3.13"
+  handler          = "cleanup.handler"
+  architectures    = ["arm64"]
+  memory_size      = 128
+  timeout          = 900
+  logging_config {
+    log_format = "Text"
+    log_group  = aws_cloudwatch_log_group.microvm_image.name
+  }
+  tags = local.common_tags
+  # The function must keep its permissions until its destroy-time run ends.
+  depends_on = [aws_iam_role_policy.microvm_cleanup]
+}
+
+# Create and update do nothing. Destroy terminates the image's MicroVMs and
+# waits for them. The image ARN reference orders this before the image stack.
+resource "aws_lambda_invocation" "microvm_cleanup" {
+  function_name   = aws_lambda_function.microvm_cleanup.function_name
+  lifecycle_scope = "CRUD"
+  input = jsonencode({
+    image_arn = local.image_arn
+  })
+  # No value from the connector stack reaches this resource. MicroVMs use the
+  # connector for egress, so terminate them before Terraform removes it.
+  depends_on = [aws_cloudformation_stack.restricted_egress_connector]
+}
+
 data "aws_vpc" "restricted_egress_existing" {
   count = var.existing_vpc_id != null ? 1 : 0
 
