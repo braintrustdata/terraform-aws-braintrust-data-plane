@@ -198,21 +198,16 @@ We still recommend a public dataplane for ease of deployment however a private o
 
 ### Dedicated writer autoscaling
 
-By default, Terraform keeps the dedicated EC2 writer pool at `brainstore_writer_instance_count`. To scale on the compaction backlog, set a positive minimum and a separate maximum. For example, a pool with a floor of two writers can grow to 16.
+Dedicated EC2 writers have a fixed count by default. To use the count as a minimum, set a higher maximum and a backlog threshold (default 0.6 uncompacted segments per permit).
 
 ```hcl
-brainstore_writer_instance_count = 2
-brainstore_writer_backlog_autoscaling = {
-  max_capacity        = 16
-  scale_out_threshold = 0.6
-}
+brainstore_writer_instance_count      = 2
+brainstore_writer_backlog_autoscaling = { max_capacity = 16, scale_out_threshold = 0.6 }
 ```
 
-The threshold defaults to 0.6 uncompacted segments per permit. Two of three five-minute periods above the threshold add 25% capacity, with a minimum increase of one writer. Scale-in removes one writer at most every 15 minutes. The projected backlog per permit on the remaining writers must stay below two thirds of the threshold for 15 minutes, with no desired capacity increase for two hours. Missing recent backlog or capacity data blocks scaling.
+Two of three five-minute periods above the threshold add 25% capacity (at least one writer). Scale-in removes one writer at most every 15 minutes after projected load on the remaining writers stays below two thirds of the threshold for 15 minutes and desired capacity has not increased for two hours. Missing recent backlog or capacity data blocks scaling.
 
-Enabling or disabling reporting rolls Brainstore hosts. Start with the current writer count as the minimum and allow headroom for refreshes. Verify the CloudWatch backlog and permit metrics before lowering the minimum. Hosts use port 8135 on loopback for StatsD. A deployment with ECS readers also publishes to `Braintrust/<deployment_name>/ECSReaders`.
-
-To return to fixed capacity, set `brainstore_writer_instance_count` to the intended fixed count and remove `brainstore_writer_backlog_autoscaling` in the same apply.
+Changing reporting rolls hosts. Keep the current count as the floor until CloudWatch shows backlog and permit metrics. Hosts use loopback port 8135 for StatsD. ECS readers publish to `Braintrust/<deployment_name>/ECSReaders`. To disable scaling, restore the desired fixed count and remove `brainstore_writer_backlog_autoscaling` together.
 
 ### Automation writers
 

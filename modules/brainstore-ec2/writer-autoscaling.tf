@@ -42,7 +42,7 @@ resource "aws_cloudwatch_metric_alarm" "writer_backlog" {
   for_each = local.writer_scaling ? toset(["in", "out"]) : toset([])
 
   alarm_name          = "${var.deployment_name}-brainstore-writer-backlog-${each.key}"
-  alarm_description   = each.key == "out" ? "Add 25% writer capacity when uncompacted segments per permit exceed the threshold in two of three five-minute periods." : "Remove one writer after 15 minutes below two thirds of the threshold on the remaining writers and two hours without a desired capacity increase."
+  alarm_description   = each.key == "out" ? "Add 25% writer capacity on sustained backlog per permit." : "Remove one writer after 15 minutes of low projected backlog and two hours without growth."
   alarm_actions       = each.key == "out" ? [aws_autoscaling_policy.writer_backlog_out[0].arn] : [aws_autoscaling_policy.writer_backlog_in[0].arn]
   comparison_operator = each.key == "out" ? "GreaterThanThreshold" : "LessThanThreshold"
   threshold           = var.writer_backlog_autoscaling.scale_out_threshold
@@ -73,41 +73,23 @@ resource "aws_cloudwatch_metric_alarm" "writer_backlog" {
     return_data = false
   }
 
-  metric_query {
-    id          = "permits_per_writer"
-    return_data = false
-    metric {
-      namespace   = "CWAgent"
-      metric_name = "brainstore_limits_max_concurrent_compactions_capacity"
-      dimensions  = { AutoScalingGroupName = local.writer_group }
-      period      = 300
-      stat        = "Average"
-    }
-  }
-
-  metric_query {
-    id          = "instances"
-    return_data = false
-    metric {
-      namespace   = "AWS/AutoScaling"
-      metric_name = "GroupInServiceInstances"
-      dimensions  = { AutoScalingGroupName = local.writer_group }
-      period      = 300
-      stat        = each.key == "out" ? "Maximum" : "Minimum"
-    }
-  }
-
   dynamic "metric_query" {
-    for_each = each.key == "in" ? [1] : []
+    for_each = merge({
+      permits_per_writer = { namespace = "CWAgent", name = "brainstore_limits_max_concurrent_compactions_capacity", stat = "Average" }
+      instances          = { namespace = "AWS/AutoScaling", name = "GroupInServiceInstances", stat = each.key == "out" ? "Maximum" : "Minimum" }
+      }, each.key == "in" ? {
+      desired = { namespace = "AWS/AutoScaling", name = "GroupDesiredCapacity", stat = "Maximum" }
+    } : {})
+    iterator = writer
     content {
-      id          = "desired"
+      id          = writer.key
       return_data = false
       metric {
-        namespace   = "AWS/AutoScaling"
-        metric_name = "GroupDesiredCapacity"
+        namespace   = writer.value.namespace
+        metric_name = writer.value.name
         dimensions  = { AutoScalingGroupName = local.writer_group }
         period      = 300
-        stat        = "Maximum"
+        stat        = writer.value.stat
       }
     }
   }

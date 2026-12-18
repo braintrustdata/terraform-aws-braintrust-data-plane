@@ -2185,14 +2185,8 @@ variable "brainstore_writer_backlog_autoscaling" {
   default = null
 
   validation {
-    condition = var.brainstore_writer_backlog_autoscaling == null ? true : (
-      !var.use_deployment_mode_external_eks &&
-      var.brainstore_writer_instance_count >= 1 && floor(var.brainstore_writer_instance_count) == var.brainstore_writer_instance_count &&
-      var.brainstore_writer_backlog_autoscaling.max_capacity > var.brainstore_writer_instance_count &&
-      floor(var.brainstore_writer_backlog_autoscaling.max_capacity) == var.brainstore_writer_backlog_autoscaling.max_capacity &&
-      var.brainstore_writer_backlog_autoscaling.scale_out_threshold > 0 && var.brainstore_writer_backlog_autoscaling.scale_out_threshold <= 1000000
-    )
-    error_message = "Backlog scaling requires dedicated EC2 writers, an integer maximum above the positive integer minimum, and a threshold in (0, 1000000]."
+    condition     = var.brainstore_writer_backlog_autoscaling == null || !var.use_deployment_mode_external_eks
+    error_message = "Writer backlog scaling requires dedicated EC2 writers."
   }
 }
 

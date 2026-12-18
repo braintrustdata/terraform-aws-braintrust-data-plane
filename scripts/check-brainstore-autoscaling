@@ -43,7 +43,7 @@ def check_plan(plan, run_name):
         assert ["InstanceId"] in config["aggregation_dimensions"], address
         assert [] in config["aggregation_dimensions"], address
 
-        if run_name == "writer_backlog_renders_statsd":
+        if 'aws_cloudwatch_metric_alarm.writer_backlog["out"]' in resources:
             assert config["append_dimensions"]["AutoScalingGroupName"] == "${aws:AutoScalingGroupName}", address
             assert ["AutoScalingGroupName"] in config["aggregation_dimensions"], address
             endpoint = config["metrics_collected"]["statsd"]["service_address"]

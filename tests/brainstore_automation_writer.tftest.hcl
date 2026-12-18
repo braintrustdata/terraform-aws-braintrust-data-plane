@@ -184,7 +184,13 @@ run "automation_writer_queue_autoscaling_renders_statsd" {
   }
 
   variables {
+    writer_backlog_autoscaling          = { max_capacity = 8, scale_out_threshold = 1.2 }
+    fast_reader_instance_count          = 1
     automation_writer_queue_autoscaling = true
+  }
+  assert {
+    condition     = aws_cloudwatch_metric_alarm.writer_backlog["out"].threshold == 1.2 && length(aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out) == 1
+    error_message = "The writer threshold override must coexist with automation queue scaling."
   }
 }
 
@@ -395,20 +401,4 @@ run "rejects_writer_ceiling_below_floor" {
     writer_backlog_autoscaling = { max_capacity = 2 }
   }
   expect_failures = [var.writer_backlog_autoscaling]
-}
-
-run "writer_backlog_renders_statsd" {
-  command = plan
-  module {
-    source = "./modules/brainstore-ec2"
-  }
-  variables {
-    writer_backlog_autoscaling          = { max_capacity = 8, scale_out_threshold = 1.2 }
-    fast_reader_instance_count          = 1
-    automation_writer_queue_autoscaling = true
-  }
-  assert {
-    condition     = aws_cloudwatch_metric_alarm.writer_backlog["out"].threshold == 1.2 && length(aws_autoscaling_policy.brainstore_automation_writer_queue_scale_out) == 1
-    error_message = "The writer threshold override must coexist with automation queue scaling."
-  }
 }
