@@ -54,11 +54,11 @@ class MigrationTests(unittest.TestCase):
         markers = [item for item in changes if item["change"]["actions"] == ["no-op"]]
         handoff = plan | {"applyable": False, "resource_changes": markers}
         checker["check_source_plan"](handoff, state, "", retiring=False)
-        for bad in ({"resource_drift": [{}]}, {"resource_changes": markers[1:]},
+        for bad in ({"deferred_changes": [{}]}, {"resource_changes": markers[1:]},
                     {"resource_changes": changes}, {"output_changes": {"x": {"actions": ["update"]}}}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 checker["check_source_plan"](handoff | bad, state, "", retiring=False)
-        for bad in ({"resource_drift": [{}]}, {"resource_changes": markers}, {"applyable": False}):
+        for bad in ({"deferred_changes": [{}]}, {"resource_changes": markers}, {"applyable": False}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 check(plan | bad, evidence, state, "", context, "digest")
 
@@ -69,6 +69,63 @@ class MigrationTests(unittest.TestCase):
         for bad in (state, current | {"lineage": "other"}, current | {"resources": []}):
             with self.assertRaises(ValueError):
                 reconcile(state, bad, {"reconciliation": receipt}, "", "a", "b")
+
+    def check_drift(self, drift, *, retiring, prefix="module.stack[0]"):
+        state = fixture["initial_state"]()
+        markers = []
+        for resource in state["resources"]:
+            if resource["type"] != "terraform_data":
+                continue
+            if prefix:
+                resource["module"] = prefix
+            name = resource["name"]
+            address = checker["resource_address"](resource) + ("[0]" if name == "iam_cutover" else "")
+            values = {"id": name, "input": True}
+            markers.append({"address": address, "type": "terraform_data",
+                            "change": {"actions": ["no-op"], "before": values, "after": values}})
+        plan = {"complete": True, "errored": False, "applyable": retiring,
+                "resource_changes": markers, "resource_drift": drift}
+        return checker["check_source_plan"](plan, state, prefix, retiring=retiring)
+
+    def test_handoff_and_retirement_accept_drift_outside_protected_resources(self):
+        drift = [{"address": "module.stack[0].module.database[0].aws_db_instance.main",
+                  "change": {"actions": ["update"], "before": {"latest_restorable_time": "2026-12-18T23:16:31Z"},
+                             "after": {"latest_restorable_time": "2026-12-18T23:26:31Z"}}},
+                 {"address": "module.stack[1].module.iam.aws_iam_role.api[0]"},
+                 {"address": "module.stack[0].module.iam_other.aws_iam_role.api[0]"},
+                 {"address": "module.stack[0].module.main_vpc[0].aws_vpc_endpoint.secrets_manager[0]"}]
+        for retiring in (False, True):
+            with self.subTest(retiring=retiring):
+                changes = self.check_drift(drift, retiring=retiring)
+                self.assertIn("module.stack[0].terraform_data.iam_cutover[0]", changes)
+
+    def test_handoff_and_retirement_reject_protected_drift(self):
+        for prefix in ("", "module.stack[0]"):
+            base = prefix + "." if prefix else ""
+            for address, field in (
+                ("terraform_data.iam_ownership_mode", "input"),
+                ("terraform_data.iam_cutover[0]", "input"),
+                ("module.storage.aws_s3_bucket_policy.brainstore[0]", "policy"),
+                ("module.other.aws_s3_bucket_policy.extra", "policy"),
+                ("aws_lambda_permission.extra[0]", "statement_id"),
+                ("module.kms[0].aws_kms_key.braintrust", "policy"),
+                ("module.main_vpc[0].aws_vpc_endpoint.s3", "policy"),
+                ("module.iam.aws_iam_role.api_handler[0]", "assume_role_policy"),
+                ("module.iam.aws_iam_role_policy_attachment.api[0]", "policy_arn"),
+            ):
+                update = {"address": base + address, "change": {"actions": ["update"],
+                          "before": {field: "original"}, "after": {field: "changed"}}}
+                deletion = {"address": base + address, "change": {"actions": ["delete"], "after": None}}
+                moved = update | {"previous_address": base + address, "address": "module.other.aws_kms_key.moved"}
+                for retiring in (False, True):
+                    for drift in (update, deletion, moved):
+                        with self.subTest(retiring=retiring, drift=drift), self.assertRaisesRegex(ValueError, "protected resource"):
+                            self.check_drift([drift], retiring=retiring, prefix=prefix)
+
+    def test_rejects_drift_without_a_resource_address(self):
+        for retiring in (False, True):
+            with self.subTest(retiring=retiring), self.assertRaisesRegex(ValueError, "drift resource address"):
+                self.check_drift([{}], retiring=retiring)
 
     def test_retired_deployments_keep_ownership_during_workload_updates(self):
         changes = [{"address": "terraform_data." + name, "change": {"actions": ["no-op"],

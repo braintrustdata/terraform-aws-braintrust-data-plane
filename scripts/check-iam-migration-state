@@ -16,6 +16,11 @@ metadata Terraform adds on read. Use verified read-only access for snapshots
 and retain provenance separately. This command never accesses a backend,
 executes Terraform, writes state, emits policy documents or generates HCL.
 
+Handoff and retirement plans must have no deferred changes. Refresh drift
+outside the selected deployment's ownership markers, managed IAM module,
+bucket policies, Lambda permissions and inventoried inline policy parents
+is allowed. This does not relax the checks on planned actions.
+
 After removing bindings, pass --after and --handoff-plan (terraform show -json)
 before importing. Require a fresh full source plan with policy writes denied.
 Do not apply the handoff plan. Archive it with both snapshots. Terraform JSON
@@ -269,11 +274,34 @@ def check_reconciliation(removal: dict, current: dict, evidence: dict, prefix: s
             "A standalone policy binding was reacquired after the verified removal.")
 
 
+OWNERSHIP_MARKERS = ("terraform_data.iam_ownership_mode", "terraform_data.iam_cutover[0]")
+
+
+def protected_drift(address: str, base: str) -> bool:
+    require(isinstance(address, str) and bool(address), "Missing drift resource address.")
+    if not address.startswith(base):
+        return False
+    relative = address[len(base):]
+    if relative in OWNERSHIP_MARKERS or relative.startswith(("module.iam.", "module.iam[")):
+        return True
+    if relative in INLINE_POLICIES or any(relative.startswith(parent + "[") for parent in INLINE_POLICIES):
+        return True
+    # This includes POLICIES and any unexpected standalone writers. Skip module
+    # keys first so a quoted key containing a resource type isn't a match.
+    modules = MODULE_PATH.match(relative)
+    resource = relative[modules.end() + 1:] if modules else relative
+    return resource.startswith(("aws_s3_bucket_policy.", "aws_lambda_permission."))
+
+
 def check_source_plan(plan: dict, state: dict, prefix: str, *, retiring: bool) -> dict:
     require(plan.get("complete") is True and plan.get("errored") is False and plan.get("applyable") is retiring,
             "Expected a complete, clean handoff or an applyable retirement plan.")
-    require(not plan.get("resource_drift") and not plan.get("deferred_changes"), "Plan contains drift or deferred changes.")
+    require(not plan.get("deferred_changes"), "Plan contains deferred changes.")
     base = prefix + "." if prefix else ""
+    for drift in plan.get("resource_drift", []):
+        require(not protected_drift(drift.get("address"), base), "Plan contains drift on a protected resource.")
+        if "previous_address" in drift:
+            require(not protected_drift(drift["previous_address"], base), "Plan contains drift on a protected resource.")
     resources = validate_state(state)
     changes = {}
     for item in plan["resource_changes"]:
@@ -288,7 +316,7 @@ def check_source_plan(plan: dict, state: dict, prefix: str, *, retiring: bool) -
         changes[address] = change
     for change in plan.get("output_changes", {}).values():
         require(change["actions"] == ["no-op"] and not has_unknown(change.get("after_unknown")), "Unexpected output change.")
-    for marker in ("terraform_data.iam_ownership_mode", "terraform_data.iam_cutover[0]"):
+    for marker in OWNERSHIP_MARKERS:
         address = base + marker
         instances = resources.get(address.removesuffix("[0]"), {}).get("instances", [])
         attrs = instances[0]["attributes"] if len(instances) == 1 else {}
