@@ -340,7 +340,7 @@ run "rejects_managed_main_vpc_in_external_mode" {
     create_vpc = true
   }
 
-  expect_failures = [var.create_iam]
+  expect_failures = [terraform_data.external_iam_requirements]
 }
 
 run "rejects_managed_quarantine_vpc_in_external_mode" {
@@ -889,6 +889,17 @@ run "validates_customer_iam_with_supplied_networks" {
   }
 }
 
+run "rejects_retirement_before_cutover" {
+  command   = plan
+  state_key = "marked_managed"
+
+  variables {
+    iam_migration_phase = "retired"
+  }
+
+  expect_failures = [terraform_data.iam_cutover]
+}
+
 # scripts/check-external-mode-plan checks the consumers and policy writers
 # in both directions. Keep the same application bundle throughout.
 run "plans_customer_iam_cutover" {
@@ -990,6 +1001,103 @@ run "restores_managed_roles_without_reclaiming_policies" {
   assert {
     condition     = output.quarantine_function_role_arn == module.iam.quarantine_function_role_arn && terraform_data.iam_ownership_mode.output
     error_message = "Rollback after handoff must restore the managed role and preserve the ownership marker."
+  }
+}
+
+run "plans_retirement_after_handoff" {
+  command   = plan
+  state_key = "handed_off"
+
+  variables {
+    iam_migration_phase = "retired"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  assert {
+    condition = (
+      terraform_data.iam_ownership_mode.output && terraform_data.iam_cutover[0].output
+      && length(module.customer_iam) == 0 && module.iam.api_handler_role_arn == "arn:aws:iam::123456789012:role/mock"
+      && output.quarantine_function_role_arn == module.iam.quarantine_function_role_arn
+    )
+    error_message = "Retirement must preserve the managed origin and resolve customer identities through module.iam."
+  }
+}
+
+run "retires_managed_roles" {
+  command   = apply
+  state_key = "handed_off"
+
+  variables {
+    iam_migration_phase = "retired"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+run "keeps_retired_stack_clean" {
+  command   = plan
+  state_key = "handed_off"
+
+  variables {
+    iam_migration_phase = "retired"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+run "rejects_removing_retired_phase" {
+  command         = plan
+  state_key       = "handed_off"
+  expect_failures = [terraform_data.iam_ownership_mode, terraform_data.external_iam_requirements]
+}
+
+# Removing both settings also removes the count-gated records. Terraform
+# skips their postconditions on delete, so the pipeline must reject this
+# saved plan. scripts/check-external-mode-plan exercises that check.
+run "plans_unsupported_managed_reversal_for_pipeline_check" {
+  command   = plan
+  state_key = "handed_off"
+
+  variables {
+    create_iam = true
+  }
+}
+
+run "models_handoff_with_managed_networks" {
+  command   = apply
+  state_key = "managed_networks"
+
+  variables {
+    create_iam                 = true
+    iam_migration_phase        = "handoff"
+    create_vpc                 = true
+    existing_quarantine_vpc_id = null
+    override_iam_names         = { "role.api_handler" = { name = "security-api" } }
+    existing_iam               = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  override_resource {
+    target = module.quarantine_vpc[0].aws_vpc.vpc
+    values = { id = "vpc-87654321" }
+  }
+}
+
+run "plans_retirement_with_managed_networks" {
+  command   = plan
+  state_key = "managed_networks"
+
+  variables {
+    iam_migration_phase        = "retired"
+    create_vpc                 = true
+    existing_quarantine_vpc_id = null
+    override_iam_names         = { "role.api_handler" = { name = "security-api" } }
+    existing_iam               = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  assert {
+    condition     = module.iam.policy_inputs.existing_quarantine_vpc_id == "vpc-87654321"
+    error_message = "The permanent lookup must use the existing managed quarantine VPC for the customer IAM hash."
   }
 }
 

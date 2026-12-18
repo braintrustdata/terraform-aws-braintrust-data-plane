@@ -18,8 +18,10 @@ module "loop_runtime_sandbox_ca_key" {
 }
 
 locals {
+  # After retirement module.iam itself looks up the same customer identities.
+  iam_retired    = var.iam_migration_phase == "retired"
   iam_cutover    = var.iam_migration_phase == "cutover" || var.iam_migration_phase == "handoff"
-  policy_handoff = var.iam_migration_phase == "handoff" || var.iam_migration_phase == "handoff_rollback"
+  policy_handoff = var.iam_migration_phase == "handoff" || var.iam_migration_phase == "handoff_rollback" || local.iam_retired
   # Omit inline policies at cutover. Standalone bindings stay until their
   # reviewed state removal, including when the rollout must be reversed.
   manage_inline_policies     = !local.iam_cutover && !local.policy_handoff
@@ -555,7 +557,7 @@ module "services" {
   function_tools_secret_key           = local.function_secret_key
   service_token_secret_key            = local.service_token_secret_key
   quarantine_function_role_arn        = local.iam_cutover ? module.customer_iam[0].quarantine_function_role_arn : module.iam.quarantine_function_role_arn
-  quarantine_warmup_on_role_change    = local.iam_cutover
+  quarantine_warmup_on_role_change    = local.iam_cutover || local.iam_retired
   quarantine_lambda_security_group_id = module.services_common.quarantine_lambda_security_group_id
   custom_tags                         = local.all_custom_tags
 
@@ -1110,7 +1112,7 @@ module "iam" {
   existing_attachment_s3_bucket_kms_key_arn  = local.attachment_s3_bucket_kms_key_arn
   external_attachment_s3_bucket_arns         = var.external_attachment_s3_bucket_arns
   external_attachment_s3_bucket_kms_key_arns = var.external_attachment_s3_bucket_kms_key_arns
-  existing_quarantine_vpc_id                 = var.existing_quarantine_vpc_id
+  existing_quarantine_vpc_id                 = local.iam_retired ? local.quarantine_vpc_id : var.existing_quarantine_vpc_id
   diagnostics_transcript_log_group_name      = var.diagnostics_transcript_log_group_name
   ai_gateway_bedrock_assume_role_arns        = var.ai_gateway_bedrock_assume_role_arns
   ai_gateway_bedrock_inference_profiles      = var.ai_gateway_bedrock_inference_profiles
@@ -1162,7 +1164,7 @@ module "iam" {
 # The lookup checks ownership, region, account, profile membership and hash.
 module "customer_iam" {
   source = "./modules/iam"
-  count  = var.iam_migration_phase != null ? 1 : 0
+  count  = var.iam_migration_phase != null && !local.iam_retired ? 1 : 0
 
   create_iam         = false
   override_iam_names = var.override_iam_names
@@ -1202,14 +1204,27 @@ module "customer_iam" {
   postgres_connection_override_credentials_secret_arn = try(var.postgres_connection_override.credentials_secret_arn, null)
 }
 
-# Stores the create_iam value this stack first applied with, and checks it on
-# every later plan. ignore_changes keeps the planned output equal to the stored
-# value, so the postcondition compares the first applied value with the current
-# one, and a change in either direction fails at plan time. A flip to false would
-# plan to destroy every role the stack created, and a flip to true would try to
-# create roles that security already owns. A precondition can't read self, and
-# without ignore_changes the planned output would be the new value, which is why
-# this is a postcondition on an ignored input.
+# A fresh retirement plan would create this with input = false and fail.
+# Only a previous cutover can store true. Rolling workloads back removes it.
+# This cannot prove that the whole apply succeeded. Before retirement the
+# pipeline must verify the saved plan, cutover result and policy adoption.
+resource "terraform_data" "iam_cutover" {
+  count = local.iam_cutover || local.iam_retired ? 1 : 0
+  input = var.create_iam
+
+  lifecycle {
+    ignore_changes = [input]
+
+    postcondition {
+      condition     = self.input == true
+      error_message = "Retirement requires a prior cutover. Verify the successful rollout and policy handoff before retiring managed IAM."
+    }
+  }
+}
+
+# Keep the original ownership value even after retirement. Only a stack
+# originally managed can select retired. An external stack cannot opt in
+# to managed networking by setting the phase on a fresh deployment.
 #
 # Destroy plans don't evaluate it, so a plain terraform destroy works. It lives at
 # the root, not in modules/iam, because it describes this stack and must not exist
@@ -1268,8 +1283,8 @@ resource "terraform_data" "iam_ownership_mode" {
     }
 
     postcondition {
-      condition     = self.output == var.create_iam
-      error_message = "create_iam can't change on a stack that has already applied this module. See MIGRATION_V8.md."
+      condition     = self.input == (var.create_iam || local.iam_retired)
+      error_message = "Keep the original create_iam setting unless finalizing a verified managed IAM migration."
     }
   }
 }
@@ -1290,10 +1305,22 @@ resource "terraform_data" "iam_ownership_mode" {
 # that don't wait for this resource, and a -target run that skips it skips the check.
 resource "terraform_data" "external_iam_requirements" {
   count = var.create_iam ? 0 : 1
+  input = local.iam_retired ? "retired" : null
 
   lifecycle {
+    ignore_changes = [input]
+
+    postcondition {
+      condition     = (self.input == "retired") == local.iam_retired
+      error_message = "Keep the retired phase on migrated stacks. Fresh external stacks cannot enter that phase."
+    }
+
     precondition {
-      condition     = !var.enable_quarantine_vpc || var.existing_quarantine_vpc_id != null
+      condition     = local.iam_retired || !var.create_vpc
+      error_message = "New external IAM stacks require create_vpc = false and supplied main VPC and subnet IDs."
+    }
+    precondition {
+      condition     = local.iam_retired || !var.enable_quarantine_vpc || var.existing_quarantine_vpc_id != null
       error_message = "create_iam = false doesn't support a managed quarantine VPC. Set existing_quarantine_vpc_id and the three existing quarantine private subnet IDs."
     }
     precondition {

@@ -30,6 +30,8 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import sys
+import tempfile
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 TEST_FILE = "tests/iam_external_mode.tftest.hcl"
@@ -117,12 +119,25 @@ def check_cutover(messages: list[dict]) -> list[str]:
         "plans_customer_iam_cutover", "repeats_customer_iam_cutover", "restores_managed_consumers_on_validate",
         "shows_remaining_bindings_before_handoff", "keeps_source_clean_after_policy_removal",
         "restores_managed_roles_without_reclaiming_policies",
+        "plans_retirement_after_handoff", "plans_retirement_with_managed_networks", "keeps_retired_stack_clean",
     ):
         plans = plans_from(messages, run)
         if len(plans) != 1:
             errors.append(f"Expected one plan from {run}, found {len(plans)}.")
             continue
         resources = plans[0]["resource_changes"]
+        if run.startswith("plans_retirement_") or run == "keeps_retired_stack_clean":
+            changed = {r["address"]: r["change"]["actions"] for r in resources if r["change"]["actions"] != ["no-op"]}
+            expected = {}
+            if run.startswith("plans_retirement_"):
+                legacy = [r for r in resources if r["address"].startswith("module.iam.aws_iam_")]
+                if not any(r["type"] == "aws_iam_role" for r in legacy):
+                    errors.append(f"{run}: no legacy roles to retire")
+                expected = {r["address"]: ["delete"] for r in legacy}
+                expected["terraform_data.external_iam_requirements[0]"] = ["create"]
+            if changed != expected:
+                errors.append(f"{run}: retirement must only remove legacy IAM and record external ownership, got {changed}")
+            continue
         if not writers(plans[0]):
             errors.append(f"{run}: missing managed IAM and policy writers")
         if run == "shows_remaining_bindings_before_handoff":
@@ -142,6 +157,15 @@ def check_cutover(messages: list[dict]) -> list[str]:
         for resource in resources:
             address = resource["address"]
             change = resource["change"]
+            if address == "terraform_data.iam_cutover[0]":
+                checkpoint_actions = {
+                    "plans_customer_iam_cutover": ["create"],
+                    "restores_managed_consumers_on_validate": ["delete"],
+                    "restores_managed_roles_without_reclaiming_policies": ["delete"],
+                }
+                if change["actions"] != checkpoint_actions.get(run, ["no-op"]):
+                    errors.append(f"{run}: unexpected cutover checkpoint transition")
+                continue
             expected = fields.get(resource["type"], set())
             if address.startswith("module.api_ecs[0].aws_ecs_task_definition."):
                 expected = expected | {"container_definitions"}
@@ -157,6 +181,30 @@ def check_cutover(messages: list[dict]) -> list[str]:
             actual = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
             if change["actions"] != ["update"] or actual != expected:
                 errors.append(f"{run}: {address} must update only {sorted(expected)}, got {change['actions']} on {sorted(actual)}")
+    return errors
+
+
+def check_retired_ownership(messages: list[dict]) -> list[str]:
+    checker = REPOSITORY_ROOT / "scripts/check-iam-migration-state"
+    errors = []
+    for run, allowed in (("keeps_retired_stack_clean", True), ("plans_unsupported_managed_reversal_for_pipeline_check", False)):
+        plans = plans_from(messages, run)
+        if len(plans) != 1:
+            errors.append(f"Expected one plan from {run}, found {len(plans)}.")
+            continue
+        # terraform test emits resource_changes without the show -json
+        # completion flags. Run the same CLI the deployment pipeline uses.
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "plan.json"
+            path.write_text(json.dumps({"complete": True, "errored": False, "resource_changes": plans[0]["resource_changes"]}))
+            result = subprocess.run(
+                [sys.executable, str(checker), "--retired-plan", str(path), "--module-prefix", ""],
+                capture_output=True, text=True, check=False,
+            )
+        if allowed and result.returncode:
+            errors.append(f"{run}: rejected a retired stack: {result.stderr.strip()}")
+        if not allowed and (result.returncode != 1 or "retired deployment" not in result.stderr):
+            errors.append(f"{run}: expected an ownership rejection, got {result.returncode}: {result.stderr.strip()}")
     return errors
 
 
@@ -218,7 +266,7 @@ def main() -> None:
         check=False,
     )
     messages = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
-    errors = check_messages(messages) + check_cutover(messages)
+    errors = check_messages(messages) + check_cutover(messages) + check_retired_ownership(messages)
     if result.returncode:
         errors.append(f"terraform test exited with {result.returncode}.\n{result.stderr.strip()}")
     if errors:

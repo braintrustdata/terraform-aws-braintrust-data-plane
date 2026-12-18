@@ -2695,8 +2695,8 @@ variable "create_iam" {
   type        = bool
   description = <<-EOT
     Create the module's IAM roles, policies and instance profiles. Set false for a new stack whose security team creates that IAM separately by running modules/iam on its own. The module then creates no IAM, no Lambda permissions and no S3 bucket policies. It looks up each role and instance profile by name, or by an ARN in existing_iam, and fails the plan unless every one carries BraintrustIAMOwner = "customer". The module creates and owns everything else.
-    This is for new stacks only. A stack that has applied this module once can't change create_iam in either direction, because terraform_data.iam_ownership_mode fails any plan that changes it. Changing it would destroy the roles that a stack created, or leave a stack with no IAM, and that stops every workload. A plain terraform destroy still works.
-    External IAM mode needs ECS ingress and supplied networking, and it rejects several features and inputs. See MIGRATION_V8.md for the full list, the names, and the standalone call that your security team runs.
+    On an existing managed stack, set false only when finalizing a verified IAM migration. This deletes the original IAM resources. Returning to managed IAM is unsupported.
+    New external IAM stacks need ECS ingress and supplied networking. Migrated stacks retain their existing networks.
   EOT
   default     = true
   nullable    = false
@@ -2714,11 +2714,6 @@ variable "create_iam" {
   validation {
     condition     = var.create_iam || !(var.enable_braintrust_support_logs_access || var.enable_braintrust_support_shell_access)
     error_message = "create_iam = false doesn't support remote support or the bastion. Their roles trust fixed Braintrust principals, which needs a security review first."
-  }
-
-  validation {
-    condition     = var.create_iam || !var.create_vpc
-    error_message = "create_iam = false doesn't support a managed main VPC. Set create_vpc = false and supply existing_vpc_id and the existing subnet IDs."
   }
 
   validation {
@@ -2764,15 +2759,19 @@ variable "iam_migration_phase" {
   type        = string
   default     = null
   description = <<-EOT
-    Leave null for normal deployments. Migration requires create_iam = true.
+    Leave null for normal deployments. Keep create_iam = true until retirement.
     validate checks customer IAM while workloads use managed roles. cutover switches workloads to customer IAM and stops configuring inline KMS and S3 endpoint policies.
     handoff also stops managing S3 bucket policies and Lambda permissions. Never apply with those bindings still in state. Review them with scripts/check-iam-migration-state, remove only the reviewed bindings from state and require a clean plan before import.
     After removing bindings, use handoff_rollback to restore managed workloads without reclaiming policies. Returning to validate, cutover or null would re-enable policy management.
+    retired requires create_iam = false. Keep both settings permanently. Before applying, use scripts/check-iam-migration-state to verify the saved retirement plan against the successful cutover, runtime checks and policy adoption. A Terraform checkpoint alone cannot authorize deletion.
+    After retirement, the deployment pipeline must enforce the minimum module version and run the helper's --retired-plan check on every deployment. Terraform alone cannot reject a return to managed IAM when both settings are removed.
   EOT
 
   validation {
-    condition     = var.iam_migration_phase == null ? true : var.create_iam && contains(["validate", "cutover", "handoff", "handoff_rollback"], var.iam_migration_phase)
-    error_message = "iam_migration_phase accepts validate, cutover, handoff or handoff_rollback with create_iam = true, or null."
+    condition = var.iam_migration_phase == null ? true : (
+      var.create_iam ? contains(["validate", "cutover", "handoff", "handoff_rollback"], var.iam_migration_phase) : var.iam_migration_phase == "retired"
+    )
+    error_message = "Use validate, cutover, handoff or handoff_rollback with create_iam = true, retired with create_iam = false, or null for normal deployments."
   }
 }
 
