@@ -987,6 +987,7 @@ run "brainstore_policies_use_the_bucket_the_caller_provides" {
   variables {
     existing_brainstore_s3_bucket_arn         = "arn:aws:s3:::existing-brainstore"
     existing_brainstore_s3_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/55555555-5555-5555-5555-555555555555"
+    existing_attachment_s3_bucket_arn         = "arn:aws:s3:::existing-attachments"
   }
 
   assert {
@@ -995,8 +996,13 @@ run "brainstore_policies_use_the_bucket_the_caller_provides" {
   }
 
   assert {
-    condition     = jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[1].Resource == ["arn:aws:s3:::bt-test-code-bundles-1", "arn:aws:s3:::bt-test-code-bundles-1/*"] && jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[1].Action == ["s3:GetObject", "s3:ListBucket"]
-    error_message = "Brainstore may only read the code bundle bucket."
+    condition = (
+      jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[1].Resource == ["arn:aws:s3:::bt-test-code-bundles-1", "arn:aws:s3:::bt-test-code-bundles-1/*"]
+      && jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[1].Action == ["s3:GetObject", "s3:ListBucket", "s3:DeleteObject"]
+      && jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[2].Resource == "arn:aws:s3:::existing-attachments/*"
+      && jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[2].Action == "s3:DeleteObject"
+    )
+    error_message = "Brainstore must be able to read, list and delete code bundles and delete attachment objects."
   }
 
   assert {
