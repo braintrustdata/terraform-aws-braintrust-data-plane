@@ -8,8 +8,10 @@
 from copy import deepcopy
 import hashlib
 import json
+import os
 from pathlib import Path
 import runpy
+import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -83,24 +85,52 @@ class MigrationTests(unittest.TestCase):
             with self.subTest(changes=bad), self.assertRaises(ValueError):
                 check({"resource_changes": bad}, "")
 
+        prefix = "module.stack[0]"
+        nested = [item | {"address": f"{prefix}.{item['address']}"} for item in changes]
+        endpoint = {"address": f"{prefix}.module.main_vpc[0].aws_vpc_endpoint.secrets_manager[0]",
+                    "type": "aws_vpc_endpoint", "mode": "managed",
+                    "change": {"actions": ["delete"], "before": {"policy": "{}"}, "after": None}}
+        check({"resource_changes": nested + [endpoint]}, prefix)
+        for address in sorted(checker["INLINE_POLICIES"]):
+            moved = {"previous_address": f"{prefix}.{address}", "address": "module.other." + address,
+                     "change": {"actions": ["update"], "before": {"policy": "{}"}, "after": {"policy": None}}}
+            with self.subTest(moved=address), self.assertRaises(ValueError):
+                check({"resource_changes": nested + [moved]}, prefix)
+            for change in (endpoint["change"], {"actions": ["update"], "after_unknown": {"policy": True}},
+                           {"actions": ["update"], "before": {"policy": "{}"}, "after": {"policy": None}}):
+                parent = {"address": f"{prefix}.{address}", "type": address.split(".")[-2], "change": change}
+                with self.subTest(address=address, change=change), self.assertRaises(ValueError):
+                    check({"resource_changes": nested + [parent]}, prefix)
+
     def test_removes_only_reviewed_policy_bindings(self):
-        marker = {"mode": "managed", "type": "terraform_data", "name": "iam_ownership_mode",
-                  "instances": [{"attributes": {"id": "marker", "input": True, "output": True}}]}
-        after = {"version": 4, "lineage": "test", "serial": 8, "resources": [marker]}
-        before = deepcopy(after)
-        before["serial"] -= 1
+        before = fixture["initial_state"]()
         for address in sorted(checker["POLICIES"]):
             module, kind, name = address.rsplit(".", 2)
             attrs = {"id": name, "bucket": name, "statement_id": name, "function_name": name}
-            before["resources"].append({"module": module, "mode": "managed", "type": kind, "name": name,
-                                        "instances": [{"index_key": 0, "attributes": attrs}]})
+            before["resources"].append({"module": module, "mode": "managed", "type": kind, "name": name, "provider": fixture["PROVIDER"],
+                                        "instances": [{"index_key": 0, "schema_version": 0, "attributes": attrs, "sensitive_attributes": []}]})
+        for index, address in enumerate(sorted(checker["INLINE_POLICIES"])):
+            module, kind, name = address.rsplit(".", 2)
+            before["resources"].append({"module": module, "mode": "managed", "type": kind, "name": name, "provider": fixture["PROVIDER"],
+                                        "instances": [{"schema_version": 0, "attributes": {"id": f"inline-{index}"}, "sensitive_attributes": []}]})
         inventory = checker["inventory"]
-        report = inventory(before, "")
+        environment = {key: value for key, value in os.environ.items() if not key.startswith(("TF_", "AWS_"))}
+        with TemporaryDirectory() as directory:
+            (Path(directory) / "terraform.tfstate").write_text(json.dumps(before))
+            def terraform(*arguments):
+                return subprocess.run(["terraform", "state", *arguments], cwd=directory, env=environment,
+                                      capture_output=True, text=True, check=True).stdout
+            before = json.loads(terraform("pull"))
+            report = inventory(before, "")
+            terraform("rm", *[entry["address"] for entry in report["removals"]])
+            after = json.loads(terraform("pull"))
+        self.assertEqual(len(report["removals"]), 7)
+        self.assertEqual(len(report["retained_inline_policy_resources"]), 3)
         checker["compare_states"](before, after, report)
-        for bad in ({"serial": 7}, {"lineage": "other"}, {"outputs": {}}, {"resources": before["resources"]}):
+        for bad in ({"serial": before["serial"]}, {"lineage": "other"}, {"outputs": {"unexpected": {}}}, {"resources": before["resources"]}):
             with self.assertRaises(ValueError):
                 checker["compare_states"](before, after | bad, report)
-        for bad in ({}, after, before | {"version": 3}, before | {"resources": [marker] + before["resources"]}):
+        for bad in ({}, after, before | {"version": 3}, before | {"resources": [before["resources"][0]] + before["resources"]}):
             with self.assertRaises(ValueError):
                 inventory(bad, "")
         for resource in before["resources"]:
@@ -110,11 +140,13 @@ class MigrationTests(unittest.TestCase):
         for parent in ("module.services[0].aws_lambda_function.quarantine_pruner", "module.main_vpc[0].aws_vpc.vpc"):
             module, kind, name = parent.rsplit(".", 2)
             resource = {"module": module, "mode": "managed", "type": kind, "name": name, "instances": [{}]}
+            resources = [item for item in before["resources"] if checker["resource_address"](item) != "module.main_vpc[0].aws_vpc_endpoint.s3"]
             with self.assertRaises(ValueError):
-                inventory(before | {"resources": before["resources"] + [resource]}, "")
+                inventory(before | {"resources": resources + [resource]}, "")
         for invalid in ({"status": "tainted"}, {"deposed": "old"}, {"index_key": 0}):
             bad = deepcopy(before)
-            bad["resources"][0]["instances"][0].update(invalid)
+            marker = next(item for item in bad["resources"] if item["name"] == "iam_ownership_mode")
+            marker["instances"][0].update(invalid)
             with self.assertRaises(ValueError):
                 inventory(bad, "")
 

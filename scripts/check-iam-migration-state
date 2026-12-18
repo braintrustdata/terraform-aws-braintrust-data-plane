@@ -416,11 +416,15 @@ def check_retirement(plan: dict, evidence: dict, state: dict, prefix: str, conte
 def check_retired_plan(plan: dict, prefix: str) -> None:
     require(prefix == "" or MODULE_PATH.fullmatch(prefix), "Supply an exact deployment module prefix.")
     base = prefix + "." if prefix else ""
+    protected = {base + address for address in INLINE_POLICIES}
     changes = {}
     for resource in plan.get("resource_changes", []):
         address = resource["address"]
         require(address not in changes, "Duplicate retirement resource change.")
         changes[address] = resource["change"]
+        # A move outside this module would also bypass the prefix check below.
+        require(resource.get("previous_address") not in protected,
+                "Review the new address of the customer-owned policy before moving its parent.")
         if not address.startswith(base) or resource.get("mode") == "data":
             continue
         address_type = re.search(r"(?:^|\.)(aws_[A-Za-z0-9_]+)\.", address)
@@ -428,9 +432,11 @@ def check_retired_plan(plan: dict, prefix: str) -> None:
         require(not kind.startswith("aws_iam_") and kind not in (
             "aws_s3_bucket_policy", "aws_lambda_permission", "aws_kms_key_policy", "aws_vpc_endpoint_policy"),
             "A retired deployment cannot restore managed IAM or standalone policy writers.")
-        if kind in ("aws_kms_key", "aws_vpc_endpoint"):
+        # Only the handed-off S3 endpoints and KMS key carry customer policies.
+        if address in protected:
             change = resource["change"]
-            require((change.get("before") or {}).get("policy") == (change.get("after") or {}).get("policy")
+            require(change["actions"] in (["no-op"], ["update"])
+                    and (change.get("before") or {}).get("policy") == (change.get("after") or {}).get("policy")
                     and not has_unknown(change.get("after_unknown", {}).get("policy")),
                     "A retired deployment cannot change the customer-owned inline policy.")
     for marker, value in (("terraform_data.iam_ownership_mode", True), ("terraform_data.iam_cutover[0]", True),
