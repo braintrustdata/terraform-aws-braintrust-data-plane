@@ -1,12 +1,13 @@
 locals {
-  postgres_username = jsondecode(aws_secretsmanager_secret_version.database_secret.secret_string)["username"]
-  postgres_password = jsondecode(aws_secretsmanager_secret_version.database_secret.secret_string)["password"]
+  postgres_username = var.create_database ? jsondecode(aws_secretsmanager_secret_version.database_secret[0].secret_string)["username"] : null
+  postgres_password = var.create_database ? jsondecode(aws_secretsmanager_secret_version.database_secret[0].secret_string)["password"] : null
   common_tags = merge({
     BraintrustDeploymentName = var.deployment_name
   }, var.custom_tags)
 
-  database_subnet_group_name = var.existing_database_subnet_group_name == null ? aws_db_subnet_group.main[0].name : var.existing_database_subnet_group_name
-  rds_security_group_ids     = length(var.custom_security_group_ids) > 0 ? var.custom_security_group_ids : [aws_security_group.rds[0].id]
+  database_subnet_group_name = var.existing_database_subnet_group_name == null ? one(aws_db_subnet_group.main[*].name) : var.existing_database_subnet_group_name
+  create_security_group      = var.create_database && length(var.custom_security_group_ids) == 0
+  rds_security_group_ids     = length(var.custom_security_group_ids) > 0 ? var.custom_security_group_ids : aws_security_group.rds[*].id
 
   postgres_parameters = merge({
     # Already the default in PG 15+; explicit to satisfy static checkers.
@@ -19,6 +20,8 @@ locals {
 }
 
 resource "aws_db_instance" "main" {
+  count = var.create_database ? 1 : 0
+
   identifier     = "${var.deployment_name}-main"
   engine         = "postgres"
   engine_version = var.postgres_version
@@ -38,14 +41,14 @@ resource "aws_db_instance" "main" {
   password = local.postgres_password
 
   db_subnet_group_name   = local.database_subnet_group_name
-  parameter_group_name   = aws_db_parameter_group.main.name
+  parameter_group_name   = aws_db_parameter_group.main[0].name
   vpc_security_group_ids = local.rds_security_group_ids
 
   monitoring_interval = 60
   monitoring_role_arn = var.monitoring_role_arn
 
   skip_final_snapshot       = false
-  final_snapshot_identifier = "${var.deployment_name}-main-final-snapshot-${random_id.snapshot_suffix.hex}"
+  final_snapshot_identifier = "${var.deployment_name}-main-final-snapshot-${random_id.snapshot_suffix[0].hex}"
   copy_tags_to_snapshot     = true
   backup_retention_period   = var.backup_retention_period
   backup_window             = var.backup_window
@@ -76,10 +79,14 @@ resource "aws_db_instance" "main" {
 }
 
 resource "random_id" "snapshot_suffix" {
+  count = var.create_database ? 1 : 0
+
   byte_length = 4
 }
 
 resource "aws_db_parameter_group" "main" {
+  count = var.create_database ? 1 : 0
+
   name_prefix = "${var.deployment_name}-main"
   family      = "postgres${split(".", var.postgres_version)[0]}"
   description = "DB parameter group for the Braintrust main database"
@@ -102,7 +109,7 @@ resource "aws_db_parameter_group" "main" {
 }
 
 resource "aws_db_subnet_group" "main" {
-  count       = var.existing_database_subnet_group_name == null ? 1 : 0
+  count       = var.create_database && var.existing_database_subnet_group_name == null ? 1 : 0
   name_prefix = "${var.deployment_name}-main"
   description = "Subnet group for the Braintrust main database"
   subnet_ids  = var.database_subnet_ids
@@ -116,16 +123,20 @@ resource "aws_db_subnet_group" "main" {
 }
 
 data "aws_secretsmanager_random_password" "database_secret" {
+  count = var.create_database ? 1 : 0
+
   password_length     = 16
   exclude_characters  = "\"'@/\\"
   exclude_punctuation = true
 }
 
 resource "aws_secretsmanager_secret_version" "database_secret" {
-  secret_id = aws_secretsmanager_secret.database_secret.id
+  count = var.create_database ? 1 : 0
+
+  secret_id = aws_secretsmanager_secret.database_secret[0].id
   secret_string = jsonencode({
     username = "postgres"
-    password = data.aws_secretsmanager_random_password.database_secret.random_password
+    password = data.aws_secretsmanager_random_password.database_secret[0].random_password
   })
 
   lifecycle {
@@ -134,6 +145,8 @@ resource "aws_secretsmanager_secret_version" "database_secret" {
 }
 
 resource "aws_secretsmanager_secret" "database_secret" {
+  count = var.create_database ? 1 : 0
+
   name_prefix = "${var.deployment_name}/DatabaseSecret-"
   description = "Username/password for the main Braintrust RDS database"
   kms_key_id  = var.kms_key_arn
@@ -146,6 +159,8 @@ resource "aws_secretsmanager_secret" "database_secret" {
 }
 
 resource "aws_secretsmanager_secret" "database_url" {
+  count = var.create_database ? 1 : 0
+
   name_prefix = "${var.deployment_name}/DatabaseUrl-"
   description = "Postgres URL for the Braintrust RDS database"
   kms_key_id  = var.kms_key_arn
@@ -154,22 +169,24 @@ resource "aws_secretsmanager_secret" "database_url" {
 }
 
 resource "aws_secretsmanager_secret_version" "database_url" {
-  secret_id     = aws_secretsmanager_secret.database_url.id
-  secret_string = "postgres://${local.postgres_username}:${local.postgres_password}@${aws_db_instance.main.address}:${aws_db_instance.main.port}/postgres?sslmode=require"
+  count = var.create_database ? 1 : 0
+
+  secret_id     = aws_secretsmanager_secret.database_url[0].id
+  secret_string = "postgres://${local.postgres_username}:${local.postgres_password}@${aws_db_instance.main[0].address}:${aws_db_instance.main[0].port}/postgres?sslmode=require"
 }
 
 #------------------------------------------------------------------------------
 # Security groups
 #------------------------------------------------------------------------------
 resource "aws_security_group" "rds" {
-  count  = length(var.custom_security_group_ids) == 0 ? 1 : 0
+  count  = local.create_security_group ? 1 : 0
   name   = "${var.deployment_name}-rds"
   vpc_id = var.vpc_id
   tags   = merge({ "Name" = "${var.deployment_name}-rds" }, local.common_tags)
 }
 
 resource "aws_vpc_security_group_ingress_rule" "rds_allow_ingress_from_authorized_security_groups" {
-  for_each = length(var.custom_security_group_ids) == 0 ? var.authorized_security_groups : {}
+  for_each = local.create_security_group ? var.authorized_security_groups : {}
 
   from_port                    = 5432
   to_port                      = 5432
@@ -184,7 +201,7 @@ resource "aws_vpc_security_group_ingress_rule" "rds_allow_ingress_from_authorize
 # Loop starts after Gateway, which depends on database migration. Keep its rule
 # separate so the migration Lambda's baseline ingress can be created first.
 resource "aws_vpc_security_group_ingress_rule" "rds_allow_ingress_from_loop_runtime_security_groups" {
-  for_each = length(var.custom_security_group_ids) == 0 ? var.loop_runtime_security_groups : {}
+  for_each = local.create_security_group ? var.loop_runtime_security_groups : {}
 
   from_port                    = 5432
   to_port                      = 5432

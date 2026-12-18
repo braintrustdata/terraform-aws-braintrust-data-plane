@@ -1,3 +1,14 @@
 {
-  "allowed_changes": []
+  "allowed_changes": [
+    {
+      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "user_data"
+      ],
+      "reason": "Configure swap before starting Brainstore on new instances."
+    }
+  ]
 }

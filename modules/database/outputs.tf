@@ -1,5 +1,5 @@
 output "postgres_database_address" {
-  value       = aws_db_instance.main.address
+  value       = one(aws_db_instance.main[*].address)
   description = "The domain name of the main Postgres database"
 
   # A ready RDS instance is not reachable until baseline ingress exists.
@@ -8,27 +8,27 @@ output "postgres_database_address" {
 }
 
 output "postgres_database_port" {
-  value       = aws_db_instance.main.port
+  value       = one(aws_db_instance.main[*].port)
   description = "The port of the main Postgres database"
 }
 
 output "postgres_database_identifier" {
-  value       = aws_db_instance.main.identifier
+  value       = one(aws_db_instance.main[*].identifier)
   description = "The identifier of the main Postgres database"
 }
 
 output "postgres_database_arn" {
-  value       = aws_db_instance.main.arn
+  value       = one(aws_db_instance.main[*].arn)
   description = "The ARN of the main Postgres database"
 }
 
 output "postgres_allocated_storage_gib" {
-  value       = aws_db_instance.main.allocated_storage
+  value       = one(aws_db_instance.main[*].allocated_storage)
   description = "Allocated storage for the main Postgres database in GiB"
 }
 
 output "postgres_provisioned_iops" {
-  value       = aws_db_instance.main.iops
+  value       = one(aws_db_instance.main[*].iops)
   description = "Provisioned IOPS for the main Postgres database, or null when not configured"
 }
 
@@ -44,21 +44,21 @@ output "postgres_database_password" {
 }
 
 output "postgres_database_secret_arn" {
-  value       = aws_secretsmanager_secret.database_secret.arn
+  value       = one(aws_secretsmanager_secret.database_secret[*].arn)
   description = "The ARN of the secret containing the main Postgres database credentials"
 }
 
 output "postgres_database_url_secret_arn" {
-  value       = aws_secretsmanager_secret.database_url.arn
+  value       = one(aws_secretsmanager_secret.database_url[*].arn)
   description = "The ARN of the secret containing the main Postgres database URL"
 }
 
 output "postgres_database_url_secret_version_id" {
-  value       = aws_secretsmanager_secret_version.database_url.version_id
+  value       = one(aws_secretsmanager_secret_version.database_url[*].version_id)
   description = "Secrets Manager version id for the Postgres URL secret. Pin ECS secrets valueFrom to this so tasks wait for the value and URL changes force rollouts."
 }
 
 output "rds_security_group_id" {
-  value       = local.rds_security_group_ids[0]
+  value       = var.create_database ? local.rds_security_group_ids[0] : null
   description = "The ID of the first security group for the RDS instance"
 }

@@ -349,6 +349,12 @@ variable "custom_ca_bundle_kms_key_arn" {
   default     = null
 }
 
+variable "database_credentials_kms_key_arn" {
+  type        = string
+  description = "Optional ARN of the customer-managed KMS key encrypting a caller-provided database credentials secret. When set, the Brainstore role is granted kms:Decrypt for Secrets Manager."
+  default     = null
+}
+
 variable "existing_brainstore_license_key_secret" {
   description = "Existing license secret and optional KMS key. Leave null when the root module created the secret and passes it in created_resources."
   type = object({
@@ -402,13 +408,13 @@ variable "existing_quarantine_vpc_id" {
 
 variable "use_postgres_connection_override" {
   type        = bool
-  description = "Whether the root module's postgres_connection_override is set. The override itself is sensitive, so only this flag comes in. When true, the Postgres URL secret is the override secret, not the module's database URL secret."
+  description = "Whether the Postgres URL secret is the assembled secret. The root sets this when postgres_connection_override is set or create_database is false. When true, that secret is DatabaseUrlOverride, not the module database URL secret."
   default     = false
 }
 
 variable "postgres_connection_override_credentials_secret_arn" {
   type        = string
-  description = "The credentials_secret_arn of postgres_connection_override, when it sets one. The ARN isn't sensitive. A customer-managed key on that secret must be kms_key_arn. Used when iam_owner is \"customer\", because that call has no created_resources. Leave null when the override doesn't set one."
+  description = "The caller's database credentials secret ARN: postgres_connection_override.credentials_secret_arn, or existing_postgres_connection.credentials_secret_arn when create_database is false. The ARN isn't sensitive. A customer-managed key on an override secret must be kms_key_arn. A customer-managed key on an existing-database secret is database_credentials_kms_key_arn. Used when iam_owner is \"customer\", because that call has no created_resources. Leave null when the module created the credentials secret."
   default     = null
 }
 
@@ -420,6 +426,28 @@ variable "diagnostics_transcript_log_group_name" {
   validation {
     condition     = var.diagnostics_transcript_log_group_name == null ? true : can(regex("^[A-Za-z0-9_./#-]{1,512}$", var.diagnostics_transcript_log_group_name))
     error_message = "diagnostics_transcript_log_group_name must be a nonempty exact CloudWatch log group name, without wildcards."
+  }
+}
+
+variable "ai_gateway_bedrock_inference_profiles" {
+  type        = map(set(string))
+  default     = {}
+  nullable    = false
+  description = "Exact Bedrock inference profile ARNs mapped to their source and destination foundation model ARNs. The gateway task role can invoke the listed profiles, and invoke the listed models only through their corresponding profile."
+
+  validation {
+    condition = alltrue([
+      for profile_arn, model_arns in var.ai_gateway_bedrock_inference_profiles : try(
+        can(regex("^arn:aws(-[a-z]+)*:bedrock:[a-z0-9-]+:[0-9]{12}:inference-profile/[a-zA-Z0-9._:-]+$", profile_arn))
+        && length(model_arns) > 0
+        && alltrue([
+          for arn in model_arns :
+          can(regex("^arn:aws(-[a-z]+)*:bedrock:[a-z0-9-]+::foundation-model/[a-zA-Z0-9._:-]+$", arn))
+        ]),
+        false
+      )
+    ])
+    error_message = "Each Bedrock inference profile must be an exact inference-profile ARN with at least one exact foundation-model ARN. Wildcards are not supported."
   }
 }
 
@@ -495,7 +523,7 @@ variable "ai_gateway_usage_signing_key" {
 variable "created_resources" {
   description = <<-EOT
     Exact ARNs of the KMS key, secrets, buckets and quarantine VPC the root module created. An attribute stays null when its resource doesn't exist.
-    database_secret_arn is the exception: when postgres_connection_override sets credentials_secret_arn, the root module passes the caller's secret, which it didn't create.
+    database_secret_arn is the exception: when postgres_connection_override or an existing database sets a caller credentials secret, the root module passes that secret, which it didn't create.
     Every policy that needs one of these waits for all of them, because Terraform tracks the whole object as one value. Keep only resources here that can't depend on any role in this module. Anything that can goes in its own input.
     Only the managed call (iam_owner = "braintrust") passes this. A role's precondition that checks one of these ARNs runs only then. A standalone run (iam_owner = "customer") leaves it empty and scopes by prefix, alias and tag instead.
   EOT
