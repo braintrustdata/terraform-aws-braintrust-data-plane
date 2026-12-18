@@ -13,7 +13,7 @@
     "METRIC_RECEIVER_ACCOUNT_ID"
   ],
   "files": {
-    "cloudformation.template.json": "2e421eed4f5b0d2b36126edf33b67556bafe5ad1777443e54cbd2dfd6a4a7077",
+    "cloudformation.template.json": "c94f8c0e82ce4ee64fb9e5fd7e24c7c8420cd863add74374ecdd7bad70a4102e",
     "customer-service-control-policy.json": "64226ea1c3585b4f9ce912b7b1e004d349e070d65785dddfcf4097785af42b85"
   }
 }

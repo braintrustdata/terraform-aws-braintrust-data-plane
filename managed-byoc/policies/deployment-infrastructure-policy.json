@@ -218,6 +218,7 @@
         "kms:EnableKeyRotation",
         "kms:GetKeyPolicy",
         "kms:GetKeyRotationStatus",
+        "kms:GetPublicKey",
         "kms:ListGrants",
         "kms:ListKeyPolicies",
         "kms:ListResourceTags",

@@ -1,14 +1,37 @@
 {
   "allowed_changes": [
     {
-      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",
-      "actions": [
-        "update"
-      ],
-      "changed_attributes": [
-        "user_data"
-      ],
-      "reason": "Configure swap before starting Brainstore on new instances."
+      "address": "module\\.main_vpc\\[0\\]\\.(aws_vpc_endpoint\\.kms\\[0\\]|aws_security_group\\.kms_endpoint\\[0\\]|aws_vpc_security_group_ingress_rule\\.kms_endpoint_https\\[\"Gateway\"\\])",
+      "actions": ["create"],
+      "reason": "Give Gateway tasks private HTTPS access to regional KMS in the managed VPC."
+    },
+    {
+      "address": "module\\.main_vpc\\[0\\]\\.aws_vpc_security_group_ingress_rule\\.kms_endpoint_https\\[\"API\"\\]",
+      "actions": ["create"],
+      "runs": ["plans_working_tree_with_optional_iam_inputs"],
+      "reason": "Preserve API ECS Exec session decryption as private DNS directs KMS calls to the new endpoint."
+    },
+    {
+      "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
+      "actions": ["update"],
+      "changed_attributes": ["container_definitions"],
+      "reason": "Trust the Gateway signing key in every API pool."
+    },
+    {
+      "address": "module\\.gateway_ecs\\[0\\]\\.aws_ecs_task_definition\\.gateway",
+      "actions": ["update"],
+      "changed_attributes": ["container_definitions"],
+      "reason": "Sign usage with the deployment key."
+    },
+    {
+      "address": "module\\.gateway_usage_signing\\[0\\]\\.aws_kms_key\\.gateway_usage",
+      "actions": ["create"],
+      "reason": "Create a dedicated signing key for Gateway usage."
+    },
+    {
+      "address": "module\\.gateway_usage_signing\\[0\\]\\.data\\.aws_kms_public_key\\.gateway_usage",
+      "actions": ["read"],
+      "reason": "Read the new public key for API verification."
     }
   ]
 }

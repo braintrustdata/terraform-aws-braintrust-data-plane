@@ -872,7 +872,7 @@ variable "ai_gateway_alb_drop_invalid_header_fields" {
 }
 
 variable "ai_gateway_usage_signing_key" {
-  description = "Optional KMS signing key for Gateway usage credentials. The receiving API must trust its public key; null keeps organization-scoped private ingestion."
+  description = "Existing KMS signing key for Gateway usage. The API trusts both keys. Omit to sign with the deployment key."
   type = object({
     arn = string
   })

@@ -192,6 +192,12 @@ variable "create_secrets_manager_vpc_endpoint" {
   default = false
 }
 
+variable "kms_endpoint_authorized_security_groups" {
+  description = "Source security groups authorized to reach the private KMS endpoint over HTTPS, keyed by service name. An empty map omits the endpoint."
+  type        = map(string)
+  default     = {}
+}
+
 variable "create_sandbox_subnets" {
   type        = bool
   default     = false
