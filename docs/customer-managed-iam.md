@@ -50,6 +50,8 @@ This moves a running v8 stack from module-managed IAM to IAM that your security 
 
 **Note** - Retirement is one-way. Once the managed IAM is deleted, going back to module-managed IAM isn't supported.
 
+**Note** - `handoff_rollback` is only for after the state removal in [step 4](#4-hand-off-resource-policies). Before that, it would delete the bucket policies and Lambda permissions, just like `handoff`.
+
 ### Before you start
 
 - The stack runs v8 at a module release that has `iam_migration_phase`, with managed IAM, and its last plan is clean.
@@ -79,7 +81,7 @@ Security applies the [standalone IAM configuration](#standalone-iam-configuratio
 
 - **Distinct names.** The managed copies already hold the default names, and IAM names are unique across the account whatever their path. Override the name of every role that this stack uses, the Brainstore instance profile and the managed API handler policy, plus the quarantine policy when quarantine is on. Without the overrides, the apply fails with `EntityAlreadyExists`.
 - **The actual quarantine VPC.** With quarantine on, set `existing_quarantine_vpc_id` to the quarantine VPC that this stack uses, including one the module created. The data plane's `quarantine_vpc_id` output has it. The input hash covers it, so a missing or different value fails validation.
-- **The IAM content inputs** listed above, with the values that the data plane sets today.
+- **The IAM content inputs** listed above, with the values that the data plane sets today. `validate` can't catch a missing or different value here. These inputs aren't part of the input hash, and the data plane's lookups don't receive them. A `permissions_boundary_arn` or `s3_export_assume_role_arns` that security leaves out passes step 2 and only shows up after the cutover, as a role without its boundary or as `AccessDenied`. Have someone compare each of these values across the two configurations before the cutover.
 
 The name overrides look like this. Add one entry for every key in [Role keys](#role-keys) that this stack uses.
 
@@ -127,6 +129,7 @@ Set `iam_migration_phase = "cutover"`, then plan and compare the plan with the t
 | The Brainstore launch templates get a new version, and the Brainstore deployment invocations run again | The instance profile switches, so each fleet refreshes |
 | The database updates in place, when the module created it | The Enhanced Monitoring role switches |
 | The quarantine warmup invocation runs again, with quarantine on | Warmup is invoked with the customer role before the API switches to it |
+| The ECS services, the Brainstore Auto Scaling groups and the `terraform_data` records for the Brainstore deployment and the database migration update in place | They pick up the new task definition revisions, launch template versions and invocation IDs |
 | `terraform_data.iam_cutover[0]` is created | It records the cutover, and retirement requires it |
 
 Nothing under `module.iam` changes. The KMS key, the S3 endpoints, the bucket policies and the Lambda permissions show no changes either. From this phase on, the module stops writing the KMS key policy and the S3 endpoint policies and leaves them as they are. Stop if the plan destroys or replaces anything beyond the rows above, or changes anything under `module.iam`.
@@ -179,22 +182,30 @@ The order matters. With `iam_migration_phase = "handoff"`, the module drops the 
      --working-directory . \
      --backend-type s3 \
      --backend-config-sha256 "$backend_digest" \
-     --workspace default
+     --workspace default \
+     > handoff-report.json
    ```
 
-   It prints a JSON report. `removals` lists each binding to take out of state, with its remote ID. `retained_inline_policy_resources` lists the KMS key and S3 endpoints whose policies move but which stay in state. The helper fails if the state has a bucket policy or Lambda permission that it doesn't know about, or is missing one it expects.
+   It writes a JSON report. `removals` lists each binding to take out of state, with its remote ID. `retained_inline_policy_resources` lists the KMS key and S3 endpoints whose policies move but which stay in state. The helper fails if the state has a bucket policy or Lambda permission that it doesn't know about, or is missing one it expects.
 
-1. Remove exactly the addresses in `removals`, in one command. Run it with `-dry-run` first. The full list is below, but only remove what your report lists. The Brainstore bucket policy and the quarantine pruner permission are there only when the stack has them.
+1. Remove exactly the addresses in `removals`, in one command. Take them from the report rather than typing them, and run it with `-dry-run` first.
 
    ```bash
-   terraform state rm -dry-run \
-     'module.braintrust-data-plane.module.storage.aws_s3_bucket_policy.brainstore[0]' \
-     'module.braintrust-data-plane.module.storage.aws_s3_bucket_policy.code_bundle_bucket[0]' \
-     'module.braintrust-data-plane.module.storage.aws_s3_bucket_policy.lambda_responses_bucket[0]' \
-     'module.braintrust-data-plane.module.services[0].aws_lambda_permission.allow_automation_cron_eventbridge[0]' \
-     'module.braintrust-data-plane.module.services[0].aws_lambda_permission.allow_billing_cron_eventbridge[0]' \
-     'module.braintrust-data-plane.module.services[0].aws_lambda_permission.allow_eventbridge[0]' \
-     'module.braintrust-data-plane.module.services[0].aws_lambda_permission.allow_quarantine_pruner_eventbridge[0]'
+   jq -r '.removals[].address' handoff-report.json | xargs terraform state rm -dry-run
+   ```
+
+   The dry run must print `Would remove` once for every address in `removals`, and nothing else. Check that before going on. `terraform state rm` skips an address that matches nothing, as long as another address matches, and it still exits 0, so a missing line means that binding would stay in state.
+
+   The full set is below. The Brainstore bucket policy and the quarantine pruner permission are there only when the stack has them.
+
+   ```text
+   module.braintrust-data-plane.module.storage.aws_s3_bucket_policy.brainstore[0]
+   module.braintrust-data-plane.module.storage.aws_s3_bucket_policy.code_bundle_bucket[0]
+   module.braintrust-data-plane.module.storage.aws_s3_bucket_policy.lambda_responses_bucket[0]
+   module.braintrust-data-plane.module.services[0].aws_lambda_permission.allow_automation_cron_eventbridge[0]
+   module.braintrust-data-plane.module.services[0].aws_lambda_permission.allow_billing_cron_eventbridge[0]
+   module.braintrust-data-plane.module.services[0].aws_lambda_permission.allow_eventbridge[0]
+   module.braintrust-data-plane.module.services[0].aws_lambda_permission.allow_quarantine_pruner_eventbridge[0]
    ```
 
    Right before you run it for real, check that `terraform state pull | jq '.lineage, .serial'` still shows the values you noted. Then run the same command without `-dry-run`. The helper expects the state to differ by these removals and exactly one serial increment, so don't split it into one command per address.
@@ -250,9 +261,21 @@ The order matters. With `iam_migration_phase = "handoff"`, the module drops the 
 1. After the import, read each policy back and compare it with the copy. Plan both configurations. Security's plan and the data-plane plan must both show no changes.
 1. Unlock the pipeline. Later data-plane deployments keep `iam_migration_phase = "handoff"`, and their plans no longer touch the policies.
 
-If `terraform state rm` fails, or you aren't sure what it did, keep the writers paused. Pull the state again and compare it with the helper's report before you do anything else, and don't push `before.tfstate` back over the backend. If security's import fails, the live policies keep working, but Terraform may have imported some objects before the failure. Keep the writers paused, check which objects each state now holds, and plan the remaining imports again before you retry.
+If `terraform state rm` fails, the post-check fails, or you aren't sure what happened, keep the writers paused and compare the current state with `before.tfstate`.
 
-**To roll back** after the state removal, set `iam_migration_phase = "handoff_rollback"` and apply. Workloads return to the managed roles and the policies stay with security. Don't go back to `validate`, `cutover` or `null` after the removal. Those phases have the module write the bucket policies and Lambda permissions again, which overwrites security's bucket policies or fails on the existing statement IDs. To cut over again from `handoff_rollback`, set `handoff`, then verify the rollout and record the identities again as in step 3. Before the state removal, you can still go back to `cutover`.
+```bash
+terraform state pull > current.tfstate
+jq '.lineage, .serial' current.tfstate
+diff <(terraform state list -state=before.tfstate) <(terraform state list -state=current.tfstate)
+```
+
+`terraform state rm` changes only the state, never the live policies. So if the lineage is the same and every line of the diff is a `<` line for an address in `removals`, restore the earlier state with `terraform state push -force before.tfstate`. Check that `terraform state list` matches `before.tfstate` again, then start this step over from saving the state, with a fresh `before.tfstate` and a new report. If the diff shows anything else, something besides the removal wrote the state. Don't push `before.tfstate` in that case. Keep the writers paused and reconcile each binding with a reviewer first.
+
+If security's import fails, the live policies keep working, but Terraform may have imported some objects before the failure. Keep the writers paused, check which objects each state now holds, and plan the remaining imports again before you retry.
+
+**To roll back** before the state removal, set `iam_migration_phase = "validate"` and apply, as in step 3. Don't use `handoff_rollback` yet, because with the bindings still in state its plan deletes the bucket policies and Lambda permissions.
+
+After the state removal, set `iam_migration_phase = "handoff_rollback"` and apply. Workloads return to the managed roles and the policies stay with security. Don't go back to `validate`, `cutover` or `null` after the removal. Those phases have the module write the bucket policies and Lambda permissions again, which overwrites security's bucket policies or fails on the existing statement IDs. To cut over again from `handoff_rollback`, set `handoff`, then verify the rollout and record the identities again as in step 3.
 
 ### 5. Retire managed IAM
 
@@ -308,7 +331,7 @@ The retirement check binds that plan to evidence from your deployment workflow. 
 
 If anything has applied since the state removal, such as a normal deployment during the handoff, add `--retirement-state current.tfstate` from a fresh `terraform state pull`. The evidence then also needs a `reconciliation` record. The helper accepts that state only on the same lineage at a later serial, with the managed IAM unchanged and none of the removed bindings back in state.
 
-The evidence is one JSON object. Its keys are listed below. The script's docstring has an example that covers everything except `cutover_iam` and `current_iam`, which it describes separately.
+The evidence is one JSON object. Its keys are listed below. The script's docstring has an example that covers everything except `cutover_iam`, `current_iam` and `cleanup_receipt`, which it describes in prose.
 
 | Key | Contents |
 | --- | --- |
@@ -322,7 +345,7 @@ The evidence is one JSON object. Its keys are listed below. The script's docstri
 | `cleanup_receipt` | Only when permissions changed after the cutover, for example to remove overlap grants. It holds the same `context` as above, the `identities` from `cutover_iam`, the approved `before_sha256` and `after_sha256` (the two `permissions_sha256` values), `approved = true`, and `runtime_verified = true` from a check after the change. |
 | `reconciliation` | Only with `--retirement-state`. It holds `reviewed = true` and `removal` and `current` records, each with the `lineage`, `serial` and `sha256` of that snapshot. |
 
-The customer identities can't change between the cutover and retirement. A role that was recreated has a new unique ID and fails the check. When the check passes, apply exactly `retire.tfplan`.
+The customer identities can't change between the cutover and retirement. A role that was recreated has a new unique ID and fails the check. Expect `"retirement_plan_passed": true`. The helper also exits 0 without that key when the retirement flags are missing, for example if you rerun the step 4 command, so check for the key, not only the exit code. When the check passes, apply exactly `retire.tfplan`.
 
 If that apply fails after deleting some of the managed IAM, stop. Don't retry, and don't roll workloads back. The helper won't admit a second retirement plan once the managed IAM has changed, so reconcile what was deleted and prepare a separately reviewed recovery plan.
 
