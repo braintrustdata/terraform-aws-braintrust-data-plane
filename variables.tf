@@ -96,7 +96,7 @@ variable "kms_key_arn" {
 
 variable "enable_kms_key_freeze" {
   type        = bool
-  description = "Fail any plan whose configuration changes the module-created KMS key or alias after this is turned on. Also fail a plan when the key is scheduled for deletion. Turn it on in an apply after the one that creates the key, and on an existing stack after the v8 upgrade, against a plan with no key or alias changes. If a plan fails reading alias/braintrust/<deployment_name> with this on, either the key doesn't exist yet, so turn this on in a later apply, or the alias was deleted; check the key's state before turning this off (see MIGRATION_V8.md). Not supported with kms_key_arn, because the module doesn't manage a caller's key. See MIGRATION_V8.md."
+  description = "Fail any plan whose configuration changes the protected attributes of the module-created KMS key or alias after this is turned on. During IAM policy handoff, the customer-owned policy is excluded from the freeze while key identity, the alias and the other protected key attributes remain frozen. Also fail a plan when the key is scheduled for deletion. Turn it on in an apply after the one that creates the key, and on an existing stack after the v8 upgrade, against a plan with no key or alias changes. If a plan fails reading alias/braintrust/<deployment_name> with this on, either the key doesn't exist yet, so turn this on in a later apply, or the alias was deleted; check the key's state before turning this off (see MIGRATION_V8.md). Not supported with kms_key_arn, because the module doesn't manage a caller's key. See MIGRATION_V8.md."
   default     = false
 
   validation {
@@ -2763,11 +2763,16 @@ variable "create_iam" {
 variable "iam_migration_phase" {
   type        = string
   default     = null
-  description = "Set to validate on a managed stack to check customer IAM using override_iam_names and existing_iam. Set to cutover to use those identities for workloads while retaining managed IAM and policy writers. Return to validate to roll workloads back. These phases require create_iam = true and do not support retiring managed IAM. Leave null for ordinary managed or external deployments."
+  description = <<-EOT
+    Leave null for normal deployments. Migration requires create_iam = true.
+    validate checks customer IAM while workloads use managed roles. cutover switches workloads to customer IAM and stops configuring inline KMS and S3 endpoint policies.
+    handoff also stops managing S3 bucket policies and Lambda permissions. Never apply with those bindings still in state. Review them with scripts/check-iam-migration-state, remove only the reviewed bindings from state and require a clean plan before import.
+    After removing bindings, use handoff_rollback to restore managed workloads without reclaiming policies. Returning to validate, cutover or null would re-enable policy management.
+  EOT
 
   validation {
-    condition     = var.iam_migration_phase == null || ((var.iam_migration_phase == "validate" || var.iam_migration_phase == "cutover") && var.create_iam)
-    error_message = "iam_migration_phase accepts validate or cutover with create_iam = true, or null."
+    condition     = var.iam_migration_phase == null ? true : var.create_iam && contains(["validate", "cutover", "handoff", "handoff_rollback"], var.iam_migration_phase)
+    error_message = "iam_migration_phase accepts validate, cutover, handoff or handoff_rollback with create_iam = true, or null."
   }
 }
 
@@ -2781,7 +2786,7 @@ variable "override_iam_names" {
   nullable    = false
 
   validation {
-    condition     = !var.create_iam || var.iam_migration_phase == "validate" || var.iam_migration_phase == "cutover" || length(var.override_iam_names) == 0
+    condition     = !var.create_iam || var.iam_migration_phase != null || length(var.override_iam_names) == 0
     error_message = "override_iam_names requires create_iam = false or an IAM migration phase. The managed creator keeps its default names."
   }
 }
@@ -2796,7 +2801,7 @@ variable "existing_iam" {
   nullable    = false
 
   validation {
-    condition     = !var.create_iam || var.iam_migration_phase == "validate" || var.iam_migration_phase == "cutover" || length(var.existing_iam) == 0
+    condition     = !var.create_iam || var.iam_migration_phase != null || length(var.existing_iam) == 0
     error_message = "existing_iam requires create_iam = false or an IAM migration phase. The managed creator keeps its default identities."
   }
 }

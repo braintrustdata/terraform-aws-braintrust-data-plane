@@ -96,6 +96,13 @@ variable "permissions_boundary_arn" {
   default     = null
 }
 
+variable "manage_s3_vpc_endpoint_policy" {
+  description = "Configure the inline S3 endpoint policy until security takes over the existing policy. The endpoint and its routes remain managed."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "s3_vpc_endpoint_resource_org_ids" {
   type        = list(string)
   description = <<-EOT

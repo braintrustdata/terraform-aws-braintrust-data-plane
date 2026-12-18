@@ -4,6 +4,7 @@ module "kms" {
 
   deployment_name         = var.deployment_name
   additional_key_policies = var.additional_kms_key_policies
+  manage_key_policy       = local.manage_inline_policies
   enable_kms_key_freeze   = var.enable_kms_key_freeze
   custom_tags             = local.all_custom_tags
 }
@@ -17,7 +18,12 @@ module "loop_runtime_sandbox_ca_key" {
 }
 
 locals {
-  iam_cutover = var.iam_migration_phase == "cutover"
+  iam_cutover    = var.iam_migration_phase == "cutover" || var.iam_migration_phase == "handoff"
+  policy_handoff = var.iam_migration_phase == "handoff" || var.iam_migration_phase == "handoff_rollback"
+  # Omit inline policies at cutover. Standalone bindings stay until their
+  # reviewed state removal, including when the rollout must be reversed.
+  manage_inline_policies     = !local.iam_cutover && !local.policy_handoff
+  manage_standalone_policies = var.create_iam && !local.policy_handoff
 
   # AWS Partner Network (APN) resource tag identifying Braintrust as the partner
   # for every resource this module deploys. This lets AWS provide and route
@@ -336,6 +342,7 @@ module "main_vpc" {
   create_ssm_vpc_endpoints             = var.create_ssm_vpc_endpoints
   enable_brainstore_ec2_ssm            = var.enable_brainstore_ec2_ssm
   s3_vpc_endpoint_resource_org_ids     = var.s3_vpc_endpoint_resource_org_ids
+  manage_s3_vpc_endpoint_policy        = local.manage_inline_policies
   s3_vpc_endpoint_resource_account_ids = var.s3_vpc_endpoint_resource_account_ids
   custom_tags                          = local.all_custom_tags
   permissions_boundary_arn             = var.permissions_boundary_arn
@@ -360,6 +367,7 @@ module "quarantine_vpc" {
   private_subnet_3_cidr                = cidrsubnet(var.quarantine_vpc_cidr, 3, 3)
   private_subnet_3_az                  = local.quarantine_private_subnet_3_az
   s3_vpc_endpoint_resource_org_ids     = var.s3_vpc_endpoint_resource_org_ids
+  manage_s3_vpc_endpoint_policy        = local.manage_inline_policies
   s3_vpc_endpoint_resource_account_ids = var.s3_vpc_endpoint_resource_account_ids
   custom_tags                          = local.all_custom_tags
   permissions_boundary_arn             = var.permissions_boundary_arn
@@ -459,7 +467,7 @@ module "storage" {
   s3_lambda_responses_additional_allowed_origins = var.s3_lambda_responses_additional_allowed_origins
   enable_s3_bucket_abac                          = var.enable_s3_bucket_abac
   manage_s3_public_access_block                  = var.manage_s3_public_access_block
-  manage_s3_bucket_policies                      = var.create_iam
+  manage_s3_bucket_policies                      = local.manage_standalone_policies
   s3_server_access_logging                       = var.s3_server_access_logging
   custom_tags                                    = local.all_custom_tags
 }
@@ -530,7 +538,7 @@ module "services" {
   # External IAM mode writes no Lambda permission or S3 bucket policy, so the Lambda
   # permissions for the kept EventBridge rules belong to security there. This follows
   # storage's manage_s3_bucket_policies.
-  manage_lambda_permissions = var.create_iam
+  manage_lambda_permissions = local.manage_standalone_policies
 
   kms_key_arn                         = local.kms_key_arn
   automation_cron_role_arn            = local.iam_cutover ? module.customer_iam[0].automation_cron_role_arn : module.iam.automation_cron_role_arn
@@ -1154,7 +1162,7 @@ module "iam" {
 # The lookup checks ownership, region, account, profile membership and hash.
 module "customer_iam" {
   source = "./modules/iam"
-  count  = var.iam_migration_phase == "validate" || local.iam_cutover ? 1 : 0
+  count  = var.iam_migration_phase != null ? 1 : 0
 
   create_iam         = false
   override_iam_names = var.override_iam_names

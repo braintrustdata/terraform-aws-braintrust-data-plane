@@ -270,7 +270,7 @@ resource "aws_vpc_endpoint" "s3" {
   vpc_endpoint_type = "Gateway"
   route_table_ids   = [aws_route_table.private_route_table.id]
 
-  policy = data.aws_iam_policy_document.s3_vpc_endpoint.json
+  policy = var.manage_s3_vpc_endpoint_policy ? data.aws_iam_policy_document.s3_vpc_endpoint.json : null
 
   tags = merge({
     Name = "${var.deployment_name}-${var.vpc_name}-s3-endpoint"

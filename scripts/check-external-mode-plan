@@ -113,7 +113,11 @@ def check_cutover(messages: list[dict]) -> list[str]:
         "aws_scheduler_schedule": {"target"},
     }
     errors = []
-    for run in ("plans_customer_iam_cutover", "repeats_customer_iam_cutover", "restores_managed_consumers_on_validate"):
+    for run in (
+        "plans_customer_iam_cutover", "repeats_customer_iam_cutover", "restores_managed_consumers_on_validate",
+        "shows_remaining_bindings_before_handoff", "keeps_source_clean_after_policy_removal",
+        "restores_managed_roles_without_reclaiming_policies",
+    ):
         plans = plans_from(messages, run)
         if len(plans) != 1:
             errors.append(f"Expected one plan from {run}, found {len(plans)}.")
@@ -121,6 +125,20 @@ def check_cutover(messages: list[dict]) -> list[str]:
         resources = plans[0]["resource_changes"]
         if not writers(plans[0]):
             errors.append(f"{run}: missing managed IAM and policy writers")
+        if run == "shows_remaining_bindings_before_handoff":
+            # These are the unsafe deletes a state-only removal must prevent.
+            bindings = {
+                "module.storage.aws_s3_bucket_policy.brainstore[0]",
+                "module.storage.aws_s3_bucket_policy.code_bundle_bucket[0]",
+                "module.storage.aws_s3_bucket_policy.lambda_responses_bucket[0]",
+                "module.services[0].aws_lambda_permission.allow_automation_cron_eventbridge[0]",
+                "module.services[0].aws_lambda_permission.allow_billing_cron_eventbridge[0]",
+                "module.services[0].aws_lambda_permission.allow_eventbridge[0]",
+            }
+            changes = {r["address"]: r["change"]["actions"] for r in resources if r["change"]["actions"] != ["no-op"]}
+            if changes != {address: ["delete"] for address in bindings}:
+                errors.append(f"{run}: expected only the six standalone policy deletions, got {changes}")
+            continue
         for resource in resources:
             address = resource["address"]
             change = resource["change"]
@@ -131,7 +149,7 @@ def check_cutover(messages: list[dict]) -> list[str]:
                 expected = expected | {"environment"}
             if address == "module.services[0].aws_lambda_invocation.invoke_quarantine_warmup[0]":
                 expected = {"triggers"}
-            if run == "repeats_customer_iam_cutover" or not expected:
+            if run in ("repeats_customer_iam_cutover", "keeps_source_clean_after_policy_removal") or not expected:
                 if change["actions"] != ["no-op"]:
                     errors.append(f"{run}: unexpected change to {address}")
                 continue

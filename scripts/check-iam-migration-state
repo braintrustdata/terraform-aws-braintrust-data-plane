@@ -1,0 +1,299 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
+"""Inventory offline Terraform v4 snapshots for reviewed IAM policy state removal.
+
+Supply --before, an explicit --module-prefix (use "" for the root deployment),
+and the expected initialized backend type, canonical backend-config SHA-256 and
+workspace. --after checks one state-removal operation against that inventory.
+The digest hashes json.dumps(backend.config, sort_keys=True, separators=(",", ":")).
+Backend checks use local initialization metadata, which cannot establish the
+origin of a snapshot. Use terraform state pull with the same Terraform version
+for both snapshots and the intervening removal. A raw backend file may lack
+metadata Terraform adds on read. Use verified read-only access for snapshots
+and retain provenance separately. This command never accesses a backend,
+executes Terraform, writes state, emits policy documents or generates HCL.
+"""
+
+import argparse
+from copy import deepcopy
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+
+POLICIES = {
+    "module.storage.aws_s3_bucket_policy.brainstore",
+    "module.storage.aws_s3_bucket_policy.code_bundle_bucket",
+    "module.storage.aws_s3_bucket_policy.lambda_responses_bucket",
+    "module.services[0].aws_lambda_permission.allow_automation_cron_eventbridge",
+    "module.services[0].aws_lambda_permission.allow_billing_cron_eventbridge",
+    "module.services[0].aws_lambda_permission.allow_eventbridge",
+    "module.services[0].aws_lambda_permission.allow_quarantine_pruner_eventbridge",
+}
+INLINE_POLICIES = {
+    "module.main_vpc[0].aws_vpc_endpoint.s3",
+    "module.quarantine_vpc[0].aws_vpc_endpoint.s3",
+    "module.kms[0].aws_kms_key.braintrust",
+}
+MODULE_PATH = re.compile(r'module\.[A-Za-z_][A-Za-z0-9_-]*(?:\[(?:[0-9]+|"(?:[^"\\]|\\.)*")\])?(?:\.module\.[A-Za-z_][A-Za-z0-9_-]*(?:\[(?:[0-9]+|"(?:[^"\\]|\\.)*")\])?)*')
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ValueError(message)
+
+
+def read_json(path: Path) -> dict:
+    try:
+        value = json.loads(path.read_text())
+    except (OSError, ValueError):
+        raise ValueError("Cannot read a JSON input file.") from None
+    require(isinstance(value, dict), "Expected a JSON object.")
+    return value
+
+
+def validate_context(metadata: dict, actual_workspace: str, backend_type: str, digest: str, workspace: str) -> None:
+    backend = metadata.get("backend", {})
+    require(isinstance(backend, dict) and isinstance(backend.get("config"), dict), "Missing initialized backend metadata.")
+    require(backend.get("type") == backend_type, "Initialized backend type differs from the reviewed backend.")
+    require(re.fullmatch(r"[0-9a-f]{64}", digest) is not None, "Backend digest must be a lowercase SHA-256 value.")
+    canonical = json.dumps(backend["config"], sort_keys=True, separators=(",", ":"))
+    require(hashlib.sha256(canonical.encode()).hexdigest() == digest, "Initialized backend configuration differs from its reviewed digest.")
+    require(bool(workspace) and actual_workspace == workspace, "Selected workspace differs from the reviewed workspace.")
+
+
+def resource_address(resource: dict) -> str:
+    require(resource.get("mode") in ("managed", "data"), "Resource mode is missing or invalid.")
+    require(all(isinstance(resource.get(key), str) and resource[key] for key in ("type", "name")), "Resource identity is missing.")
+    module = resource.get("module", "")
+    require(module == "" or (isinstance(module, str) and MODULE_PATH.fullmatch(module)), "Resource module path is invalid.")
+    return (module + "." if module else "") + ("data." if resource["mode"] == "data" else "") + resource["type"] + "." + resource["name"]
+
+
+def validate_state(state: dict) -> dict[str, dict]:
+    require(state.get("version") == 4, "Expected Terraform state format v4.")
+    require(isinstance(state.get("lineage"), str) and bool(state["lineage"]), "State lineage is missing.")
+    require(type(state.get("serial")) is int and state["serial"] >= 0, "State serial is invalid.")
+    require(isinstance(state.get("resources"), list), "State resources are missing.")
+    resources = {}
+    for resource in state["resources"]:
+        require(isinstance(resource, dict), "Malformed resource entry.")
+        address = resource_address(resource)
+        require(address not in resources, "Duplicate resource address in state.")
+        require(isinstance(resource.get("instances"), list), "Resource instances are missing.")
+        for instance in resource["instances"]:
+            require(isinstance(instance, dict) and "deposed" not in instance and instance.get("status") in (None, "ready"),
+                    "State contains a malformed, tainted or deposed instance. Reconcile it before handoff.")
+        resources[address] = resource
+    return resources
+
+
+def inventory(state: dict, prefix: str) -> dict:
+    require(prefix == "" or MODULE_PATH.fullmatch(prefix), "Supply an exact deployment module prefix.")
+    resources = validate_state(state)
+    base = prefix + "." if prefix else ""
+    marker = resources.get(base + "terraform_data.iam_ownership_mode", {})
+    marker_instances = marker.get("instances", [])
+    marker_attributes = marker_instances[0].get("attributes", {}) if len(marker_instances) == 1 else {}
+    require(len(marker_instances) == 1 and "index_key" not in marker_instances[0]
+            and isinstance(marker_attributes.get("id"), str) and bool(marker_attributes["id"])
+            and all(marker_attributes.get(key) is True or marker_attributes.get(key) == {"value": True, "type": "bool"}
+                    for key in ("input", "output")),
+            "The selected deployment needs one managed-IAM ownership marker.")
+    removal, retained = [], []
+    seen_ids = set()
+    for address, resource in resources.items():
+        if resource["mode"] != "managed" or not address.startswith(base) or not resource["instances"]:
+            continue
+        relative = address[len(base):]
+        selected = relative in POLICIES or relative in INLINE_POLICIES
+        if not selected:
+            # Uninventoried policy writers make the deployment ambiguous.
+            require(resource["type"] not in ("aws_s3_bucket_policy", "aws_lambda_permission"),
+                    "The deployment contains a standalone policy outside the supported inventory.")
+            continue
+        instances = resource["instances"]
+        require(len(instances) == 1, "Selected resource must have exactly one current instance.")
+        instance = instances[0]
+        require(not instance.get("deposed"), "Selected resource has a deposed instance.")
+        expected_index = 0 if relative in POLICIES else None
+        require(instance.get("index_key") == expected_index and type(instance.get("index_key")) is type(expected_index),
+                "Selected resource has an unexpected instance index.")
+        attributes = instance.get("attributes")
+        require(isinstance(attributes, dict), "Selected resource has no attributes.")
+        identifier = attributes.get("id")
+        require(isinstance(identifier, str) and bool(identifier), "Selected resource has no remote ID.")
+        entry = {"address": address + ("[0]" if expected_index == 0 else ""), "id": identifier}
+        if resource["type"] == "aws_s3_bucket_policy":
+            require(attributes.get("bucket") == identifier, "Bucket policy ID differs from its bucket.")
+            entry["bucket"] = identifier
+        if resource["type"] == "aws_lambda_permission":
+            for key in ("function_name", "statement_id"):
+                require(isinstance(attributes.get(key), str) and bool(attributes[key]), "Lambda permission identity is incomplete.")
+                entry[key] = attributes[key]
+            require(attributes["statement_id"] == identifier, "Lambda permission ID differs from its statement ID.")
+            qualifier = attributes.get("qualifier")
+            require(qualifier is None or isinstance(qualifier, str), "Lambda permission qualifier is invalid.")
+            entry["qualifier"] = qualifier
+        identity = (resource["type"], entry.get("function_name"), entry.get("qualifier") or None, identifier)
+        require(identity not in seen_ids, "Multiple bindings identify the same remote object.")
+        seen_ids.add(identity)
+        (removal if relative in POLICIES else retained).append(entry)
+    optional = {"module.storage.aws_s3_bucket_policy.brainstore", "module.services[0].aws_lambda_permission.allow_quarantine_pruner_eventbridge"}
+    present = {entry["address"] for entry in removal}
+    require(all(base + address + "[0]" in present for address in POLICIES - optional),
+            "The standalone policy inventory is incomplete for the selected deployment.")
+    required_parents = {
+        "module.storage.aws_s3_bucket.brainstore": "module.storage.aws_s3_bucket_policy.brainstore",
+        "module.services[0].aws_lambda_function.quarantine_pruner": "module.services[0].aws_lambda_permission.allow_quarantine_pruner_eventbridge",
+        "module.main_vpc[0].aws_vpc.vpc": "module.main_vpc[0].aws_vpc_endpoint.s3",
+        "module.quarantine_vpc[0].aws_vpc.vpc": "module.quarantine_vpc[0].aws_vpc_endpoint.s3",
+        "module.kms[0].aws_kms_alias.braintrust": "module.kms[0].aws_kms_key.braintrust",
+    }
+    for parent, policy in required_parents.items():
+        if resources.get(base + parent, {}).get("instances"):
+            require(bool(resources.get(base + policy, {}).get("instances")),
+                    "A module-owned resource is missing its required policy binding or inline-policy parent.")
+    return {"lineage": state["lineage"], "serial": state["serial"], "removals": sorted(removal, key=lambda item: item["address"]),
+            "retained_inline_policy_resources": sorted(retained, key=lambda item: item["address"])}
+
+
+def compare_states(before: dict, after: dict, report: dict) -> None:
+    validate_state(after)
+    expected = deepcopy(before)
+    approved = {entry["address"] for entry in report["removals"]}
+    expected["resources"] = [resource for resource in expected["resources"]
+                             if resource_address(resource) + "[0]" not in approved]
+    expected["serial"] += 1
+    # Terraform rewrites resources in address order during state rm. Preserve
+    # empty resource entries, which Terraform 1.17.2 retains, but ignore order.
+    expected["resources"] = {resource_address(resource): resource for resource in expected["resources"]}
+    actual = after | {"resources": validate_state(after)}
+    require(actual == expected, "Post-state differs from the approved removals and one serial increment. Reconcile before proceeding.")
+
+
+def self_test() -> None:
+    marker = {"mode": "managed", "type": "terraform_data", "name": "iam_ownership_mode",
+              "instances": [{"attributes": {"id": "marker", "input": True, "output": True}}]}
+    policies = []
+    for address in sorted(POLICIES):
+        module, kind, name = address.rsplit(".", 2)
+        attributes = {"id": name, "bucket": name} if kind == "aws_s3_bucket_policy" else {
+            "id": "AllowEventBridgeInvoke", "statement_id": "AllowEventBridgeInvoke", "function_name": name, "qualifier": "live"}
+        policies.append({"module": module, "mode": "managed", "type": kind, "name": name,
+                         "instances": [{"index_key": 0, "attributes": attributes}]})
+    before = {"version": 4, "lineage": "synthetic", "serial": 7, "resources": [marker] + policies, "outputs": {}}
+    report = inventory(before, "")
+    after = deepcopy(before)
+    after["resources"] = [deepcopy(marker)]
+    after["serial"] += 1
+    compare_states(before, after, report)
+    partial = deepcopy(before)
+    for resource in partial["resources"]:
+        if resource.get("name") in ("brainstore", "allow_quarantine_pruner_eventbridge"):
+            resource["instances"] = []
+    partial["resources"].append({"module": "module.storage", "mode": "managed", "type": "aws_s3_bucket_policy",
+                                  "name": "sandbox_filesystems", "instances": []})
+    partial_report = inventory(partial, "")
+    require(len(partial_report["removals"]) == 5, "Empty optional resources must not enter the removal list.")
+    partial_after = deepcopy(partial)
+    partial_after["resources"] = list(reversed([resource for resource in partial_after["resources"]
+                                               if not resource["instances"] or resource["type"] == "terraform_data"]))
+    partial_after["serial"] += 1
+    compare_states(partial, partial_after, partial_report)
+    for parent in ("module.services[0].aws_lambda_function.quarantine_pruner", "module.main_vpc[0].aws_vpc.vpc"):
+        incomplete = deepcopy(partial)
+        module, kind, name = parent.rsplit(".", 2)
+        incomplete["resources"].append({"module": module, "mode": "managed", "type": kind, "name": name,
+                                         "instances": [{"attributes": {"id": "synthetic"}}]})
+        try:
+            inventory(incomplete, "")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Accepted a missing required policy binding.")
+    for instance in ({"attributes": {"input": True}, "status": "tainted"},
+                     {"attributes": {"input": True}, "deposed": "old"},
+                     {"attributes": {"input": True}, "index_key": 0}):
+        ambiguous = deepcopy(before)
+        ambiguous["resources"][0]["instances"] = [instance]
+        try:
+            inventory(ambiguous, "")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Accepted a tainted, deposed or indexed marker.")
+    for key, value in (("serial", 7), ("lineage", "other"), ("outputs", {"unexpected": {"value": True}})):
+        changed = deepcopy(after)
+        changed[key] = value
+        try:
+            compare_states(before, changed, report)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"Accepted unexpected {key} change.")
+    for bad in ({}, before | {"resources": [marker] + policies + [policies[0]]}, before | {"version": 3},
+                before | {"resources": [marker]}):
+        try:
+            inventory(bad, "")
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Accepted malformed state.")
+    config = {"bucket": "synthetic", "key": "test"}
+    digest = hashlib.sha256(json.dumps(config, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    metadata = {"backend": {"type": "s3", "config": config}}
+    validate_context(metadata, "test", "s3", digest, "test")
+    try:
+        validate_context(metadata, "wrong", "s3", digest, "test")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Accepted another workspace.")
+    print("State inventory, context validation and exact-delta rejection checks passed.")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--before", type=Path)
+    parser.add_argument("--after", type=Path)
+    parser.add_argument("--module-prefix")
+    parser.add_argument("--working-directory", type=Path)
+    parser.add_argument("--backend-type")
+    parser.add_argument("--backend-config-sha256")
+    parser.add_argument("--workspace")
+    args = parser.parse_args()
+    if args.self_test:
+        self_test()
+        return
+    require(all(getattr(args, key) is not None for key in (
+        "before", "module_prefix", "working_directory", "backend_type", "backend_config_sha256", "workspace")),
+        "Supply a snapshot, explicit module prefix, working directory and reviewed backend/workspace identity.")
+    data_directory = Path(os.environ.get("TF_DATA_DIR", ".terraform"))
+    if not data_directory.is_absolute():
+        data_directory = args.working_directory / data_directory
+    workspace_file = data_directory / "environment"
+    workspace = os.environ.get("TF_WORKSPACE") or (workspace_file.read_text().strip() if workspace_file.exists() else "default")
+    validate_context(read_json(data_directory / "terraform.tfstate"), workspace,
+                     args.backend_type, args.backend_config_sha256, args.workspace)
+    before = read_json(args.before)
+    report = inventory(before, args.module_prefix)
+    if args.after:
+        compare_states(before, read_json(args.after), report)
+    report["postcheck_passed"] = bool(args.after)
+    report["context_verification"] = "Local backend metadata only; snapshot origin requires separate evidence."
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    except (KeyError, TypeError, OSError, AttributeError):
+        raise SystemExit("State validation failed. Check input structure, deployment scope and backend/workspace context. No state was changed.") from None

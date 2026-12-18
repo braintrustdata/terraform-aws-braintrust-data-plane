@@ -4,7 +4,7 @@ resource "aws_kms_key" "braintrust" {
   deletion_window_in_days = 7
   enable_key_rotation     = true
 
-  policy = jsonencode({ # nosemgrep
+  policy = var.manage_key_policy ? jsonencode({ # nosemgrep
     Version = "2012-10-17"
     Statement = concat(
       [
@@ -162,7 +162,7 @@ resource "aws_kms_key" "braintrust" {
       ],
       var.additional_key_policies
     )
-  })
+  }) : null
 
   tags = merge({
     Name                     = "${var.deployment_name}-main"
@@ -239,7 +239,7 @@ resource "terraform_data" "kms_key_freeze" {
     ignore_changes = [input]
 
     postcondition {
-      condition     = try(self.output.policy, local.kms_key_freeze_protected.policy) == local.kms_key_freeze_protected.policy
+      condition     = !var.manage_key_policy || try(self.output.policy, local.kms_key_freeze_protected.policy) == local.kms_key_freeze_protected.policy
       error_message = "enable_kms_key_freeze is on and this plan changes the managed KMS key's policy. The value is not shown because it is long. ${local.kms_key_freeze_recovery}"
     }
 

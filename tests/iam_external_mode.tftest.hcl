@@ -936,6 +936,63 @@ run "repeats_customer_iam_cutover" {
   }
 }
 
+# This plan deliberately still has the source bindings. Never apply it.
+# The plan checker requires only the exact standalone deletions here.
+run "shows_remaining_bindings_before_handoff" {
+  command   = plan
+  state_key = "marked_managed"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "handoff"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+# A separate mock state models the source after standalone bindings have
+# been removed. Never apply the preceding plan to produce this state.
+run "models_source_after_policy_removal" {
+  command   = apply
+  state_key = "handed_off"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "handoff"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+run "keeps_source_clean_after_policy_removal" {
+  command   = plan
+  state_key = "handed_off"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "handoff"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+run "restores_managed_roles_without_reclaiming_policies" {
+  command   = plan
+  state_key = "handed_off"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "handoff_rollback"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  assert {
+    condition     = output.quarantine_function_role_arn == module.iam.quarantine_function_role_arn && terraform_data.iam_ownership_mode.output
+    error_message = "Rollback after handoff must restore the managed role and preserve the ownership marker."
+  }
+}
+
 run "restores_managed_consumers_on_validate" {
   command   = plan
   state_key = "marked_managed"
