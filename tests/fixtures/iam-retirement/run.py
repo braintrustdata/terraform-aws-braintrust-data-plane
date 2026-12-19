@@ -31,15 +31,30 @@ class FakeAWS(BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
-        action = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode()).get("Action", [""])[0]
+        request = parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
+        action = request.get("Action", [""])[0]
         self.server.actions.append(action)
         if action == "GetCallerIdentity":
             body = f"<GetCallerIdentityResult><Arn>arn:aws:iam::{ACCOUNT}:user/offline</Arn><UserId>offline</UserId><Account>{ACCOUNT}</Account></GetCallerIdentityResult>"
-        elif action == "GetRole":
+        elif action in ("GetRole", "GetInstanceProfile"):
+            name = request["RoleName" if action == "GetRole" else "InstanceProfileName"][0]
+            role_id = {"customer-api": "AROAOFFLINECUSTOMER123", "customer-brainstore": "AROAOFFLINEBRAINSTORE"}[name]
             tags = {"BraintrustIAMOwner": "customer", "BraintrustDeploymentName": DEPLOYMENT, "BraintrustIAMDeploymentRegion": REGION}
             tag_xml = "".join(f"<member><Key>{key}</Key><Value>{value}</Value></member>" for key, value in tags.items())
             policy = quote('{"Version":"2012-10-17","Statement":[]}', safe="")
-            body = f"<GetRoleResult><Role><Path>/</Path><RoleName>customer-api</RoleName><RoleId>AROAOFFLINECUSTOMER123</RoleId><Arn>arn:aws:iam::{ACCOUNT}:role/customer-api</Arn><CreateDate>2026-01-01T00:00:00Z</CreateDate><AssumeRolePolicyDocument>{policy}</AssumeRolePolicyDocument><MaxSessionDuration>3600</MaxSessionDuration><Tags>{tag_xml}</Tags></Role></GetRoleResult>"
+            role = (f"<Path>/</Path><RoleName>{name}</RoleName><RoleId>{role_id}</RoleId>"
+                    f"<Arn>arn:aws:iam::{ACCOUNT}:role/{name}</Arn><CreateDate>2026-01-01T00:00:00Z</CreateDate>"
+                    f"<AssumeRolePolicyDocument>{policy}</AssumeRolePolicyDocument>"
+                    f"<MaxSessionDuration>3600</MaxSessionDuration><Tags>{tag_xml}</Tags>")
+            if action == "GetRole":
+                body = f"<GetRoleResult><Role>{role}</Role></GetRoleResult>"
+            else:
+                body = ("<GetInstanceProfileResult><InstanceProfile><Path>/</Path>"
+                        f"<InstanceProfileName>{name}</InstanceProfileName>"
+                        "<InstanceProfileId>AIPAOFFLINEBRAINSTORE</InstanceProfileId>"
+                        f"<Arn>arn:aws:iam::{ACCOUNT}:instance-profile/{name}</Arn>"
+                        "<CreateDate>2026-01-01T00:00:00Z</CreateDate>"
+                        f"<Roles><member>{role}</member></Roles></InstanceProfile></GetInstanceProfileResult>")
         elif action in ("ListRolePolicies", "ListAttachedRolePolicies", "ListRoleTags"):
             body = f"<{action}Result><IsTruncated>false</IsTruncated></{action}Result>"
         else:
@@ -66,10 +81,16 @@ def initial_state() -> dict:
                              ("aws_caller_identity", {"id": ACCOUNT, "account_id": ACCOUNT, "arn": f"arn:aws:iam::{ACCOUNT}:user/offline", "user_id": "offline"})):
         resources.append({"mode": "data", "type": kind, "name": "current", "provider": PROVIDER,
                           "instances": [{"schema_version": 0, "attributes": attributes, "sensitive_attributes": []}]})
-    resources.append({"module": "module.iam", "mode": "managed", "type": "aws_iam_role", "name": "api_handler", "provider": PROVIDER,
-                      "instances": [{"index_key": 0, "schema_version": 0, "attributes": {
-                          "id": "legacy-api", "name": "legacy-api", "arn": f"arn:aws:iam::{ACCOUNT}:role/legacy-api",
-                          "tags": {"BraintrustIAMOwner": "braintrust", "BraintrustDeploymentName": DEPLOYMENT}}, "sensitive_attributes": []}]})
+    for kind, name, legacy_name in (("aws_iam_role", "api_handler", "legacy-api"),
+                                    ("aws_iam_role", "brainstore", "legacy-brainstore"),
+                                    ("aws_iam_instance_profile", "brainstore", "legacy-brainstore")):
+        path = "role" if kind == "aws_iam_role" else "instance-profile"
+        attributes = {
+            "id": legacy_name, "name": legacy_name, "arn": f"arn:aws:iam::{ACCOUNT}:{path}/{legacy_name}",
+            "tags": {"BraintrustIAMOwner": "braintrust", "BraintrustDeploymentName": DEPLOYMENT},
+        }
+        resources.append({"module": "module.iam", "mode": "managed", "type": kind, "name": name, "provider": PROVIDER,
+                          "instances": [{"index_key": 0, "schema_version": 0, "attributes": attributes, "sensitive_attributes": []}]})
     return {"version": 4, "terraform_version": "1.17.2", "lineage": "00000000-0000-0000-0000-000000000001", "serial": 8,
             "outputs": {}, "resources": resources, "check_results": None}
 

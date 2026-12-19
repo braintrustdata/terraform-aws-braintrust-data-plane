@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import runpy
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -20,18 +21,37 @@ checker = runpy.run_path(str(ROOT / "scripts/check-iam-migration-state"))
 fixture = runpy.run_path(str(ROOT / "tests/fixtures/iam-retirement/run.py"))
 
 
-class MigrationTests(unittest.TestCase):
-    def test_retires_only_verified_legacy_iam(self):
+class RetirementTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
         with TemporaryDirectory() as directory:
             plan_path, state_path = fixture["build_retirement_fixture"](Path(directory), ROOT)
             plan, state = json.loads(plan_path.read_bytes()), json.loads(state_path.read_bytes())
         context = {"account_id": fixture["ACCOUNT"], "region": fixture["REGION"], "deployment_name": fixture["DEPLOYMENT"]}
         role = {"arn": f"arn:aws:iam::{fixture['ACCOUNT']}:role/customer-api", "unique_id": "AROAOFFLINECUSTOMER123"}
-        iam = {"identities": {"role.api_handler": role}, "permissions_sha256": "a" * 64}
+        brainstore = {"arn": f"arn:aws:iam::{fixture['ACCOUNT']}:role/customer-brainstore", "unique_id": "AROAOFFLINEBRAINSTORE"}
+        profile = {"arn": f"arn:aws:iam::{fixture['ACCOUNT']}:instance-profile/customer-brainstore",
+                   "unique_id": "AIPAOFFLINEBRAINSTORE", "role_id": brainstore["unique_id"]}
+        iam = {"identities": {"role.api_handler": role, "role.brainstore": brainstore, "instance_profile.brainstore": profile},
+               "permissions_sha256": "a" * 64}
         source = {key: state[key] for key in ("lineage", "serial")}
         evidence = {"workflow_id": "test", "context": context, "source": source, "plan_sha256": "digest",
                     "cutover_succeeded": True, "runtime_verified": True, "policies_adopted": True, "cleanup_verified": True,
                     "cutover_iam": iam, "current_iam": iam}
+        cls.plan, cls.state, cls.evidence = plan, state, evidence
+
+    def test_retirement_rejects_a_recreated_instance_profile(self):
+        plan = deepcopy(self.plan)
+        prior = checker["planned_resources"](plan["prior_state"]["values"]["root_module"])
+        profile = prior["module.iam.data.aws_iam_instance_profile.external[0]"]["values"]
+        self.assertEqual(profile["id"], "AIPAOFFLINEBRAINSTORE")
+        profile["id"] = "AIPAOFFLINEREPLACEMENT"
+        with self.assertRaisesRegex(ValueError, "Customer InstanceProfileId changed"):
+            checker["check_retirement"](plan, self.evidence, self.state, "", self.evidence["context"], "digest")
+
+    def test_retires_only_verified_legacy_iam(self):
+        plan, state, evidence = self.plan, self.state, self.evidence
+        context, iam, source = evidence["context"], evidence["cutover_iam"], evidence["source"]
         check = checker["check_retirement"]
         check(plan, evidence, state, "", context, "digest")
         changed_permissions = iam | {"permissions_sha256": "b" * 64}
@@ -44,7 +64,8 @@ class MigrationTests(unittest.TestCase):
                     {"after_sha256": "c" * 64}, {"context": {}}, {"identities": {}}):
             with self.subTest(cleanup=bad), self.assertRaises(ValueError):
                 check(plan, cleaned_evidence | {"cleanup_receipt": cleanup | bad}, state, "", context, "digest")
-        recreated = iam | {"identities": {"role.api_handler": role | {"unique_id": "replacement"}}}
+        role = iam["identities"]["role.api_handler"]
+        recreated = iam | {"identities": iam["identities"] | {"role.api_handler": role | {"unique_id": "replacement"}}}
         for change in ({"cleanup_verified": False}, {"plan_sha256": "other"}, {"current_iam": recreated},
                        {"current_iam": iam | {"permissions_sha256": "b" * 64}},
                        {"cutover_iam": recreated, "current_iam": recreated}):
@@ -70,6 +91,8 @@ class MigrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 reconcile(state, bad, {"reconciliation": receipt}, "", "a", "b")
 
+
+class MigrationTests(unittest.TestCase):
     def check_drift(self, drift, *, retiring, prefix="module.stack[0]"):
         state = fixture["initial_state"]()
         markers = []
@@ -159,7 +182,7 @@ class MigrationTests(unittest.TestCase):
                 with self.subTest(address=address, change=change), self.assertRaises(ValueError):
                     check({"resource_changes": nested + [parent]}, prefix)
 
-    def test_removes_only_reviewed_policy_bindings(self):
+    def removal_state(self):
         before = fixture["initial_state"]()
         for address in sorted(checker["POLICIES"]):
             module, kind, name = address.rsplit(".", 2)
@@ -170,6 +193,10 @@ class MigrationTests(unittest.TestCase):
             module, kind, name = address.rsplit(".", 2)
             before["resources"].append({"module": module, "mode": "managed", "type": kind, "name": name, "provider": fixture["PROVIDER"],
                                         "instances": [{"schema_version": 0, "attributes": {"id": f"inline-{index}"}, "sensitive_attributes": []}]})
+        return before
+
+    def test_removes_only_reviewed_policy_bindings(self):
+        before = self.removal_state()
         inventory = checker["inventory"]
         environment = {key: value for key, value in os.environ.items() if not key.startswith(("TF_", "AWS_"))}
         with TemporaryDirectory() as directory:
@@ -191,7 +218,7 @@ class MigrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inventory(bad, "")
         for resource in before["resources"]:
-            if resource["name"] in ("brainstore", "allow_quarantine_pruner_eventbridge"):
+            if resource["type"] in ("aws_s3_bucket_policy", "aws_lambda_permission") and resource["name"] in ("brainstore", "allow_quarantine_pruner_eventbridge"):
                 resource["instances"] = []
         self.assertEqual(len(inventory(before, "")["removals"]), 5)
         for parent in ("module.services[0].aws_lambda_function.quarantine_pruner", "module.main_vpc[0].aws_vpc.vpc"):
@@ -207,8 +234,58 @@ class MigrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inventory(bad, "")
 
+    def test_verifies_two_removals_against_the_original_inventory(self):
+        before = self.removal_state()
+        report = checker["inventory"](before, "")
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "terraform.tfstate").write_text(json.dumps(before))
+            env = {key: value for key, value in os.environ.items() if not key.startswith(("TF_", "AWS_"))}
+
+            def terraform(*args):
+                return subprocess.run(["terraform", "state", *args], cwd=root, env=env,
+                                      capture_output=True, check=True).stdout
+
+            (root / "before.tfstate").write_bytes(terraform("pull"))
+            addresses = [item["address"] for item in report["removals"]]
+            terraform("rm", *addresses[:-1])
+            (root / "partial.tfstate").write_bytes(terraform("pull"))
+            terraform("rm", addresses[-1])
+            (root / "after.tfstate").write_bytes(terraform("pull"))
+            (root / ".terraform").mkdir(exist_ok=True)
+            (root / ".terraform/terraform.tfstate").write_text(json.dumps({"backend": {"type": "local", "config": {}}}))
+            result = subprocess.run([
+                sys.executable, ROOT / "scripts/check-iam-migration-state",
+                "--before", "before.tfstate", "--after", "partial.tfstate", "--after", "after.tfstate",
+                "--module-prefix", "", "--working-directory", ".", "--backend-type", "local",
+                "--backend-config-sha256", hashlib.sha256(b"{}").hexdigest(), "--workspace", "default",
+            ], cwd=root, env=env, capture_output=True, check=True)
+            self.assertTrue(json.loads(result.stdout)["postcheck_passed"])
+
+    def test_rejects_incomplete_repeated_or_unrelated_removal_steps(self):
+        before = self.removal_state()
+        report = checker["inventory"](before, "")
+        policies = [r for r in before["resources"] if r["type"] in ("aws_s3_bucket_policy", "aws_lambda_permission")]
+        retained = [r for r in before["resources"] if r not in policies]
+        partial = before | {"serial": before["serial"] + 1, "resources": retained + policies[:1]}
+        after = partial | {"serial": partial["serial"] + 1, "resources": retained}
+        edited = deepcopy(partial)
+        edited["resources"][0]["instances"][0]["attributes"]["id"] = "different"
+        for case, intermediate, final in (
+            ("unapproved removal", partial | {"resources": retained[1:] + policies[:1]}, after),
+            ("serial jump", partial | {"serial": partial["serial"] + 1}, after),
+            ("changed retained attribute", edited, after),
+            ("different lineage", partial | {"lineage": "other"}, after),
+            ("repeated removal", partial, partial | {"serial": after["serial"]}),
+            ("reintroduced binding", partial, after | {"resources": retained + policies[1:2]}),
+            ("missing snapshot", None, after),
+            ("unfinished removal", None, partial),
+        ):
+            with self.subTest(case=case), self.assertRaises(ValueError):
+                checker["compare_states"](before, final, report, intermediates=[] if intermediate is None else [intermediate])
+
     def test_removal_accepts_reordered_checks_and_objects_but_rejects_other_differences(self):
-        before = fixture["initial_state"]()
+        before = self.removal_state()
         first = {"object_addr": "aws_iam_role.worker[0]", "status": "pass"}
         second = {"object_addr": "aws_iam_role.worker[1]", "status": "pass"}
         roles = {"object_kind": "resource", "config_addr": "aws_iam_role.worker",
@@ -218,7 +295,8 @@ class MigrationTests(unittest.TestCase):
         before["outputs"] = {"order": {"value": ["a", "b"], "type": ["list", "string"]}}
         reversed_roles = roles | {"objects": [second, first]}
         after = before | {"serial": before["serial"] + 1, "check_results": [pending, reversed_roles]}
-        report = {"removals": []}
+        report = checker["inventory"](before, "")
+        after["resources"] = [r for r in before["resources"] if r["type"] not in ("aws_s3_bucket_policy", "aws_lambda_permission")]
         compare = checker["compare_states"]
         compare(before, after, report)
 

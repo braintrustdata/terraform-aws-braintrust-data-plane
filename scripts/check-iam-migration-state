@@ -7,7 +7,13 @@
 
 Supply --before, an explicit --module-prefix (use "" for the root deployment),
 and the expected initialized backend type, canonical backend-config SHA-256 and
-workspace. --after checks one state-removal operation against that inventory.
+workspace. Pass --after once per state removal, in chronological order. If
+the first removal was partial, keep the original --before and supply every
+snapshot, e.g. --after partial.tfstate --after after.tfstate. Each step must
+remove at least one remaining reviewed binding, increment the serial by one
+and change nothing else. Together the steps must remove the entire inventory
+of standalone bindings. The final --after supplies the handoff state and the
+exact bytes for after_sha256 and any retirement reconciliation.
 The digest hashes json.dumps(backend.config, sort_keys=True, separators=(",", ":")).
 Backend checks use local initialization metadata, which cannot establish the
 origin of a snapshot. Use terraform state pull with the same Terraform version
@@ -76,6 +82,7 @@ and rejects source-owned IAM/policy writers while allowing other changes.
 
 import argparse
 import hashlib
+from itertools import chain
 import json
 import os
 from pathlib import Path
@@ -242,14 +249,21 @@ def state_for_comparison(state: dict) -> dict:
     return view
 
 
-def compare_states(before: dict, after: dict, report: dict) -> None:
+def compare_states(before: dict, after: dict, report: dict, *, intermediates=()) -> None:
     expected = state_for_comparison(before)
-    actual = state_for_comparison(after)
-    approved = {entry["address"] for entry in report["removals"]}
-    expected["resources"] = {address: resource for address, resource in expected["resources"].items()
-                             if address + "[0]" not in approved}
-    expected["serial"] += 1
-    require(actual == expected, "Post-state differs from the approved removals and one serial increment. Reconcile before proceeding.")
+    remaining = {entry["address"] for entry in report["removals"]}
+    for step, snapshot in enumerate(chain(intermediates, (after,)), start=1):
+        actual = state_for_comparison(snapshot)
+        removed = expected["resources"].keys() - actual["resources"].keys()
+        # Inventory requires exactly one instance, indexed at zero, per binding.
+        addresses = {address + "[0]" for address in removed}
+        require(addresses and addresses <= remaining, f"Removal {step} must remove only remaining approved bindings.")
+        for address in removed:
+            del expected["resources"][address]
+        expected["serial"] += 1
+        require(actual == expected, f"Removal {step} changed more than the bindings and one serial increment.")
+        remaining -= addresses
+    require(not remaining, "Removal is incomplete. Supply every --after snapshot in order, including the final removal.")
 
 
 def planned_resources(module: dict) -> dict[str, dict]:
@@ -439,6 +453,7 @@ def check_retirement(plan: dict, evidence: dict, state: dict, prefix: str, conte
         if resource["type"] == "aws_iam_role":
             require(resource["values"]["unique_id"] == identity["unique_id"], "Customer RoleId changed.")
         else:
+            require(resource["values"].get("id") == identity["unique_id"], "Customer InstanceProfileId changed.")
             require(resource["values"]["role_id"] == identity["role_id"] == identities["role.brainstore"]["unique_id"],
                     "Brainstore instance profile membership changed.")
         selected[key] = arn
@@ -501,7 +516,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--handoff-plan", type=Path)
     parser.add_argument("--before", type=Path)
-    parser.add_argument("--after", type=Path)
+    parser.add_argument("--after", type=Path, action="append", help="Snapshot after each removal, in chronological order.")
     parser.add_argument("--module-prefix")
     parser.add_argument("--working-directory", type=Path)
     parser.add_argument("--backend-type")
@@ -536,9 +551,9 @@ def main() -> None:
     before = read_json(args.before)
     report = inventory(before, args.module_prefix)
     if args.after:
-        after_bytes = args.after.read_bytes()
+        after_bytes = args.after[-1].read_bytes()
         after = json.loads(after_bytes)
-        compare_states(before, after, report)
+        compare_states(before, after, report, intermediates=map(read_json, args.after[:-1]))
     if args.handoff_plan:
         require(args.after, "Handoff requires the verified post-removal state.")
         handoff = args.handoff_plan.read_bytes()
