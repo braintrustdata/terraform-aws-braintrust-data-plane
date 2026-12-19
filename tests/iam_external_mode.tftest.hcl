@@ -735,7 +735,7 @@ run "reports_only_ownership_failure_for_braintrust_role" {
   expect_failures = [data.aws_iam_role.external["api_handler"]]
 }
 
-# The standalone call in MIGRATION_V8.md sets every shared feature gate, and the
+# The standalone call in docs/customer-managed-iam.md sets every shared feature gate, and the
 # external IAM example sets the same values. Both hash like a root external call on
 # the root defaults with the same supplied VPC, which is the hash that this file's
 # lookups carry.
