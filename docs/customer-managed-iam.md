@@ -208,7 +208,7 @@ The order matters. With `iam_migration_phase = "handoff"`, the module drops the 
    module.braintrust-data-plane.module.services[0].aws_lambda_permission.allow_quarantine_pruner_eventbridge[0]
    ```
 
-   Right before you run it for real, check that `terraform state pull | jq '.lineage, .serial'` still shows the values you noted. Then run the same command without `-dry-run`. The helper expects the state to differ by these removals and exactly one serial increment, so don't split it into one command per address.
+   Right before you run it for real, check that `terraform state pull | jq '.lineage, .serial'` still shows the values you noted. Then run the same command without `-dry-run`. Remove everything in one command, not one command per address. The helper can check a removal split across several commands only when it has a snapshot from after each one, which the recovery steps below take care of.
 
    **Note** - Never remove the KMS key or the S3 endpoints. They're the resources themselves, not their policies, and the data plane keeps managing them.
 
@@ -261,20 +261,45 @@ The order matters. With `iam_migration_phase = "handoff"`, the module drops the 
 1. After the import, read each policy back and compare it with the copy. Plan both configurations. Security's plan and the data-plane plan must both show no changes.
 1. Unlock the pipeline. Later data-plane deployments keep `iam_migration_phase = "handoff"`, and their plans no longer touch the policies.
 
-If `terraform state rm` fails, the post-check fails, or you aren't sure what happened, keep the writers paused. Don't plan, apply or push state. Pull the current state and compare it with `before.tfstate` offline. The comparison sorts resources, because Terraform can reorder them.
+If `terraform state rm` fails, the post-check fails, or you aren't sure what happened, keep the writers paused. Don't plan, apply or push state. Pull the current state and compare it offline with the last snapshot you trust. That's `before.tfstate`, or the latest `partial-<n>.tfstate` if you're already finishing a partial removal. The comparison sorts resources and check results, because Terraform can reorder both on every state pull.
 
 ```bash
+last=before.tfstate   # or the latest partial-<n>.tfstate
 terraform state pull > recovery.tfstate
-jq '.lineage, .serial' before.tfstate recovery.tfstate
-normalize='del(.serial) | .resources |= sort_by(.module // "", .mode, .type, .name)'
-diff <(jq -S "$normalize" before.tfstate) <(jq -S "$normalize" recovery.tfstate)
+jq '.lineage, .serial' "$last" recovery.tfstate
+normalize='del(.serial) | .resources |= sort_by(.module // "", .mode, .type, .name) | .check_results |= (if . == null then . else map(if .objects == null then . else .objects |= sort_by(.object_addr) end) | sort_by(.object_kind, .config_addr) end)'
+diff <(jq -S "$normalize" "$last") <(jq -S "$normalize" recovery.tfstate)
 ```
 
 The snapshots and the diff can contain secrets, so handle them like the state itself. Have a reviewer read every difference. `terraform state rm` changes only the state, never the live policies.
 
 - **Same lineage and serial, and no differences.** The removal didn't write state. Start this step over from the dry run.
-- **Same lineage, serial exactly one higher, and every difference is a removed instance of an address in `removals`.** If every address in `removals` is gone, use this snapshot as the post-removal state: copy `recovery.tfstate` to `after.tfstate`, make a fresh handoff plan, run the check from the step above, and only continue if it passes. If only some are gone, stop and contact Braintrust before going further. The helper doesn't support resuming a partial removal yet, because it accepts exactly one serial increment.
+- **Same lineage, serial exactly one higher, and every difference is a removed instance of an address in `removals`.** If every address in `removals` is now gone, use this snapshot as the post-removal state: copy `recovery.tfstate` to `after.tfstate`, make a fresh handoff plan, run the check from the step above with every snapshot as described below, and only continue if it passes. If some are still in state, finish the removal as described below.
 - **Anything else,** such as a different lineage, a serial more than one higher, or any other difference. Something else wrote the state. Reconcile each change with a reviewer before going on.
+
+To finish a partial removal, keep every partial snapshot under its own name, in order, and remove the addresses that are still in state. Keep the original `before.tfstate` and the report. The first partial snapshot is `partial-1.tfstate`. If the next attempt is partial too, its snapshot becomes `partial-2.tfstate`, and so on.
+
+```bash
+latest=partial-1.tfstate   # partial-2.tfstate for a second partial attempt, and so on
+mv recovery.tfstate "$latest"
+jq -r '.removals[].address' handoff-report.json \
+  | grep -Fx -f <(jq -r '.resources[] | select(.mode == "managed" and (.instances | length) > 0) | ((.module // "") | if . == "" then "" else . + "." end) + .type + "." + .name + "[0]"' "$latest") \
+  > remaining.txt
+xargs terraform state rm -dry-run < remaining.txt
+```
+
+The dry run must print `Would remove` once for every line in `remaining.txt`, and nothing else. Check the lineage and serial again, then run it without `-dry-run`, pull the result and make a fresh handoff plan.
+
+```bash
+xargs terraform state rm < remaining.txt
+terraform state pull > after.tfstate
+terraform plan -out=handoff.tfplan
+terraform show -json handoff.tfplan > handoff.json
+```
+
+If that removal is partial as well, go back to the comparison above with the latest partial snapshot as `last`. Otherwise, run the check from the step above with every snapshot, in the order they were taken. Pass `--after partial-1.tfstate --after after.tfstate` (with each `partial-<n>.tfstate` in between) instead of the single `--after`. The helper checks each removal against the original inventory. Each one has to remove at least one reviewed binding that's still in state, change nothing else and bump the serial by exactly one, and together they have to remove every binding in `removals`. Only continue if it passes.
+
+From here on, the handoff check and the retirement check in step 5 take the same `--after` list in the same order. The `--retired-plan` check after retirement doesn't take `--after` at all. Keep all the snapshots. The last one, `after.tfstate`, is the post-removal state, and it's the file whose SHA-256 goes in the retirement evidence.
 
 Don't compare with `terraform state list -state=…`. With a remote backend Terraform ignores `-state` and reads the remote state for both sides. Don't push `before.tfstate` back with `terraform state push -force` either. A forced push skips Terraform's lineage and serial checks, so it can overwrite a change that another writer made, or reuse a serial.
 
@@ -337,7 +362,7 @@ terraform show -json retire.tfplan > retire.json
 
 The plan deletes every role, policy, attachment and instance profile under `module.iam`, including `<deployment_name>-DefaultRole`, which security doesn't create. It also creates `terraform_data.external_iam_requirements[0]` with the value `retired`. Everything else is unchanged, because workloads already use the customer roles.
 
-The retirement check binds that plan to evidence from your deployment workflow. The workflow writes the evidence after it has verified everything above and saved `retire.json`, because the evidence includes that file's SHA-256. Someone approves the evidence file's SHA-256 separately. The helper can't check live AWS facts itself. It checks that the evidence, the plan and the state agree.
+The retirement check binds that plan to evidence from your deployment workflow. The workflow writes the evidence after it has verified everything above and saved `retire.json`, because the evidence includes that file's SHA-256. Someone approves the evidence file's SHA-256 separately. The helper can't check live AWS facts itself. It checks that the evidence, the plan and the state agree. If the state removal in step 4 took more than one command, replace `--after after.tfstate` below with the same `--after` list, in the same order, that passed in step 4.
 
 ```bash
 ./check-iam-migration-state \
