@@ -168,6 +168,90 @@ run "creates_every_role_with_its_released_name" {
   }
 }
 
+# Security keeps the deployment name so policy scopes still match the stack.
+# Separate mock states don't enforce IAM name uniqueness across the two calls.
+run "plans_customer_iam_alongside_the_managed_deployment" {
+  command   = plan
+  state_key = "customer"
+  module { source = "./modules/iam" }
+
+  variables {
+    iam_owner                           = "customer"
+    created_resources                   = {}
+    brainstore_asg_names                = []
+    brainstore_deployment_log_group_arn = null
+    enable_quarantine_vpc               = true
+    enable_quarantine_pruner            = true
+    existing_quarantine_vpc_id          = "vpc-87654321"
+
+    override_iam_names = merge(
+      { for key, name in run.creates_every_role_with_its_released_name.role_names :
+        "role.${key}" => { name = "security-${name}" } if key != "default"
+      },
+      {
+        "instance_profile.brainstore"   = { name = "security-brainstore-profile" }
+        "policy.api_handler"            = { name = "security-api-policy" }
+        "policy.api_handler_quarantine" = { name = "security-quarantine-policy" }
+      }
+    )
+  }
+
+  override_resource {
+    target          = aws_iam_role.quarantine_function[0]
+    override_during = plan
+    values          = { arn = "arn:aws:iam::123456789012:role/security-bt-test-QuarantineFunctionRole" }
+  }
+
+  assert {
+    condition = length(aws_iam_role.default) == 0 && alltrue([
+      for key, role in {
+        api_handler                  = aws_iam_role.api_handler[0]
+        api_ecs_task_execution       = aws_iam_role.api_ecs_task_execution[0]
+        gateway_task                 = aws_iam_role.gateway_task[0]
+        gateway_task_execution       = aws_iam_role.gateway_task_execution[0]
+        brainstore                   = aws_iam_role.brainstore[0]
+        brainstore_deployment_waiter = aws_iam_role.brainstore_deployment_waiter[0]
+        db_monitoring                = aws_iam_role.db_monitoring[0]
+        migrate_database             = aws_iam_role.migrate_database[0]
+        quarantine_function          = aws_iam_role.quarantine_function[0]
+        quarantine_warmup            = aws_iam_role.quarantine_warmup[0]
+        automation_cron              = aws_iam_role.automation_cron[0]
+        automation_cron_schedule     = aws_iam_role.automation_cron_schedule[0]
+        billing_cron                 = aws_iam_role.billing_cron[0]
+        billing_cron_schedule        = aws_iam_role.billing_cron_schedule[0]
+        catchup_etl                  = aws_iam_role.catchup_etl[0]
+        catchup_etl_schedule         = aws_iam_role.catchup_etl_schedule[0]
+        quarantine_pruner            = aws_iam_role.quarantine_pruner[0]
+        quarantine_pruner_schedule   = aws_iam_role.quarantine_pruner_schedule[0]
+      } : role.name == var.override_iam_names["role.${key}"].name && role.tags.BraintrustIAMOwner == "customer"
+    ])
+    error_message = "Every workload needs a separately named customer role. Only the managed stack creates the default role."
+  }
+
+  assert {
+    condition = (
+      aws_iam_instance_profile.brainstore[0].name == "security-brainstore-profile"
+      && aws_iam_instance_profile.brainstore[0].tags.BraintrustIAMOwner == "customer"
+      && aws_iam_instance_profile.brainstore[0].role == aws_iam_role.brainstore[0].name
+      && aws_iam_policy.api_handler[0].name == "security-api-policy"
+      && aws_iam_policy.api_handler_quarantine[0].name == "security-quarantine-policy"
+      && aws_iam_policy.api_handler[0].tags.BraintrustIAMOwner == "customer"
+      && aws_iam_policy.api_handler_quarantine[0].tags.BraintrustIAMOwner == "customer"
+      && aws_iam_role_policy_attachment.api_handler[0].role == aws_iam_role.api_handler[0].name
+      && aws_iam_role_policy_attachment.api_handler_quarantine[0].role == aws_iam_role.api_handler[0].name
+    )
+    error_message = "The customer profile and policies must use distinct names and reference the customer Brainstore and API roles."
+  }
+
+  assert {
+    condition = alltrue([
+      for policy in [aws_iam_policy.api_handler_quarantine[0].policy, aws_iam_role_policy.quarantine_warmup[0].policy] :
+      one([for statement in jsondecode(policy).Statement : statement.Resource if statement.Action == "iam:PassRole"]) == aws_iam_role.quarantine_function[0].arn
+    ])
+    error_message = "The API and warmup policies must pass only the customer quarantine role."
+  }
+}
+
 run "trusts_only_the_service_that_runs_each_role" {
   command = plan
   module { source = "./modules/iam" }

@@ -124,6 +124,33 @@ run "rejects_key_policy_change_when_frozen" {
   expect_failures = [terraform_data.kms_key_freeze]
 }
 
+run "preserves_the_frozen_key_during_policy_handoff" {
+  command = plan
+  module { source = "./modules/kms" }
+  variables {
+    deployment_name       = "bt-test"
+    enable_kms_key_freeze = true
+    manage_key_policy     = false
+  }
+
+  assert {
+    condition     = terraform_data.kms_key_freeze[0].output.key_id == aws_kms_key.braintrust.key_id
+    error_message = "Policy handoff must retain the frozen key identity."
+  }
+}
+
+run "protects_frozen_tags_after_policy_handoff" {
+  command = plan
+  module { source = "./modules/kms" }
+  variables {
+    deployment_name       = "bt-test"
+    enable_kms_key_freeze = true
+    manage_key_policy     = false
+    custom_tags           = { Team = "security" }
+  }
+  expect_failures = [terraform_data.kms_key_freeze]
+}
+
 run "rejects_tag_change_when_frozen" {
   command = plan
   module { source = "./modules/kms" }

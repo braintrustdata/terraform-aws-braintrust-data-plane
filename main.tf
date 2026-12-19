@@ -4,6 +4,7 @@ module "kms" {
 
   deployment_name         = var.deployment_name
   additional_key_policies = var.additional_kms_key_policies
+  manage_key_policy       = local.manage_inline_policies
   enable_kms_key_freeze   = var.enable_kms_key_freeze
   custom_tags             = local.all_custom_tags
 }
@@ -17,6 +18,15 @@ module "loop_runtime_sandbox_ca_key" {
 }
 
 locals {
+  # After retirement module.iam itself looks up the same customer identities.
+  iam_retired    = var.iam_migration_phase == "retired"
+  iam_cutover    = var.iam_migration_phase == "cutover" || var.iam_migration_phase == "handoff"
+  policy_handoff = var.iam_migration_phase == "handoff" || var.iam_migration_phase == "handoff_rollback" || local.iam_retired
+  # Omit inline policies at cutover. Standalone bindings stay until their
+  # reviewed state removal, including when the rollout must be reversed.
+  manage_inline_policies     = !local.iam_cutover && !local.policy_handoff
+  manage_standalone_policies = var.create_iam && !local.policy_handoff
+
   # AWS Partner Network (APN) resource tag identifying Braintrust as the partner
   # for every resource this module deploys. This lets AWS provide and route
   # support and billing questions related to the deployment. It is applied to
@@ -103,6 +113,11 @@ locals {
     var.create_database
     ? module.database.postgres_database_port
     : var.existing_postgres_connection.port
+  )
+  iam_database_credentials_secret_arn = (
+    var.create_database
+    ? try(var.postgres_connection_override.credentials_secret_arn, null)
+    : try(var.existing_postgres_connection.credentials_secret_arn, null)
   )
   database_credentials_kms_key_arn = var.create_database ? null : var.existing_postgres_connection.credentials_kms_key_arn
   database_url_override_suffix = substr(sha1(join("|", concat(
@@ -334,6 +349,7 @@ module "main_vpc" {
   create_ssm_vpc_endpoints             = var.create_ssm_vpc_endpoints
   enable_brainstore_ec2_ssm            = var.enable_brainstore_ec2_ssm
   s3_vpc_endpoint_resource_org_ids     = var.s3_vpc_endpoint_resource_org_ids
+  manage_s3_vpc_endpoint_policy        = local.manage_inline_policies
   s3_vpc_endpoint_resource_account_ids = var.s3_vpc_endpoint_resource_account_ids
   custom_tags                          = local.all_custom_tags
   permissions_boundary_arn             = var.permissions_boundary_arn
@@ -358,6 +374,7 @@ module "quarantine_vpc" {
   private_subnet_3_cidr                = cidrsubnet(var.quarantine_vpc_cidr, 3, 3)
   private_subnet_3_az                  = local.quarantine_private_subnet_3_az
   s3_vpc_endpoint_resource_org_ids     = var.s3_vpc_endpoint_resource_org_ids
+  manage_s3_vpc_endpoint_policy        = local.manage_inline_policies
   s3_vpc_endpoint_resource_account_ids = var.s3_vpc_endpoint_resource_account_ids
   custom_tags                          = local.all_custom_tags
   permissions_boundary_arn             = var.permissions_boundary_arn
@@ -402,7 +419,7 @@ module "database" {
   DANGER_disable_deletion_protection = var.DANGER_disable_database_deletion_protection
 
   kms_key_arn         = local.kms_key_arn
-  monitoring_role_arn = module.iam.db_monitoring_role_arn
+  monitoring_role_arn = local.iam_cutover ? module.customer_iam[0].db_monitoring_role_arn : module.iam.db_monitoring_role_arn
   custom_tags         = local.all_custom_tags
 }
 
@@ -457,7 +474,7 @@ module "storage" {
   s3_lambda_responses_additional_allowed_origins = var.s3_lambda_responses_additional_allowed_origins
   enable_s3_bucket_abac                          = var.enable_s3_bucket_abac
   manage_s3_public_access_block                  = var.manage_s3_public_access_block
-  manage_s3_bucket_policies                      = var.create_iam
+  manage_s3_bucket_policies                      = local.manage_standalone_policies
   s3_server_access_logging                       = var.s3_server_access_logging
   custom_tags                                    = local.all_custom_tags
 }
@@ -528,23 +545,24 @@ module "services" {
   # External IAM mode writes no Lambda permission or S3 bucket policy, so the Lambda
   # permissions for the kept EventBridge rules belong to security there. This follows
   # storage's manage_s3_bucket_policies.
-  manage_lambda_permissions = var.create_iam
+  manage_lambda_permissions = local.manage_standalone_policies
 
   kms_key_arn                         = local.kms_key_arn
-  automation_cron_role_arn            = module.iam.automation_cron_role_arn
-  billing_cron_role_arn               = module.iam.billing_cron_role_arn
-  catchup_etl_role_arn                = module.iam.catchup_etl_role_arn
-  automation_cron_schedule_role_arn   = module.iam.automation_cron_schedule_role_arn
-  billing_cron_schedule_role_arn      = module.iam.billing_cron_schedule_role_arn
-  catchup_etl_schedule_role_arn       = module.iam.catchup_etl_schedule_role_arn
-  migrate_database_role_arn           = module.iam.migrate_database_role_arn
-  quarantine_pruner_role_arn          = module.iam.quarantine_pruner_role_arn
-  quarantine_pruner_schedule_role_arn = module.iam.quarantine_pruner_schedule_role_arn
-  quarantine_warmup_role_arn          = module.iam.quarantine_warmup_role_arn
+  automation_cron_role_arn            = local.iam_cutover ? module.customer_iam[0].automation_cron_role_arn : module.iam.automation_cron_role_arn
+  billing_cron_role_arn               = local.iam_cutover ? module.customer_iam[0].billing_cron_role_arn : module.iam.billing_cron_role_arn
+  catchup_etl_role_arn                = local.iam_cutover ? module.customer_iam[0].catchup_etl_role_arn : module.iam.catchup_etl_role_arn
+  automation_cron_schedule_role_arn   = local.iam_cutover ? module.customer_iam[0].automation_cron_schedule_role_arn : module.iam.automation_cron_schedule_role_arn
+  billing_cron_schedule_role_arn      = local.iam_cutover ? module.customer_iam[0].billing_cron_schedule_role_arn : module.iam.billing_cron_schedule_role_arn
+  catchup_etl_schedule_role_arn       = local.iam_cutover ? module.customer_iam[0].catchup_etl_schedule_role_arn : module.iam.catchup_etl_schedule_role_arn
+  migrate_database_role_arn           = local.iam_cutover ? module.customer_iam[0].migrate_database_role_arn : module.iam.migrate_database_role_arn
+  quarantine_pruner_role_arn          = local.iam_cutover ? module.customer_iam[0].quarantine_pruner_role_arn : module.iam.quarantine_pruner_role_arn
+  quarantine_pruner_schedule_role_arn = local.iam_cutover ? module.customer_iam[0].quarantine_pruner_schedule_role_arn : module.iam.quarantine_pruner_schedule_role_arn
+  quarantine_warmup_role_arn          = local.iam_cutover ? module.customer_iam[0].quarantine_warmup_role_arn : module.iam.quarantine_warmup_role_arn
   api_security_group_id               = module.services_common.api_security_group_id
   function_tools_secret_key           = local.function_secret_key
   service_token_secret_key            = local.service_token_secret_key
-  quarantine_function_role_arn        = module.iam.quarantine_function_role_arn
+  quarantine_function_role_arn        = local.iam_cutover ? module.customer_iam[0].quarantine_function_role_arn : module.iam.quarantine_function_role_arn
+  quarantine_warmup_on_role_change    = local.iam_cutover || local.iam_retired
   quarantine_lambda_security_group_id = module.services_common.quarantine_lambda_security_group_id
   custom_tags                         = local.all_custom_tags
 
@@ -596,8 +614,8 @@ module "gateway_ecs" {
 
   deployment_name         = var.deployment_name
   kms_key_arn             = local.kms_key_arn
-  task_execution_role_arn = module.iam.gateway_task_execution_role_arn
-  task_role_arn           = module.iam.gateway_task_role_arn
+  task_execution_role_arn = local.iam_cutover ? module.customer_iam[0].gateway_task_execution_role_arn : module.iam.gateway_task_execution_role_arn
+  task_role_arn           = local.iam_cutover ? module.customer_iam[0].gateway_task_role_arn : module.iam.gateway_task_role_arn
   vpc_id                  = local.main_vpc_id
   private_subnet_ids      = local.main_vpc_private_subnet_ids
   ecs_cluster_arn         = module.ecs[0].cluster_arn
@@ -973,7 +991,7 @@ module "api_ecs" {
     local.quarantine_vpc_private_subnet_2_id,
     local.quarantine_vpc_private_subnet_3_id
   ] : []
-  quarantine_function_role_arn        = module.iam.quarantine_function_role_arn
+  quarantine_function_role_arn        = var.use_deployment_mode_external_eks ? null : module.services[0].quarantine_function_role_arn
   quarantine_lambda_security_group_id = module.services_common.quarantine_lambda_security_group_id
   quarantine_proxy_url                = var.enable_private_dataplane ? null : local.api_ecs_quarantine_proxy_url
 
@@ -1008,10 +1026,10 @@ module "api_ecs" {
   alb_drop_invalid_header_fields = var.braintrust_api_alb_drop_invalid_header_fields
 
   kms_key_arn             = local.kms_key_arn
-  task_execution_role_arn = module.iam.api_ecs_task_execution_role_arn
+  task_execution_role_arn = local.iam_cutover ? module.customer_iam[0].api_ecs_task_execution_role_arn : module.iam.api_ecs_task_execution_role_arn
   ecs_cluster_arn         = module.ecs[0].cluster_arn
   ecs_cluster_name        = module.ecs[0].cluster_name
-  task_role_arn           = module.iam.api_handler_role_arn
+  task_role_arn           = local.iam_cutover ? module.customer_iam[0].api_handler_role_arn : module.iam.api_handler_role_arn
   task_security_group_id  = module.services_common.api_security_group_id
   custom_tags             = local.all_custom_tags
 }
@@ -1058,14 +1076,14 @@ module "services_common" {
 # the roles and instance profile that the customer's security team created by
 # running modules/iam on its own. The root never passes iam_owner, so the child
 # keeps its default, "braintrust". The managed call has empty name overrides and
-# no existing_iam references, because the variables reject both when create_iam
-# is true.
+# no existing_iam references. Validation of replacement identities uses the
+# separate lookup below, so those names never reach the managed creator.
 module "iam" {
   source = "./modules/iam"
 
   create_iam         = var.create_iam
-  override_iam_names = var.override_iam_names
-  existing_iam       = var.existing_iam
+  override_iam_names = var.create_iam ? {} : var.override_iam_names
+  existing_iam       = var.create_iam ? {} : var.existing_iam
   region             = data.aws_region.current.region
   account_id         = data.aws_caller_identity.current.account_id
 
@@ -1105,7 +1123,7 @@ module "iam" {
   existing_attachment_s3_bucket_kms_key_arn  = local.attachment_s3_bucket_kms_key_arn
   external_attachment_s3_bucket_arns         = var.external_attachment_s3_bucket_arns
   external_attachment_s3_bucket_kms_key_arns = var.external_attachment_s3_bucket_kms_key_arns
-  existing_quarantine_vpc_id                 = var.existing_quarantine_vpc_id
+  existing_quarantine_vpc_id                 = local.iam_retired ? local.quarantine_vpc_id : var.existing_quarantine_vpc_id
   diagnostics_transcript_log_group_name      = var.diagnostics_transcript_log_group_name
   ai_gateway_bedrock_assume_role_arns        = var.ai_gateway_bedrock_assume_role_arns
   ai_gateway_bedrock_inference_profiles      = var.ai_gateway_bedrock_inference_profiles
@@ -1119,12 +1137,8 @@ module "iam" {
   # A standalone run has no created_resources, so the child needs to know when the
   # URL secret is the assembled one and which caller credentials secret to read.
   # That is postgres_connection_override, and also an existing database.
-  use_postgres_connection_override = local.use_assembled_database_url
-  postgres_connection_override_credentials_secret_arn = (
-    var.create_database
-    ? try(var.postgres_connection_override.credentials_secret_arn, null)
-    : try(var.existing_postgres_connection.credentials_secret_arn, null)
-  )
+  use_postgres_connection_override                    = local.use_assembled_database_url
+  postgres_connection_override_credentials_secret_arn = local.iam_database_credentials_secret_arn
 
   # Exact ARNs of the KMS key, secrets, buckets and quarantine VPC this module
   # creates. Terraform tracks this object as one value, so every policy that
@@ -1154,14 +1168,72 @@ module "iam" {
   brainstore_deployment_log_group_arn = !var.use_deployment_mode_external_eks ? module.brainstore_deployment[0].waiter_log_group_arn : null
 }
 
-# Stores the create_iam value this stack first applied with, and checks it on
-# every later plan. ignore_changes keeps the planned output equal to the stored
-# value, so the postcondition compares the first applied value with the current
-# one, and a change in either direction fails at plan time. A flip to false would
-# plan to destroy every role the stack created, and a flip to true would try to
-# create roles that security already owns. A precondition can't read self, and
-# without ignore_changes the planned output would be the new value, which is why
-# this is a postcondition on an ignored input.
+# Resolve customer identities during validation and functional cutover.
+# The lookup checks ownership, region, account, profile membership and hash.
+module "customer_iam" {
+  source = "./modules/iam"
+  count  = var.iam_migration_phase != null && !local.iam_retired ? 1 : 0
+
+  create_iam         = false
+  override_iam_names = var.override_iam_names
+  existing_iam       = var.existing_iam
+  region             = data.aws_region.current.region
+  account_id         = data.aws_caller_identity.current.account_id
+
+  deployment_name                   = var.deployment_name
+  enable_quarantine_vpc             = var.enable_quarantine_vpc
+  enable_quarantine_pruner          = var.enable_quarantine_pruner
+  enable_brainstore_ec2_ssm         = var.enable_brainstore_ec2_ssm
+  brainstore_enable_export          = var.brainstore_enable_export
+  api_ecs_enable_execute_command    = var.api_ecs_enable_execute_command
+  internal_observability_enabled    = local.create_internal_observability_secret
+  ai_gateway_enable_execute_command = var.ai_gateway_enable_execute_command
+
+  kms_key_arn                                = var.kms_key_arn != "" ? var.kms_key_arn : null
+  custom_ca_bundle_secret_arn                = var.custom_ca_bundle_secret_arn
+  custom_ca_bundle_kms_key_arn               = var.custom_ca_bundle_kms_key_arn
+  existing_brainstore_license_key_secret     = var.existing_brainstore_license_key_secret
+  existing_brainstore_s3_bucket_arn          = var.existing_brainstore_s3_bucket_arn
+  existing_brainstore_s3_bucket_kms_key_arn  = var.existing_brainstore_s3_bucket_kms_key_arn
+  existing_attachment_s3_bucket_arn          = local.attachment_s3_bucket_arn
+  existing_attachment_s3_bucket_kms_key_arn  = local.attachment_s3_bucket_kms_key_arn
+  external_attachment_s3_bucket_arns         = var.external_attachment_s3_bucket_arns
+  external_attachment_s3_bucket_kms_key_arns = var.external_attachment_s3_bucket_kms_key_arns
+  # Security scopes quarantine access to the actual VPC, including a managed one.
+  existing_quarantine_vpc_id            = local.quarantine_vpc_id
+  diagnostics_transcript_log_group_name = var.diagnostics_transcript_log_group_name
+  braintrust_api_extra_secrets          = var.braintrust_api_extra_secrets
+  ai_gateway_extra_secrets              = var.ai_gateway_extra_secrets
+  function_secret_keys                  = var.function_secret_keys
+  service_token_secret_keys             = var.service_token_secret_keys
+  ai_gateway_usage_signing_key          = var.ai_gateway_usage_signing_key
+
+  database_credentials_kms_key_arn                    = local.database_credentials_kms_key_arn
+  use_postgres_connection_override                    = local.use_assembled_database_url
+  postgres_connection_override_credentials_secret_arn = local.iam_database_credentials_secret_arn
+}
+
+# A fresh retirement plan would create this with input = false and fail.
+# Only a previous cutover can store true. Rolling workloads back removes it.
+# This cannot prove that the whole apply succeeded. Before retirement the
+# pipeline must verify the saved plan, cutover result and policy adoption.
+resource "terraform_data" "iam_cutover" {
+  count = local.iam_cutover || local.iam_retired ? 1 : 0
+  input = var.create_iam
+
+  lifecycle {
+    ignore_changes = [input]
+
+    postcondition {
+      condition     = self.input == true
+      error_message = "Retirement requires a prior cutover. Verify the successful rollout and policy handoff before retiring managed IAM."
+    }
+  }
+}
+
+# Keep the original ownership value even after retirement. Only a stack
+# originally managed can select retired. An external stack cannot opt in
+# to managed networking by setting the phase on a fresh deployment.
 #
 # Destroy plans don't evaluate it, so a plain terraform destroy works. It lives at
 # the root, not in modules/iam, because it describes this stack and must not exist
@@ -1205,9 +1277,23 @@ resource "terraform_data" "iam_ownership_mode" {
   lifecycle {
     ignore_changes = [input]
 
+    precondition {
+      condition = var.iam_migration_phase == null || !(
+        var.use_deployment_mode_external_eks || var.enable_eks_pod_identity || var.enable_eks_irsa
+        || var.existing_eks_cluster_arn != null || var.eks_namespace != null
+        || var.enable_loop_runtime || var.create_loop_runtime_sandbox_ca_key
+        || var.existing_loop_runtime_sandbox_ca_kms_key != null
+        || var.main_vpc_flow_log.enabled || var.quarantine_vpc_flow_log.enabled
+        || var.enable_brainstore_burst_readers || var.enable_brainstore_dedicated_compute
+        || var.enable_braintrust_support_logs_access || var.enable_braintrust_support_shell_access
+        || (var.enable_quarantine_vpc && (var.enable_private_dataplane ? var.create_quarantine_api_access : var.use_private_gateway_quarantine_proxy))
+      )
+      error_message = "IAM migration validation doesn't support EKS trust, Loop or its CA key, Flow Logs, Brainstore ECS, remote support or quarantine PrivateLink."
+    }
+
     postcondition {
-      condition     = self.output == var.create_iam
-      error_message = "create_iam can't change on a stack that has already applied this module. See MIGRATION_V8.md."
+      condition     = self.input == (var.create_iam || local.iam_retired)
+      error_message = "Keep the original create_iam setting unless finalizing a verified managed IAM migration."
     }
   }
 }
@@ -1228,10 +1314,22 @@ resource "terraform_data" "iam_ownership_mode" {
 # that don't wait for this resource, and a -target run that skips it skips the check.
 resource "terraform_data" "external_iam_requirements" {
   count = var.create_iam ? 0 : 1
+  input = local.iam_retired ? "retired" : null
 
   lifecycle {
+    ignore_changes = [input]
+
+    postcondition {
+      condition     = (self.input == "retired") == local.iam_retired
+      error_message = "Keep the retired phase on migrated stacks. Fresh external stacks cannot enter that phase."
+    }
+
     precondition {
-      condition     = !var.enable_quarantine_vpc || var.existing_quarantine_vpc_id != null
+      condition     = local.iam_retired || !var.create_vpc
+      error_message = "New external IAM stacks require create_vpc = false and supplied main VPC and subnet IDs."
+    }
+    precondition {
+      condition     = local.iam_retired || !var.enable_quarantine_vpc || var.existing_quarantine_vpc_id != null
       error_message = "create_iam = false doesn't support a managed quarantine VPC. Set existing_quarantine_vpc_id and the three existing quarantine private subnet IDs."
     }
     precondition {
@@ -1350,7 +1448,7 @@ module "brainstore" {
   ]
 
   kms_key_arn                = local.kms_key_arn
-  instance_profile_arn       = module.iam.brainstore_instance_profile_arn
+  instance_profile_arn       = local.iam_cutover ? module.customer_iam[0].brainstore_instance_profile_arn : module.iam.brainstore_instance_profile_arn
   custom_tags                = local.all_custom_tags
   custom_post_install_script = var.brainstore_custom_post_install_script
   cache_file_size_reader     = var.brainstore_cache_file_size_reader

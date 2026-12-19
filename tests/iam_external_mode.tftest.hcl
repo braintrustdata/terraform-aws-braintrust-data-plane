@@ -39,13 +39,13 @@ mock_provider "aws" {
     defaults = { cache_nodes = [{ id = "0001", address = "mock.cache.internal", port = 6379, availability_zone = "us-east-1a" }] }
   }
   mock_resource "aws_iam_instance_profile" {
-    defaults = { arn = "arn:aws:iam::123456789012:instance-profile/mock" }
+    defaults = { arn = "arn:aws:iam::123456789012:instance-profile/managed" }
   }
   mock_resource "aws_iam_policy" {
     defaults = { arn = "arn:aws:iam::123456789012:policy/mock" }
   }
   mock_resource "aws_iam_role" {
-    defaults = { arn = "arn:aws:iam::123456789012:role/mock" }
+    defaults = { arn = "arn:aws:iam::123456789012:role/managed" }
   }
   mock_resource "aws_kms_key" {
     defaults = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000" }
@@ -340,7 +340,7 @@ run "rejects_managed_main_vpc_in_external_mode" {
     create_vpc = true
   }
 
-  expect_failures = [var.create_iam]
+  expect_failures = [terraform_data.external_iam_requirements]
 }
 
 run "rejects_managed_quarantine_vpc_in_external_mode" {
@@ -863,9 +863,325 @@ run "applies_a_managed_stack_with_the_ownership_marker" {
   }
 
   assert {
-    condition     = terraform_data.iam_ownership_mode.output == true
-    error_message = "A managed stack must record create_iam = true in the ownership marker."
+    condition     = terraform_data.iam_ownership_mode.output == true && length(module.customer_iam) == 0
+    error_message = "A managed stack must record create_iam = true without looking up customer IAM."
   }
+}
+
+run "validates_customer_iam_with_supplied_networks" {
+  command   = plan
+  state_key = "marked_managed"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "validate"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  assert {
+    condition = (
+      module.customer_iam[0].role_names.api_handler == "security-api"
+      && module.customer_iam[0].policy_inputs.existing_quarantine_vpc_id == "vpc-87654321"
+      && module.iam.instance_profile_names.brainstore == "bt-test-brainstore-instance-profile"
+    )
+    error_message = "Validation must use the supplied quarantine VPC and keep the managed profile unchanged."
+  }
+}
+
+run "validates_the_same_iam_inputs_for_an_existing_database" {
+  command = plan
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "validate"
+    create_database     = false
+    existing_postgres_connection = {
+      host                    = "database.example.internal"
+      credentials_secret_arn  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-test"
+      credentials_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+    }
+  }
+
+  override_data {
+    target = module.customer_iam[0].data.aws_iam_role.external
+    values = {
+      arn  = "arn:aws:iam::123456789012:role/mock"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "d337a1f03bb8f72b07db49afb4a929e98c06f88264350c4b115d232dd63a338f"
+      }
+    }
+  }
+
+  assert {
+    condition     = module.customer_iam[0].policy_inputs == module.iam.policy_inputs
+    error_message = "Migration must validate the same database secret and encryption key used at retirement."
+  }
+}
+
+run "rejects_retirement_before_cutover" {
+  command   = plan
+  state_key = "marked_managed"
+
+  variables {
+    iam_migration_phase = "retired"
+  }
+
+  expect_failures = [terraform_data.iam_cutover]
+}
+
+# scripts/check-external-mode-plan checks the consumers and policy writers
+# in both directions. Keep the same application bundle throughout.
+run "plans_customer_iam_cutover" {
+  command   = plan
+  state_key = "marked_managed"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "cutover"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  assert {
+    condition = (
+      terraform_data.iam_ownership_mode.output
+      && output.quarantine_function_role_arn == module.customer_iam[0].quarantine_function_role_arn
+      && output.quarantine_function_role_arn != module.iam.quarantine_function_role_arn
+    )
+    error_message = "Cutover must expose the customer runner role and retain managed ownership."
+  }
+}
+
+run "applies_customer_iam_cutover" {
+  command   = apply
+  state_key = "marked_managed"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "cutover"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+run "repeats_customer_iam_cutover" {
+  command   = plan
+  state_key = "marked_managed"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "cutover"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+# This plan deliberately still has the source bindings. Never apply it.
+# The plan checker requires only the exact standalone deletions here.
+run "shows_remaining_bindings_before_handoff" {
+  command   = plan
+  state_key = "marked_managed"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "handoff"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+# A separate mock state models the source after standalone bindings have
+# been removed. Never apply the preceding plan to produce this state.
+run "models_source_after_policy_removal" {
+  command   = apply
+  state_key = "handed_off"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "handoff"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+run "keeps_source_clean_after_policy_removal" {
+  command   = plan
+  state_key = "handed_off"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "handoff"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+run "restores_managed_roles_without_reclaiming_policies" {
+  command   = plan
+  state_key = "handed_off"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "handoff_rollback"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  assert {
+    condition     = output.quarantine_function_role_arn == module.iam.quarantine_function_role_arn && terraform_data.iam_ownership_mode.output
+    error_message = "Rollback after handoff must restore the managed role and preserve the ownership marker."
+  }
+}
+
+run "plans_retirement_after_handoff" {
+  command   = plan
+  state_key = "handed_off"
+
+  variables {
+    iam_migration_phase = "retired"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  assert {
+    condition = (
+      terraform_data.iam_ownership_mode.output && terraform_data.iam_cutover[0].output
+      && length(module.customer_iam) == 0 && module.iam.api_handler_role_arn == "arn:aws:iam::123456789012:role/mock"
+      && output.quarantine_function_role_arn == module.iam.quarantine_function_role_arn
+    )
+    error_message = "Retirement must preserve the managed origin and resolve customer identities through module.iam."
+  }
+}
+
+run "retires_managed_roles" {
+  command   = apply
+  state_key = "handed_off"
+
+  variables {
+    iam_migration_phase = "retired"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+run "keeps_retired_stack_clean" {
+  command   = plan
+  state_key = "handed_off"
+
+  variables {
+    iam_migration_phase = "retired"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+}
+
+run "rejects_removing_retired_phase" {
+  command         = plan
+  state_key       = "handed_off"
+  expect_failures = [terraform_data.iam_ownership_mode, terraform_data.external_iam_requirements]
+}
+
+# Removing both settings also removes the count-gated records. Terraform
+# skips their postconditions on delete, so the pipeline must reject this
+# saved plan. scripts/check-external-mode-plan exercises that check.
+run "plans_unsupported_managed_reversal_for_pipeline_check" {
+  command   = plan
+  state_key = "handed_off"
+
+  variables {
+    create_iam = true
+  }
+}
+
+run "models_handoff_with_managed_networks" {
+  command   = apply
+  state_key = "managed_networks"
+
+  variables {
+    create_iam                 = true
+    iam_migration_phase        = "handoff"
+    create_vpc                 = true
+    existing_quarantine_vpc_id = null
+    override_iam_names         = { "role.api_handler" = { name = "security-api" } }
+    existing_iam               = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  override_resource {
+    target = module.quarantine_vpc[0].aws_vpc.vpc
+    values = { id = "vpc-87654321" }
+  }
+}
+
+run "plans_retirement_with_managed_networks" {
+  command   = plan
+  state_key = "managed_networks"
+
+  variables {
+    iam_migration_phase        = "retired"
+    create_vpc                 = true
+    existing_quarantine_vpc_id = null
+    override_iam_names         = { "role.api_handler" = { name = "security-api" } }
+    existing_iam               = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  assert {
+    condition     = module.iam.policy_inputs.existing_quarantine_vpc_id == "vpc-87654321"
+    error_message = "The permanent lookup must use the existing managed quarantine VPC for the customer IAM hash."
+  }
+}
+
+run "restores_managed_consumers_on_validate" {
+  command   = plan
+  state_key = "marked_managed"
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "validate"
+    override_iam_names  = { "role.api_handler" = { name = "security-api" } }
+    existing_iam        = { "instance_profile.brainstore" = { name = "security-profile" } }
+  }
+
+  assert {
+    condition     = output.quarantine_function_role_arn == module.iam.quarantine_function_role_arn
+    error_message = "Returning to validate must restore the managed runner role."
+  }
+}
+
+run "rejects_iam_validation_with_remote_support" {
+  command = plan
+
+  variables {
+    create_iam                            = true
+    iam_migration_phase                   = "validate"
+    enable_braintrust_support_logs_access = true
+  }
+
+  expect_failures = [terraform_data.iam_ownership_mode]
+}
+
+run "rejects_migration_validation_in_external_mode" {
+  command = plan
+
+  variables {
+    iam_migration_phase = "validate"
+  }
+
+  expect_failures = [var.iam_migration_phase]
+}
+
+run "rejects_unknown_iam_migration_phase" {
+  command = plan
+
+  variables {
+    create_iam          = true
+    iam_migration_phase = "unknown"
+  }
+
+  expect_failures = [var.iam_migration_phase]
 }
 
 run "rejects_flip_to_external_on_marked_stack" {

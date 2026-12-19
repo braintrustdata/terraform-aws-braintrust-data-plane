@@ -31,7 +31,7 @@ Roles and the instance profile resolve in this order:
 | Input | Behavior |
 | --- | --- |
 | Nothing | The module looks up the default names, such as `braintrust-APIHandlerRole`, which come from `deployment_name`. |
-| `override_iam_names` | A sparse map keyed `role.<key>` or `instance_profile.brainstore`, with `name` and `path`. A field you leave out keeps its default. |
+| `override_iam_names` | Role and profile keys (`role.<key>` and `instance_profile.brainstore`) accept `name` and `path`. Only the standalone IAM module uses `policy.api_handler` and `policy.api_handler_quarantine`, which accept `name` only. Omitted fields keep their defaults. |
 | `existing_iam` | A role entry takes an `arn`, and the instance profile entry takes an `arn` or a `name`. The module reads each one back and applies the same checks. |
 
 ## What does the module check?

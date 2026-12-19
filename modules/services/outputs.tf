@@ -39,6 +39,13 @@ output "catchup_etl_arn" {
   value       = aws_lambda_function.catchup_etl.arn
 }
 
+output "quarantine_function_role_arn" {
+  description = "Quarantine execution role after the warmup invocation completes. Null when quarantine is disabled."
+  value       = var.use_quarantine_vpc ? var.quarantine_function_role_arn : null
+
+  depends_on = [aws_lambda_invocation.invoke_quarantine_warmup]
+}
+
 output "quarantine_warmup_arn" {
   description = "The ARN of the quarantine warmup lambda function. Only created when use_deployment_mode_external_eks is false."
   value       = one(aws_lambda_function.quarantine_warmup[*].arn)

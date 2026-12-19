@@ -75,6 +75,7 @@ RELEASE_ALLOW_LIST = REPOSITORY_ROOT / "tests" / "upgrade-allow-list.release.jso
 EXTERNAL_EKS_ALLOW_LIST = REPOSITORY_ROOT / "tests" / "upgrade-allow-list.external-eks.json"
 ALLOW_LISTS = {
     "plans_working_tree_with_defaults": PARENT_ALLOW_LIST,
+    "plans_customer_iam_validation": PARENT_ALLOW_LIST,
     "plans_working_tree_with_optional_iam_inputs": PARENT_ALLOW_LIST,
     "plans_working_tree_with_external_eks": EXTERNAL_EKS_ALLOW_LIST,
     "plans_working_tree_from_release": RELEASE_ALLOW_LIST,
@@ -133,6 +134,7 @@ class Mutation:
 # modules, so the mutations that rewire those apply only to the standard runs.
 STANDARD_PLAN_RUNS = [
     "plans_working_tree_with_defaults",
+    "plans_customer_iam_validation",
     "plans_working_tree_from_release",
     "plans_working_tree_with_optional_iam_inputs",
 ]
@@ -146,7 +148,7 @@ SELF_TEST_MUTATIONS = [
     Mutation(
         module="api_ecs",
         attribute="task_role_arn",
-        correct="module.iam.api_handler_role_arn",
+        correct="local.iam_cutover ? module.customer_iam[0].api_handler_role_arn : module.iam.api_handler_role_arn",
         wrong="module.iam.brainstore_role_arn",
         plan_runs=STANDARD_PLAN_RUNS,
         rejected_addresses=[
@@ -158,7 +160,7 @@ SELF_TEST_MUTATIONS = [
     Mutation(
         module="services",
         attribute="catchup_etl_role_arn",
-        correct="module.iam.catchup_etl_role_arn",
+        correct="local.iam_cutover ? module.customer_iam[0].catchup_etl_role_arn : module.iam.catchup_etl_role_arn",
         wrong="module.iam.billing_cron_role_arn",
         plan_runs=STANDARD_PLAN_RUNS,
         rejected_addresses=["module.services[0].aws_lambda_function.catchup_etl"],
@@ -171,7 +173,7 @@ SELF_TEST_MUTATIONS = [
     Mutation(
         module="database",
         attribute="monitoring_role_arn",
-        correct="module.iam.db_monitoring_role_arn",
+        correct="local.iam_cutover ? module.customer_iam[0].db_monitoring_role_arn : module.iam.db_monitoring_role_arn",
         wrong="module.iam.brainstore_role_arn",
         plan_runs=ALL_PLAN_RUNS,
         rejected_addresses=["module.database.aws_db_instance.main[0]"],

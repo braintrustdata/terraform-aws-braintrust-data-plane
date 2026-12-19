@@ -54,13 +54,12 @@ variable "account_id" {
 variable "override_iam_names" {
   type        = map(map(string))
   description = <<-EOT
-    Sparse name and path overrides, keyed "role.<key>" or "instance_profile.brainstore". Each entry accepts "name" and "path". A field you leave out keeps its default. A security team that runs this module on its own passes the same map as the root module's override_iam_names, so the names it creates match the names infrastructure looks up. The root module never passes it in managed mode.
+    Role and instance profile overrides accept "name" and "path". Standalone policy overrides accept only "name". Omitted fields keep their defaults. Pass the same map to the root module in external mode. It looks up roles and the instance profile and ignores policy names.
   EOT
   default     = {}
   nullable    = false
 
-  # Keep this list in step with external_role_gates in lookups.tf, and with the
-  # list in the existing_iam validation below.
+  # Only roles and the profile have lookups and corresponding existing_iam keys.
   validation {
     condition = alltrue([
       for key in keys(var.override_iam_names) : contains([
@@ -69,9 +68,18 @@ variable "override_iam_names" {
         "role.automation_cron", "role.billing_cron", "role.catchup_etl", "role.migrate_database", "role.quarantine_pruner",
         "role.quarantine_warmup", "role.automation_cron_schedule", "role.billing_cron_schedule", "role.catchup_etl_schedule",
         "role.quarantine_pruner_schedule", "instance_profile.brainstore",
+        "policy.api_handler", "policy.api_handler_quarantine",
       ], key)
     ])
-    error_message = "override_iam_names accepts only role.<key> for a role that external mode looks up (see the Role keys table in MIGRATION_V8.md), and instance_profile.brainstore. The default and AIProxy invoke roles can't be overridden."
+    error_message = "Use role.<key> from the Role keys table in MIGRATION_V8.md, instance_profile.brainstore, policy.api_handler or policy.api_handler_quarantine."
+  }
+
+  validation {
+    condition = alltrue([
+      for key, entry in var.override_iam_names :
+      !startswith(key, "policy.") || (length(entry) == 1 && contains(keys(entry), "name") && (!var.create_iam || var.iam_owner == "customer"))
+    ])
+    error_message = "Policy overrides require a name, accept no other fields and apply only to customer-owned IAM."
   }
 
   validation {
@@ -84,7 +92,7 @@ variable "override_iam_names" {
       for key, entry in var.override_iam_names :
       !contains(keys(entry), "name") || can(regex(startswith(key, "role.") ? "^[A-Za-z0-9+=,.@_-]{1,64}$" : "^[A-Za-z0-9+=,.@_-]{1,128}$", entry.name))
     ])
-    error_message = "An override_iam_names name must be 1 to 64 characters for a role, or 1 to 128 for an instance profile, from letters, digits and + = , . @ _ -."
+    error_message = "An override_iam_names name must be 1 to 64 characters for a role, or 1 to 128 for a policy or instance profile, from letters, digits and + = , . @ _ -."
   }
 
   validation {
@@ -109,8 +117,7 @@ variable "existing_iam" {
     error_message = "existing_iam is only valid when create_iam is false. A module that creates IAM chooses the names."
   }
 
-  # Keep this list in step with external_role_gates in lookups.tf, and with the
-  # list in the override_iam_names validation above.
+  # Keep role and profile keys in sync with override_iam_names. Policies have no lookup.
   validation {
     condition = alltrue([
       for key in keys(var.existing_iam) : contains([

@@ -110,7 +110,7 @@ data "aws_iam_role" "external" {
     # which also covers a stack that skipped v7.3.0, and any other value.
     postcondition {
       condition     = try(self.tags["BraintrustIAMOwner"], null) != "braintrust"
-      error_message = "Role ${self.name} carries BraintrustIAMOwner = braintrust, so a module-managed stack owns it, and setting create_iam = false would destroy it. External IAM mode is for new stacks only. It needs roles that your security team created with BraintrustIAMOwner = customer."
+      error_message = "Role ${self.name} carries BraintrustIAMOwner = braintrust. Select a separate role created by your security team with BraintrustIAMOwner = customer. Do not retag the managed role."
     }
 
     postcondition {

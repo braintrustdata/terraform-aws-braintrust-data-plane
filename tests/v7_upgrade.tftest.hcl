@@ -386,11 +386,71 @@ run "applies_parent_with_defaults" {
   module {
     source = "./tests/fixtures/.upgrade-parent"
   }
+
+  # Security uses the existing managed VPC ID when it builds the role tags.
+  override_resource {
+    target = module.quarantine_vpc[0].aws_vpc.vpc
+    values = { id = "vpc-87654321" }
+  }
 }
 
 run "plans_working_tree_with_defaults" {
   command   = plan
   state_key = "defaults"
+}
+
+# The same state and empty upgrade allow-list catch any change to managed
+# identities, policies or workloads when we read the parallel customer IAM.
+run "plans_customer_iam_validation" {
+  command   = plan
+  state_key = "defaults"
+
+  variables {
+    iam_migration_phase = "validate"
+    override_iam_names = {
+      "role.api_handler"   = { name = "security-api" }
+      "policy.api_handler" = { name = "security-api-policy" }
+    }
+    existing_iam = {
+      "instance_profile.brainstore" = { arn = "arn:aws:iam::123456789012:instance-profile/security-profile" }
+    }
+  }
+
+  # Use the Brainstore identity for the shared mock so the profile matches.
+  override_data {
+    target = module.customer_iam[0].data.aws_iam_role.external
+    values = {
+      arn  = "arn:aws:iam::123456789012:role/security-brainstore"
+      path = "/"
+      tags = {
+        BraintrustIAMOwner            = "customer"
+        BraintrustIAMDeploymentRegion = "us-east-1"
+        BraintrustIAMConfigHash       = "c62048025f794f31ed053358d14e745b3d0f6b5adc77c3547e36b742be741d59"
+      }
+    }
+  }
+
+  override_data {
+    target = module.customer_iam[0].data.aws_iam_instance_profile.external[0]
+    values = {
+      arn      = "arn:aws:iam::123456789012:instance-profile/security-profile"
+      path     = "/"
+      role_arn = "arn:aws:iam::123456789012:role/security-brainstore"
+    }
+  }
+
+  assert {
+    condition = (
+      module.iam.role_names.api_handler == "bt-test-APIHandlerRole"
+      && module.customer_iam[0].role_names.api_handler == "security-api"
+      && module.customer_iam[0].brainstore_role_arn == "arn:aws:iam::123456789012:role/security-brainstore"
+      && module.customer_iam[0].brainstore_instance_profile_arn == "arn:aws:iam::123456789012:instance-profile/security-profile"
+      && module.customer_iam[0].policy_inputs.existing_quarantine_vpc_id == "vpc-87654321"
+      && output.quarantine_function_role_arn == module.iam.quarantine_function_role_arn
+      && terraform_data.iam_ownership_mode.output
+    )
+    error_message = "Validation must resolve customer IAM during plan while managed IAM stays in use."
+  }
 }
 
 # The v7 release MIGRATION_V8.md says to upgrade from, pinned by base_ref in

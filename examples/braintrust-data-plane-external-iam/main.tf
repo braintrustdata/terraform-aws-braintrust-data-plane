@@ -25,7 +25,8 @@ module "braintrust-data-plane" {
   # Pass the same override_iam_names to modules/iam when your security team runs it.
   # An entry changes only the fields it lists.
   # override_iam_names = {
-  #   "role.api_handler" = { name = "example-api", path = "/security/" }
+  #   "role.api_handler"   = { name = "example-api", path = "/security/" }
+  #   "policy.api_handler" = { name = "example-api-policy" }
   # }
 
   # Use an exact reference when name lookup can't find a role. The module reads

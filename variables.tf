@@ -96,7 +96,7 @@ variable "kms_key_arn" {
 
 variable "enable_kms_key_freeze" {
   type        = bool
-  description = "Fail any plan whose configuration changes the module-created KMS key or alias after this is turned on. Also fail a plan when the key is scheduled for deletion. Turn it on in an apply after the one that creates the key, and on an existing stack after the v8 upgrade, against a plan with no key or alias changes. If a plan fails reading alias/braintrust/<deployment_name> with this on, either the key doesn't exist yet, so turn this on in a later apply, or the alias was deleted; check the key's state before turning this off (see MIGRATION_V8.md). Not supported with kms_key_arn, because the module doesn't manage a caller's key. See MIGRATION_V8.md."
+  description = "Fail any plan whose configuration changes the protected attributes of the module-created KMS key or alias after this is turned on. Starting at IAM migration cutover, the key policy is excluded from the freeze while key identity, the alias and the other protected key attributes remain frozen. Also fail a plan when the key is scheduled for deletion. Turn it on in an apply after the one that creates the key, and on an existing stack after the v8 upgrade, against a plan with no key or alias changes. If a plan fails reading alias/braintrust/<deployment_name> with this on, either the key doesn't exist yet, so turn this on in a later apply, or the alias was deleted; check the key's state before turning this off (see MIGRATION_V8.md). Not supported with kms_key_arn, because the module doesn't manage a caller's key. See MIGRATION_V8.md."
   default     = false
 
   validation {
@@ -2778,8 +2778,8 @@ variable "create_iam" {
   type        = bool
   description = <<-EOT
     Create the module's IAM roles, policies and instance profiles. Set false for a new stack whose security team creates that IAM separately by running modules/iam on its own. The module then creates no IAM, no Lambda permissions and no S3 bucket policies. It looks up each role and instance profile by name, or by an ARN in existing_iam, and fails the plan unless every one carries BraintrustIAMOwner = "customer". The module creates and owns everything else.
-    This is for new stacks only. A stack that has applied this module once can't change create_iam in either direction, because terraform_data.iam_ownership_mode fails any plan that changes it. Changing it would destroy the roles that a stack created, or leave a stack with no IAM, and that stops every workload. A plain terraform destroy still works.
-    External IAM mode needs ECS ingress and supplied networking, and it rejects several features and inputs. See MIGRATION_V8.md for the full list, the names, and the standalone call that your security team runs.
+    On an existing managed stack, set false only when finalizing a verified IAM migration. This deletes the original IAM resources. Returning to managed IAM is unsupported.
+    New external IAM stacks need ECS ingress and supplied networking. Migrated stacks retain their existing networks.
   EOT
   default     = true
   nullable    = false
@@ -2797,11 +2797,6 @@ variable "create_iam" {
   validation {
     condition     = var.create_iam || !(var.enable_braintrust_support_logs_access || var.enable_braintrust_support_shell_access)
     error_message = "create_iam = false doesn't support remote support or the bastion. Their roles trust fixed Braintrust principals, which needs a security review first."
-  }
-
-  validation {
-    condition     = var.create_iam || !var.create_vpc
-    error_message = "create_iam = false doesn't support a managed main VPC. Set create_vpc = false and supply existing_vpc_id and the existing subnet IDs."
   }
 
   validation {
@@ -2843,33 +2838,53 @@ variable "create_iam" {
   }
 }
 
+variable "iam_migration_phase" {
+  type        = string
+  default     = null
+  description = <<-EOT
+    Leave null for normal deployments. Keep create_iam = true until retirement.
+    validate checks customer IAM while workloads use managed roles. cutover switches workloads to customer IAM and stops configuring inline KMS and S3 endpoint policies.
+    handoff stops managing S3 bucket policies and Lambda permissions. Pause writers and deny policy mutations. Use scripts/check-iam-migration-state to inventory bindings, remove only the reviewed bindings from state, then verify the snapshots and a fresh saved plan with --handoff-plan before importing. Never apply a handoff plan.
+    After removing bindings, use handoff_rollback to restore managed workloads without reclaiming policies. Returning to validate, cutover or null would re-enable policy management.
+    retired requires create_iam = false. Keep both settings permanently. Before applying, use scripts/check-iam-migration-state to verify the saved retirement plan against the successful cutover, runtime checks and policy adoption. A Terraform checkpoint alone cannot authorize deletion.
+    After retirement, the deployment pipeline must enforce the minimum module version and run the helper's --retired-plan check on every deployment. Terraform alone cannot reject a return to managed IAM when both settings are removed.
+  EOT
+
+  validation {
+    condition = var.iam_migration_phase == null ? true : (
+      var.create_iam ? contains(["validate", "cutover", "handoff", "handoff_rollback"], var.iam_migration_phase) : var.iam_migration_phase == "retired"
+    )
+    error_message = "Use validate, cutover, handoff or handoff_rollback with create_iam = true, retired with create_iam = false, or null for normal deployments."
+  }
+}
+
 variable "override_iam_names" {
   type        = map(map(string))
   description = <<-EOT
-    External IAM mode only. Sparse name and path overrides for the roles and the Brainstore instance profile that the module looks up. The key is "role.<key>" or "instance_profile.brainstore", and an entry accepts "name" and "path". A field you leave out keeps its default, which comes from deployment_name. Pass the same map to modules/iam when your security team runs it on its own, so the names it creates are the names this module looks up. Must be empty when create_iam is true.
+    External IAM mode or IAM migration validation. Role and profile keys ("role.<key>" and "instance_profile.brainstore") accept "name" and "path". Omitted fields keep their defaults. Pass the same map to the standalone modules/iam call. Only that call uses "policy.api_handler" and "policy.api_handler_quarantine", which accept "name" only. The root module looks up roles and the profile. Leave this map empty on ordinary managed deployments.
     Example: { "role.api_handler" = { name = "example-api", path = "/security/" } }
   EOT
   default     = {}
   nullable    = false
 
   validation {
-    condition     = !var.create_iam || length(var.override_iam_names) == 0
-    error_message = "override_iam_names is only valid when create_iam is false. The module chooses the names of the IAM it creates."
+    condition     = !var.create_iam || var.iam_migration_phase != null || length(var.override_iam_names) == 0
+    error_message = "override_iam_names requires create_iam = false or an IAM migration phase. The managed creator keeps its default names."
   }
 }
 
 variable "existing_iam" {
   type        = map(map(string))
   description = <<-EOT
-    External IAM mode only. Exact references for roles, and the Brainstore instance profile, that a lookup by name can't find. The key is "role.<key>" or "instance_profile.brainstore". A role entry accepts "arn", and the instance profile entry accepts "arn" or "name". The module reads each reference back and applies the same ownership checks as a lookup by name. Must be empty when create_iam is true.
+    External IAM mode or IAM migration validation. Exact references for roles, and the Brainstore instance profile, that a lookup by name can't find. The key is "role.<key>" or "instance_profile.brainstore". A role entry accepts "arn", and the instance profile entry accepts "arn" or "name". The module reads each reference back and applies the same ownership checks as a lookup by name. Leave empty on ordinary managed deployments.
     Example: { "role.gateway_task" = { arn = "arn:aws:iam::123456789012:role/security/example-gateway" } }
   EOT
   default     = {}
   nullable    = false
 
   validation {
-    condition     = !var.create_iam || length(var.existing_iam) == 0
-    error_message = "existing_iam is only valid when create_iam is false. The module creates the IAM it needs."
+    condition     = !var.create_iam || var.iam_migration_phase != null || length(var.existing_iam) == 0
+    error_message = "existing_iam requires create_iam = false or an IAM migration phase. The managed creator keeps its default identities."
   }
 }
 

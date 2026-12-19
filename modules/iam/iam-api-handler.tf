@@ -185,7 +185,7 @@ resource "aws_iam_role_policy" "api_handler_external_attachment_read" {
 resource "aws_iam_policy" "api_handler" {
   count = var.create_iam ? 1 : 0
 
-  name = "${var.deployment_name}-APIHandlerRolePolicy"
+  name = local.policy_names.api_handler
   # Keep the actions in step with local.customer_api_handler_policy in scopes.tf.
   policy = local.is_standalone_call ? local.customer_api_handler_policy : jsonencode({ # nosemgrep
     Statement = concat(

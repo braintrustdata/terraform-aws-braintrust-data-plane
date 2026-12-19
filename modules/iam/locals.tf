@@ -22,6 +22,11 @@ data "aws_caller_identity" "current" {
       error_message = "Each role needs its own name, and IAM names are unique regardless of case. These names are used more than once: ${join(", ", local.duplicate_role_names)}. Check override_iam_names and existing_iam."
     }
 
+    precondition {
+      condition     = !var.create_iam || !var.enable_quarantine_vpc || lower(local.policy_names.api_handler) != lower(local.policy_names.api_handler_quarantine)
+      error_message = "The API and quarantine policies need distinct names, even when only one name is overridden. IAM ignores case."
+    }
+
     postcondition {
       condition     = self.account_id == var.account_id
       error_message = "account_id is ${var.account_id}, but this module's AWS provider runs in account ${self.account_id}. Use credentials for the account that the deployment runs in."
@@ -105,7 +110,11 @@ locals {
     key => try(var.override_iam_names["role.${key}"].path, null)
   }
 
-  # The same, for instance profiles.
+  policy_names = {
+    api_handler            = coalesce(try(var.override_iam_names["policy.api_handler"].name, null), "${var.deployment_name}-APIHandlerRolePolicy")
+    api_handler_quarantine = coalesce(try(var.override_iam_names["policy.api_handler_quarantine"].name, null), "${var.deployment_name}-APIHandlerQuarantinePolicy")
+  }
+
   instance_profile_names = {
     brainstore = try(var.override_iam_names["instance_profile.brainstore"].name, "${var.deployment_name}-brainstore-instance-profile")
   }

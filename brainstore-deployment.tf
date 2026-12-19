@@ -17,6 +17,6 @@ module "brainstore_deployment" {
   deployment_name = var.deployment_name
   version_tag     = local.api_version_tag
   fleets          = module.brainstore[0].deployment_fleets
-  waiter_role_arn = module.iam.brainstore_deployment_waiter_role_arn
+  waiter_role_arn = local.iam_cutover ? module.customer_iam[0].brainstore_deployment_waiter_role_arn : module.iam.brainstore_deployment_waiter_role_arn
   custom_tags     = local.all_custom_tags
 }
