@@ -278,6 +278,16 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn(("PUT", path), self.kube.requests)
         self.assertEqual(self.kube.objects[path]["metadata"]["resourceVersion"], "7")
 
+    def test_update_returns_while_worker_replacement_is_pending(self):
+        self.kube.worker_replicas = 0
+        with patch.object(installer, "wait_for_workers", side_effect=TimeoutError) as wait:
+            result = self.run_release(self.event("update"))
+
+        self.assertEqual(result, {"release": "sandbox-service", "namespace": "braintrust-sandbox"})
+        wait.assert_not_called()
+        self.assertNotIn("--wait", self.helm_calls[0])
+        self.assertNotIn("--atomic", self.helm_calls[0])
+
     def test_missing_license_value_fails(self):
         del self.secrets.values[("arn:license", "license-version")]
         with self.assertRaisesRegex(RuntimeError, "license"):
@@ -305,8 +315,8 @@ class ReleaseTests(unittest.TestCase):
         self.kube.worker_replicas = 0
         with patch.object(installer.time, "sleep"), \
                 patch.object(installer.time, "monotonic", side_effect=[0, 10_000]), \
-                self.assertRaisesRegex(RuntimeError, "old pool, which keeps running.*Run the apply again"):
-            self.run_release(self.event("update"))
+                self.assertRaisesRegex(RuntimeError, "Run the apply again to resume waiting"):
+            self.run_release(self.event())
 
     def test_replacement_pool_suspends_az_rebalancing(self):
         self.run_release(self.event())
