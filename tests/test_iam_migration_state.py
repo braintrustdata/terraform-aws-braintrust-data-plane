@@ -207,6 +207,35 @@ class MigrationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inventory(bad, "")
 
+    def test_removal_accepts_reordered_checks_and_objects_but_rejects_other_differences(self):
+        before = fixture["initial_state"]()
+        first = {"object_addr": "aws_iam_role.worker[0]", "status": "pass"}
+        second = {"object_addr": "aws_iam_role.worker[1]", "status": "pass"}
+        roles = {"object_kind": "resource", "config_addr": "aws_iam_role.worker",
+                 "status": "pass", "objects": [first, second]}
+        pending = {"object_kind": "check", "config_addr": "check.ready", "status": "unknown", "objects": None}
+        before["check_results"] = [roles, pending]
+        before["outputs"] = {"order": {"value": ["a", "b"], "type": ["list", "string"]}}
+        reversed_roles = roles | {"objects": [second, first]}
+        after = before | {"serial": before["serial"] + 1, "check_results": [pending, reversed_roles]}
+        report = {"removals": []}
+        compare = checker["compare_states"]
+        compare(before, after, report)
+
+        for checks in (
+            [pending | {"status": "fail"}, reversed_roles],
+            [pending, roles | {"objects": [second, first | {"status": "fail"}]}],
+            [pending, roles | {"objects": [second]}],
+            [pending, roles | {"objects": [second, first, first]}],
+            [pending | {"objects": []}, reversed_roles],
+            [reversed_roles],
+            [pending, pending, reversed_roles],
+        ):
+            with self.subTest(checks=checks), self.assertRaises(ValueError):
+                compare(before, after | {"check_results": checks}, report)
+        with self.assertRaises(ValueError):
+            compare(before, after | {"outputs": {"order": {"value": ["b", "a"], "type": ["list", "string"]}}}, report)
+
     def test_rejects_a_different_backend_workspace(self):
         metadata = {"backend": {"type": "s3", "config": {}}}
         digest = hashlib.sha256(b"{}").hexdigest()

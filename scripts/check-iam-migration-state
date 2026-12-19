@@ -11,7 +11,9 @@ workspace. --after checks one state-removal operation against that inventory.
 The digest hashes json.dumps(backend.config, sort_keys=True, separators=(",", ":")).
 Backend checks use local initialization metadata, which cannot establish the
 origin of a snapshot. Use terraform state pull with the same Terraform version
-for both snapshots and the intervening removal. A raw backend file may lack
+for both snapshots and the intervening removal. The comparison ignores the
+order of resources, check results and the objects within each check. It
+doesn't change the snapshot bytes used for evidence. A raw backend file may lack
 metadata Terraform adds on read. Use verified read-only access for snapshots
 and retain provenance separately. This command never accesses a backend,
 executes Terraform, writes state, emits policy documents or generates HCL.
@@ -73,7 +75,6 @@ and rejects source-owned IAM/policy writers while allowing other changes.
 """
 
 import argparse
-from copy import deepcopy
 import hashlib
 import json
 import os
@@ -217,17 +218,37 @@ def inventory(state: dict, prefix: str) -> dict:
             "retained_inline_policy_resources": sorted(retained, key=lambda item: item["address"])}
 
 
+def state_for_comparison(state: dict) -> dict:
+    # Terraform can reorder both levels of check results on every state pull.
+    # Sort copies rather than indexing by address so duplicates stay visible.
+    view = state | {"resources": validate_state(state)}
+    checks = state.get("check_results")
+    if checks is None:
+        return view
+    require(isinstance(checks, list), "Invalid state check results.")
+    ordered = []
+    for check in checks:
+        require(isinstance(check, dict) and isinstance(check.get("object_kind"), str)
+                and isinstance(check.get("config_addr"), str), "Invalid state check identity.")
+        objects = check.get("objects")
+        if objects is not None:
+            require(isinstance(objects, list), "Invalid state check objects.")
+            require(all(isinstance(item, dict) and isinstance(item.get("object_addr"), str) for item in objects),
+                    "Invalid state check object identity.")
+            check = check | {"objects": sorted(objects, key=lambda item: item["object_addr"])}
+        ordered.append(check)
+    ordered.sort(key=lambda check: (check["object_kind"], check["config_addr"]))
+    view["check_results"] = ordered
+    return view
+
+
 def compare_states(before: dict, after: dict, report: dict) -> None:
-    validate_state(after)
-    expected = deepcopy(before)
+    expected = state_for_comparison(before)
+    actual = state_for_comparison(after)
     approved = {entry["address"] for entry in report["removals"]}
-    expected["resources"] = [resource for resource in expected["resources"]
-                             if resource_address(resource) + "[0]" not in approved]
+    expected["resources"] = {address: resource for address, resource in expected["resources"].items()
+                             if address + "[0]" not in approved}
     expected["serial"] += 1
-    # Terraform rewrites resources in address order during state rm. Preserve
-    # empty resource entries, which Terraform 1.17.2 retains, but ignore order.
-    expected["resources"] = {resource_address(resource): resource for resource in expected["resources"]}
-    actual = after | {"resources": validate_state(after)}
     require(actual == expected, "Post-state differs from the approved removals and one serial increment. Reconcile before proceeding.")
 
 
