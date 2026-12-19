@@ -220,7 +220,7 @@ The order matters. With `iam_migration_phase = "handoff"`, the module drops the 
    terraform show -json handoff.tfplan > handoff.json
    ```
 
-   The plan must show no changes and no drift.
+   The plan must show no changes. Its JSON can still list drift, because Terraform records every attribute that changed on refresh, even ones that don't affect the plan, such as the database's latest restorable time. The helper allows that. It rejects drift on the ownership markers, anything under `module.iam`, the bucket policies, the Lambda permissions, the KMS key and the S3 endpoints, and fails with `Plan contains drift on a protected resource`. If you see that, someone changed one of them outside Terraform. Keep the writers paused and reconcile it before going on.
 
 1. Check the removal and the plan together.
 
@@ -468,7 +468,7 @@ A caller tag can't override either one, and this module's own managed call sets 
 - An empty string counts as unset.
 - A boolean that's unset counts as `false`.
 - A list is sorted and deduplicated. A secret list counts only the secret ARNs, so a different environment variable name or a `:json-key:` suffix changes nothing.
-- `braintrust_api_extra_secrets` and `ai_gateway_extra_secrets` stay two lists, because they grant different roles. A secret moved from one to the other changes the hash.
+- `braintrust_api_extra_secrets`, `ai_gateway_extra_secrets` and `brainstore_extra_secrets` stay separate lists, because they grant different roles. A secret moved from one to another changes the hash. `loop_runtime_extra_secrets` isn't hashed, because the Loop execution role belongs to the Loop module.
 - A default value is dropped. With every input at its default the JSON is `{"deployment_name":"<name>"}`, so a later release that adds an input that is off by default changes no stack's hash.
 - `existing_quarantine_vpc_id` counts only with `enable_quarantine_vpc` on. `diagnostics_transcript_log_group_name` counts only with `api_ecs_enable_execute_command`, `ai_gateway_enable_execute_command` or `enable_brainstore_ec2_ssm` on. The two ECS Exec flags count only while `diagnostics_transcript_log_group_name` is set, because without a log group they add no policy, so turning ECS Exec on or off doesn't fail the plan. A leftover value on one side, with its gate off, doesn't fail a plan whose policies match.
 
@@ -534,6 +534,7 @@ module "braintrust_iam" {
   # Set these to the same values as this stack's inputs of the same name.
   # braintrust_api_extra_secrets          = []
   # ai_gateway_extra_secrets              = []
+  # brainstore_extra_secrets              = []
   # ai_gateway_usage_signing_key          = null
   # function_secret_keys                  = null
   # service_token_secret_keys             = null
@@ -557,7 +558,7 @@ Both calls must match on these inputs. A mismatch gives roles that don't fit the
 | `override_iam_names` | This module's `override_iam_names`. | The role lookups, for names and paths |
 | `use_deployment_mode_external_eks` | Leave it `false` on both. External mode rejects external EKS. | The inputs hash |
 | `enable_quarantine_vpc`, `enable_quarantine_pruner` | The same inputs on this module. | The inputs hash |
-| `braintrust_api_extra_secrets`, `ai_gateway_extra_secrets`, `function_secret_keys`, `service_token_secret_keys`, `ai_gateway_usage_signing_key` | The same inputs on this module. The execution roles read these secrets, the Brainstore role reads the keyrings when Brainstore runs on EC2, and the gateway task role signs with this key. | The inputs hash |
+| `braintrust_api_extra_secrets`, `ai_gateway_extra_secrets`, `brainstore_extra_secrets`, `function_secret_keys`, `service_token_secret_keys`, `ai_gateway_usage_signing_key` | The same inputs on this module. The execution roles read these secrets, the Brainstore role reads `brainstore_extra_secrets` and the keyrings when Brainstore runs on EC2, and the gateway task role signs with this key. Leaving `brainstore_extra_secrets` empty doesn't change an existing hash. | The inputs hash |
 | `enable_brainstore_ec2_ssm`, `brainstore_enable_export`, `api_ecs_enable_execute_command`, `ai_gateway_enable_execute_command`, `diagnostics_transcript_log_group_name` | The same inputs on this module. | The inputs hash |
 | `kms_key_arn`, `existing_quarantine_vpc_id` | The same inputs on this module. | The inputs hash |
 | `custom_ca_bundle_secret_arn` and `custom_ca_bundle_kms_key_arn`, `existing_brainstore_license_key_secret`, `existing_brainstore_s3_bucket_arn` and `existing_brainstore_s3_bucket_kms_key_arn` | The same inputs on this module. | The inputs hash |
