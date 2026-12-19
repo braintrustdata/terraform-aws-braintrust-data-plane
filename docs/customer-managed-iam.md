@@ -68,7 +68,7 @@ This moves a running v8 stack from module-managed IAM to IAM that your security 
 - The principal that applies the data plane can pass the customer roles. The cutover passes new role ARNs to ECS, Lambda, EventBridge Scheduler, EC2 and RDS, so it needs `iam:PassRole` on each of them with the right `iam:PassedToService`, plus `iam:GetRole` and `iam:GetInstanceProfile` for the lookups. Deployer policies are often scoped by a name prefix such as `<deployment_name>-*`. Either pick customer names that the deployer can pass, or grant the exact new ARNs. Either way, make sure the deployer can't modify the customer IAM.
 - If you set `permissions_boundary_arn`, check that the boundary allows the customer role names too. The API and warmup roles pass the quarantine function role, and a boundary that scopes `iam:PassRole` by the managed prefix blocks that.
 - You can pause every data-plane deployment, and run Terraform by hand with the Terraform version that your pipeline uses.
-- From the cutover on, your pipeline can refuse to run a module version older than the one you migrate with, and refuse a configuration whose `iam_migration_phase` isn't the one you've reached. An older release doesn't know about `iam_migration_phase`, and an ordinary managed configuration after the handoff would put workloads back on the managed roles and rewrite the policies.
+- Both configurations use one exact module release for the whole migration, and from the cutover on your pipeline can enforce that. It can also allow only the phase you've reached, plus the reviewed transitions and rollbacks from it, and apply only the saved plan it checked. An older release doesn't know about `iam_migration_phase`, and an ordinary managed configuration after the handoff would put workloads back on the managed roles and rewrite the policies.
 - With quarantine on, you've confirmed with Braintrust that your Braintrust API version creates quarantine functions under the role that the data plane selects. An API that reuses existing functions would keep running them as the managed role.
 - [`uv`](https://docs.astral.sh/uv/) is installed, so you can run `scripts/check-iam-migration-state`. Copy the script from the release tag that your module is pinned to. It reads state snapshots and plan JSON offline. It never calls AWS, runs Terraform, writes state or generates HCL.
 - You've planned the cutover like any deployment that replaces every task and instance. ECS rolls every task, every Brainstore fleet refreshes, the Lambda functions update and, with quarantine, the warmup function runs again.
@@ -98,7 +98,7 @@ override_iam_names = {
 
 The two `policy.*` keys accept only `name`, and only security's call (`iam_owner = "customer"`) uses them. Leave out `policy.api_handler_quarantine` when quarantine is off. The data plane accepts the same map and ignores the policy keys, so pass the identical map to both.
 
-Before the cutover, look for access outside this module that names the managed roles. Examples are a key policy on your own `kms_key_arn` key, statements in `additional_kms_key_policies`, policies on buckets you supply, cross-account trust, and conditions on `aws:PrincipalArn`. Add the customer roles next to the managed roles and keep both until retirement. The module's own resource policies don't need this, because its KMS key policy grants the account root and AWS services, its bucket policies only deny insecure transport, and its Lambda permissions name EventBridge.
+Before the cutover, look for access outside this module that names the managed roles. Examples are a key policy on your own `kms_key_arn` key, statements in `additional_kms_key_policies`, policies on buckets you supply, cross-account trust, and conditions on `aws:PrincipalArn`. Add the customer roles next to the managed roles and keep both until retirement. If `enable_kms_key_freeze` is on, a change to `additional_kms_key_policies` fails the plan, so turn the guard off in a reviewed apply, make the change, and turn it back on, all before the cutover. The module's own resource policies don't need this, because its KMS key policy grants the account root and AWS services, its bucket policies only deny insecure transport, and its Lambda permissions name EventBridge.
 
 ### 2. Validate
 
@@ -132,7 +132,7 @@ Set `iam_migration_phase = "cutover"`, then plan and compare the plan with the t
 | The ECS services, the Brainstore Auto Scaling groups and the `terraform_data` records for the Brainstore deployment and the database migration update in place | They pick up the new task definition revisions, launch template versions and invocation IDs |
 | `terraform_data.iam_cutover[0]` is created | It records the cutover, and retirement requires it |
 
-Nothing under `module.iam` changes. The KMS key, the S3 endpoints, the bucket policies and the Lambda permissions show no changes either. From this phase on, the module stops writing the KMS key policy and the S3 endpoint policies and leaves them as they are. Stop if the plan destroys or replaces anything beyond the rows above, or changes anything under `module.iam`.
+Nothing under `module.iam` changes. The KMS key, the S3 endpoints, the bucket policies and the Lambda permissions show no changes either. From this phase on, the module stops writing the KMS key policy and the S3 endpoint policies and leaves them as they are. With `enable_kms_key_freeze` on, the guard keeps protecting the key and its alias but stops covering the key policy at the same point, so nothing in Terraform blocks a key policy edit until security imports it in step 4. Stop if the plan destroys or replaces anything beyond the rows above, or changes anything under `module.iam`.
 
 Keep the Braintrust service versions unchanged in this apply, so the migration invocation only runs migrations that have already run. It's skipped when `invoke_database_migrations = false`.
 
@@ -256,24 +256,33 @@ The order matters. With `iam_migration_phase = "handoff"`, the module drops the 
    }
    ```
 
-   Security's plan must show only the imports, with no policy updates. If it wants to change a document, fix the copy, not the live policy. Security's credentials for the import shouldn't be able to write these policies either. With `enable_kms_key_freeze` on, the guard keeps protecting the key and its alias but no longer covers the key policy, because the module doesn't write it anymore.
+   Security's plan must show only the imports, with no policy updates. If it wants to change a document, fix the copy, not the live policy. Security's credentials for the import shouldn't be able to write these policies either.
 
 1. After the import, read each policy back and compare it with the copy. Plan both configurations. Security's plan and the data-plane plan must both show no changes.
 1. Unlock the pipeline. Later data-plane deployments keep `iam_migration_phase = "handoff"`, and their plans no longer touch the policies.
 
-If `terraform state rm` fails, the post-check fails, or you aren't sure what happened, keep the writers paused and compare the current state with `before.tfstate`.
+If `terraform state rm` fails, the post-check fails, or you aren't sure what happened, keep the writers paused. Don't plan, apply or push state. Pull the current state and compare it with `before.tfstate` offline. The comparison sorts resources, because Terraform can reorder them.
 
 ```bash
-terraform state pull > current.tfstate
-jq '.lineage, .serial' current.tfstate
-diff <(terraform state list -state=before.tfstate) <(terraform state list -state=current.tfstate)
+terraform state pull > recovery.tfstate
+jq '.lineage, .serial' before.tfstate recovery.tfstate
+normalize='del(.serial) | .resources |= sort_by(.module // "", .mode, .type, .name)'
+diff <(jq -S "$normalize" before.tfstate) <(jq -S "$normalize" recovery.tfstate)
 ```
 
-`terraform state rm` changes only the state, never the live policies. So if the lineage is the same and every line of the diff is a `<` line for an address in `removals`, restore the earlier state with `terraform state push -force before.tfstate`. Check that `terraform state list` matches `before.tfstate` again, then start this step over from saving the state, with a fresh `before.tfstate` and a new report. If the diff shows anything else, something besides the removal wrote the state. Don't push `before.tfstate` in that case. Keep the writers paused and reconcile each binding with a reviewer first.
+The snapshots and the diff can contain secrets, so handle them like the state itself. Have a reviewer read every difference. `terraform state rm` changes only the state, never the live policies.
 
-If security's import fails, the live policies keep working, but Terraform may have imported some objects before the failure. Keep the writers paused, check which objects each state now holds, and plan the remaining imports again before you retry.
+- **Same lineage and serial, and no differences.** The removal didn't write state. Start this step over from the dry run.
+- **Same lineage, serial exactly one higher, and every difference is a removed instance of an address in `removals`.** If every address in `removals` is gone, use this snapshot as the post-removal state: copy `recovery.tfstate` to `after.tfstate`, make a fresh handoff plan, run the check from the step above, and only continue if it passes. If only some are gone, stop and contact Braintrust before going further. The helper doesn't support resuming a partial removal yet, because it accepts exactly one serial increment.
+- **Anything else,** such as a different lineage, a serial more than one higher, or any other difference. Something else wrote the state. Reconcile each change with a reviewer before going on.
+
+Don't compare with `terraform state list -state=…`. With a remote backend Terraform ignores `-state` and reads the remote state for both sides. Don't push `before.tfstate` back with `terraform state push -force` either. A forced push skips Terraform's lineage and serial checks, so it can overwrite a change that another writer made, or reuse a serial.
+
+If security's import fails, the live policies keep working, but Terraform may have imported some objects before the failure. Keep the writers paused, check which objects each state now holds, and plan the remaining imports again before you retry. Never put a binding back into the data-plane state for an object that security has already imported, because two states would then own it.
 
 **To roll back** before the state removal, set `iam_migration_phase = "validate"` and apply, as in step 3. Don't use `handoff_rollback` yet, because with the bindings still in state its plan deletes the bucket policies and Lambda permissions.
+
+Every rollback switches roles, so like the cutover it publishes a new MigrateDatabaseFunction version and runs the database migration invocation again, unless `invoke_database_migrations = false`. Both `validate` and `handoff_rollback` still look up the customer IAM, so they only plan while the customer roles exist and pass the checks in [What the module checks](#what-the-module-checks).
 
 After the state removal, set `iam_migration_phase = "handoff_rollback"` and apply. Workloads return to the managed roles and the policies stay with security. Don't go back to `validate`, `cutover` or `null` after the removal. Those phases have the module write the bucket policies and Lambda permissions again, which overwrites security's bucket policies or fails on the existing statement IDs. To cut over again from `handoff_rollback`, set `handoff`, then verify the rollout and record the identities again as in step 3.
 
@@ -287,6 +296,22 @@ Workload rollback ends before the IAM deletion. It ends as soon as anyone remove
    - With quarantine on, nothing uses a quarantine function or published version that runs as the managed `<deployment_name>-QuarantineFunctionRole`, and no calls to one are in flight. Check the role of each function and published version in the quarantine VPC. If quarantine functions still use the managed role after the cutover, stop and contact Braintrust before you retire.
    - Security has imported every policy and both plans are clean.
 1. Clean up anything that names a managed role, such as the overlap grants from step 1. Once a role is deleted, AWS shows it in a policy as its unique ID instead of its ARN. Let the change propagate, then check that the customer roles still have the access they need.
+
+   If the cleanup changed the KMS key policy or an S3 endpoint policy, the next data-plane refresh shows drift on the key or endpoint, and the retirement check rejects it as drift on a protected resource. Record the new documents in the data-plane state with a reviewed refresh. Keep the configuration at `handoff` and the writers paused.
+
+   ```bash
+   terraform plan -refresh-only -out=refresh.tfplan
+   terraform show -json refresh.tfplan | jq '.resource_drift'
+   ```
+
+   Review the drift before you apply anything. On the KMS key, the S3 endpoints and the other protected resources, it must show only the policy changes from the cleanup. Drift on unprotected resources, such as the database's latest restorable time, is fine. If a protected resource shows anything else, stop and reconcile it, and don't refresh again to make it go away. Once the drift checks out, apply exactly that plan and save the result.
+
+   ```bash
+   terraform apply refresh.tfplan
+   terraform state pull > current.tfstate
+   ```
+
+   Make the retirement plan below from this state, and pass `--retirement-state current.tfstate` with a `reconciliation` record.
 
 Then change the data-plane configuration.
 
@@ -312,7 +337,7 @@ terraform show -json retire.tfplan > retire.json
 
 The plan deletes every role, policy, attachment and instance profile under `module.iam`, including `<deployment_name>-DefaultRole`, which security doesn't create. It also creates `terraform_data.external_iam_requirements[0]` with the value `retired`. Everything else is unchanged, because workloads already use the customer roles.
 
-The retirement check binds that plan to evidence from your deployment workflow. The workflow writes the evidence after it has verified everything above, and someone approves the file's SHA-256 separately. The helper can't check live AWS facts itself. It checks that the evidence, the plan and the state agree.
+The retirement check binds that plan to evidence from your deployment workflow. The workflow writes the evidence after it has verified everything above and saved `retire.json`, because the evidence includes that file's SHA-256. Someone approves the evidence file's SHA-256 separately. The helper can't check live AWS facts itself. It checks that the evidence, the plan and the state agree.
 
 ```bash
 ./check-iam-migration-state \
@@ -362,7 +387,7 @@ Terraform alone can't stop a return to managed IAM. If someone restores an ordin
    ./check-iam-migration-state --retired-plan plan.json --module-prefix module.braintrust-data-plane
    ```
 
-   It fails when a plan drops the ownership markers, writes IAM, a bucket policy or a Lambda permission, or deletes, replaces, moves or changes the policy on the KMS key or the S3 endpoints. Ordinary changes elsewhere pass. A [teardown](#teardown) fails this check too, so give it its own reviewed path through the pipeline.
+   It fails when a plan drops the ownership markers, contains any managed IAM resource, bucket policy, Lambda permission, `aws_kms_key_policy` or `aws_vpc_endpoint_policy` under the module (even an unchanged one), or deletes, replaces, moves or changes the policy on the KMS key or the S3 endpoints. Ordinary changes elsewhere pass. A [teardown](#teardown) fails this check too, so give it its own reviewed path through the pipeline.
 
 ## What stops you from converting a stack
 
