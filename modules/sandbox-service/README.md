@@ -24,6 +24,10 @@ bundles in Secrets Manager. The Lambda runtime has no `openssl`, so it loads the
 in-VPC release function writes the Kubernetes Secrets and runs Helm with the
 pinned binary. Installer source changes re-run both functions.
 
+First installs wait for workers to become ready. On upgrades, Terraform returns
+after applying the chart and the worker controller finishes the rollout in the
+background. Check the `sandbox-rollout` ConfigMap for the completed revision.
+
 `VERSIONS.json` pins one Braintrust release for the worker image, guest image
 and chart, like the other modules. Terraform reads no release metadata. Helm
 installs the chart from `oci://public.ecr.aws/braintrust/helm/sandbox-service`

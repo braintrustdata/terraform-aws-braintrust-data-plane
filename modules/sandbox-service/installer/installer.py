@@ -321,9 +321,7 @@ def release_values(config):
 
 
 ROLLOUT_ERROR = (
-    "Sandbox Service workers are not ready yet. The worker controller is still rolling them out, "
-    "and after a worker pool replacement it is still moving workers off the old pool, which keeps "
-    "running until they finish. Run the apply again to resume waiting."
+    "Sandbox Service workers are not ready yet. Run the apply again to resume waiting."
 )
 
 DRAINING_ERROR = (
@@ -417,7 +415,8 @@ def release_handler(event, context, secrets=None, eks=None, token_source=None, a
                 "contexts": [{"name": "sandbox", "context": {"cluster": "sandbox", "user": "installer", "namespace": namespace}}],
             }))
 
-        if action(event) == "delete":
+        release_action = action(event)
+        if release_action == "delete":
             return uninstall(event, kube, binary, kubeconfig)
 
         suspend_az_rebalance(autoscaling or boto3.client("autoscaling"), event["worker_autoscaling_group"])
@@ -436,15 +435,18 @@ def release_handler(event, context, secrets=None, eks=None, token_source=None, a
         kube_upsert(kube, namespace, "sandbox-telemetry", {"license-key": license_key})
 
         values = private_file(directory / "values.json", json.dumps(release_values(event)))
-        print("Installing chart and waiting for readiness", flush=True)
+        wait_for_readiness = release_action != "update"
+        readiness_args = ["--wait", "--atomic"] if wait_for_readiness else []
+        print("Applying Sandbox Service chart", flush=True)
         deadline = time.monotonic() + event["helm_timeout_seconds"]
         result = helm(binary, kubeconfig(), "upgrade", "--install", RELEASE_NAME, event["chart"], "--version", event["chart_version"], "--namespace", namespace,
-                      "--values", values, "--wait", "--atomic", "--timeout", f"{event['helm_timeout_seconds']}s", "--history-max", "5")
+                      "--values", values, *readiness_args, "--timeout", f"{event['helm_timeout_seconds']}s", "--history-max", "5")
         if result.returncode:
             raise RuntimeError(f"Sandbox Service install failed (exit {result.returncode}): {result.stderr[-2000:]}")
-        try:
-            wait_for_workers(kube, namespace, event["helm_values"].get("replicas", 1), deadline)
-        except TimeoutError:
-            raise RuntimeError(ROLLOUT_ERROR) from None
-        print("Sandbox Service installed; TLS retained in Secrets Manager", flush=True)
+        if wait_for_readiness:
+            try:
+                wait_for_workers(kube, namespace, event["helm_values"].get("replicas", 1), deadline)
+            except TimeoutError:
+                raise RuntimeError(ROLLOUT_ERROR) from None
+        print("Sandbox Service chart applied; TLS retained in Secrets Manager", flush=True)
     return {"release": RELEASE_NAME, "namespace": namespace}
