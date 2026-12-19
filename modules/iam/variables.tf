@@ -504,6 +504,15 @@ variable "ai_gateway_extra_secrets" {
   default     = []
 }
 
+variable "brainstore_extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Extra secrets for Brainstore EC2 nodes. The Brainstore role gets GetSecretValue on each secret ARN."
+  default     = []
+}
+
 variable "ai_gateway_usage_signing_key" {
   description = "Optional KMS key the gateway task role may sign usage credentials with."
   type = object({

@@ -54,6 +54,7 @@ resource "aws_iam_role_policy" "task_execution_secrets" {
             var.license_key_secret_arn,
           ],
           var.custom_ca_bundle_secret_arn == null ? [] : [var.custom_ca_bundle_secret_arn],
+          local.extra_secret_arns,
         ))
       },
       {

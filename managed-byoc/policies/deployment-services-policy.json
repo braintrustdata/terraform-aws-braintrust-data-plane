@@ -25,6 +25,12 @@
       "Resource": "arn:<AWS_PARTITION>:scheduler:<AWS_REGION>:<AWS_ACCOUNT_ID>:schedule/*/<MANAGED_RESOURCE_PREFIX>*"
     },
     {
+      "Sid": "DeleteManagedGroupSchedules",
+      "Effect": "Allow",
+      "Action": "scheduler:DeleteSchedule",
+      "Resource": "arn:<AWS_PARTITION>:scheduler:<AWS_REGION>:<AWS_ACCOUNT_ID>:schedule/<MANAGED_RESOURCE_PREFIX>*/*"
+    },
+    {
       "Sid": "ManageManagedScheduleGroups",
       "Effect": "Allow",
       "Action": [
