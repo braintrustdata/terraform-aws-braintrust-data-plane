@@ -14,7 +14,7 @@ locals {
   # the count on the role's resource, with create_iam left out. The default and
   # AIProxy invoke roles aren't here: they are managed-only, so nothing looks
   # them up. Keep the keys in step with the key lists in variables.tf, which
-  # reject a typo, and with the Role keys table in MIGRATION_V8.md.
+  # reject a typo, and with the Role keys table in docs/customer-managed-iam.md.
   external_role_gates = {
     api_handler                  = true
     api_ecs_task_execution       = local.create_ecs_api

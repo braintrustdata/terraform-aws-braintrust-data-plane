@@ -434,7 +434,7 @@ Recompute both when that document changes: a Sid, action, resource, or condition
 
 If an empty string renders a different policy than an unset input, fix that. Do not give the empty-string run its own digest.
 
-Leave the `BraintrustIAMConfigHash` pins alone unless the hashed input list or its canonicalization changes. That change fails every external stack until security applies again, and the release notes must say so. See [MIGRATION_V8.md](MIGRATION_V8.md).
+Leave the `BraintrustIAMConfigHash` pins alone unless the hashed input list or its canonicalization changes. That change fails every external stack until security applies again, and the release notes must say so. See [Upgrading an external stack](docs/customer-managed-iam.md#upgrading-an-external-stack).
 
 `pins_config_hash_inputs_and_value` and `hashes_every_input_with_its_own_value` set `enable_eks_pod_identity = true` because external EKS has no ECS trust. That input is not hashed.
 

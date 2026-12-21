@@ -215,8 +215,9 @@ output "policy_inputs" {
 # input can't defer the lookups or make role ARNs unknown. A condition makes a
 # data read depend on everything it references, and Terraform defers a data read
 # that has conditions whenever an upstream resource has a pending change. See
-# "Input-match tags" in MIGRATION_V8.md. scripts/check-iam-dependencies fails when
-# the lookups come to depend on a hashed input.
+# "Region and input-hash tags" in docs/customer-managed-iam.md.
+# scripts/check-iam-dependencies fails when the lookups come to depend on a hashed
+# input.
 #
 # Nothing should read this output. Reading it adds nothing: it is always null, and
 # every role ARN output already waits for the upstream resources of every hashed
@@ -236,6 +237,6 @@ output "external_role_checks" {
 
   precondition {
     condition     = length(local.roles_with_wrong_inputs_hash) == 0
-    error_message = "Roles created by security's modules/iam call don't match this stack's IAM inputs, which hash to ${local.policy_inputs_hash}: ${join("; ", local.roles_with_wrong_inputs_hash)}. Security's modules/iam call and this stack must pass the same values for the inputs in MIGRATION_V8.md's must-match table. This stack's values are ${jsonencode(local.policy_inputs)}. Compare them with the policy_inputs output of security's call. If this stack changed an input on purpose, security applies the same change first. Otherwise restore this stack's input. A role with no BraintrustIAMConfigHash tag needs security's modules/iam call applied again at this module version, which adds the tag in place. If your security team creates roles another way, tag each one BraintrustIAMConfigHash = ${local.policy_inputs_hash}."
+    error_message = "Roles created by security's modules/iam call don't match this stack's IAM inputs, which hash to ${local.policy_inputs_hash}: ${join("; ", local.roles_with_wrong_inputs_hash)}. Security's modules/iam call and this stack must pass the same values for the inputs in the must-match table in docs/customer-managed-iam.md. This stack's values are ${jsonencode(local.policy_inputs)}. Compare them with the policy_inputs output of security's call. If this stack changed an input on purpose, security applies the same change first. Otherwise restore this stack's input. A role with no BraintrustIAMConfigHash tag needs security's modules/iam call applied again at this module version, which adds the tag in place. If your security team creates roles another way, tag each one BraintrustIAMConfigHash = ${local.policy_inputs_hash}."
   }
 }
