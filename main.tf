@@ -78,28 +78,51 @@ locals {
   # Object presence remains plan-known even when its fields reference resources
   # whose values will not be known until apply.
   use_postgres_connection_override = var.postgres_connection_override != null
-  postgres_credentials_secret_arn = coalesce(
-    try(var.postgres_connection_override.credentials_secret_arn, null),
-    module.database.postgres_database_secret_arn,
+  # Assembles a module-owned URL secret when services should not use the URL secret from module.database.
+  use_assembled_database_url = local.use_postgres_connection_override || !var.create_database
+  postgres_credentials_secret_arn = (
+    var.create_database
+    ? coalesce(
+      try(var.postgres_connection_override.credentials_secret_arn, null),
+      module.database.postgres_database_secret_arn,
+    )
+    : var.existing_postgres_connection.credentials_secret_arn
   )
   postgres_credentials = jsondecode(data.aws_secretsmanager_secret_version.postgres_credentials.secret_string)
   postgres_username    = local.postgres_credentials.username
   postgres_password    = local.postgres_credentials.password
-  postgres_host = coalesce(
-    try(var.postgres_connection_override.host, null),
-    module.database.postgres_database_address,
+  postgres_host = (
+    var.create_database
+    ? coalesce(
+      try(var.postgres_connection_override.host, null),
+      module.database.postgres_database_address,
+    )
+    : var.existing_postgres_connection.host
   )
-  database_url_override_suffix = substr(sha1(join("|", [
-    try(coalesce(var.postgres_connection_override.host, ""), ""),
-    try(coalesce(var.postgres_connection_override.credentials_secret_arn, ""), ""),
-  ])), 0, 8)
+  postgres_port = (
+    var.create_database
+    ? module.database.postgres_database_port
+    : var.existing_postgres_connection.port
+  )
+  database_credentials_kms_key_arn = var.create_database ? null : var.existing_postgres_connection.credentials_kms_key_arn
+  database_url_override_suffix = substr(sha1(join("|", concat(
+    [
+      try(coalesce(var.postgres_connection_override.host, ""), ""),
+      try(coalesce(var.postgres_connection_override.credentials_secret_arn, ""), ""),
+    ],
+    var.create_database ? [] : [
+      var.existing_postgres_connection.host,
+      var.existing_postgres_connection.credentials_secret_arn,
+      tostring(var.existing_postgres_connection.port),
+    ],
+  ))), 0, 8)
   database_url_secret_arn = (
-    local.use_postgres_connection_override
+    local.use_assembled_database_url
     ? aws_secretsmanager_secret.database_url_override[0].arn
     : module.database.postgres_database_url_secret_arn
   )
   database_url_secret_version_id = (
-    local.use_postgres_connection_override
+    local.use_assembled_database_url
     ? aws_secretsmanager_secret_version.database_url_override[0].version_id
     : module.database.postgres_database_url_secret_version_id
   )
@@ -136,9 +159,14 @@ locals {
   internal_observability_api_key_secret_arn     = local.create_internal_observability_secret ? aws_secretsmanager_secret.internal_observability_api_key[0].arn : ""
   internal_observability_api_key_secret_version = local.create_internal_observability_secret ? aws_secretsmanager_secret_version.internal_observability_api_key[0].version_id : ""
 
-  create_ingress                 = !var.use_deployment_mode_external_eks && !var.enable_private_dataplane
-  api_url                        = var.enable_private_dataplane ? (var.braintrust_api_alb_custom_domain == null ? null : "https://${var.braintrust_api_alb_custom_domain}") : (local.create_ingress ? module.ingress[0].api_url : null)
-  voice_session_ws_base_url      = var.enable_voice_sessions ? replace(var.custom_domain != null ? "https://${var.custom_domain}" : local.api_url, "https://", "wss://") : null
+  create_ingress = !var.use_deployment_mode_external_eks && !var.enable_private_dataplane
+  api_url        = var.enable_private_dataplane ? (var.braintrust_api_alb_custom_domain == null ? null : "https://${var.braintrust_api_alb_custom_domain}") : (local.create_ingress ? module.ingress[0].api_url : null)
+  enable_voice_sessions = (
+    coalesce(var.enable_voice_sessions, !var.use_deployment_mode_external_eks && var.braintrust_api_version_override == null)
+    # Let private_dataplane_requirements report a missing customer domain.
+    && !(var.enable_private_dataplane && var.braintrust_api_alb_custom_domain == null)
+  )
+  voice_session_ws_base_url      = local.enable_voice_sessions ? replace(var.custom_domain != null ? "https://${var.custom_domain}" : local.api_url, "https://", "wss://") : null
   internal_api_url               = local.create_ecs_api ? (var.enable_private_dataplane ? module.api_ecs[0].internal_url : module.api_ecs[0].http_url) : null
   api_ecs_url_ssm_parameter_name = "/braintrust/${var.deployment_name}/ecs-api-url"
 
@@ -340,6 +368,7 @@ module "quarantine_vpc" {
 
 module "database" {
   source                              = "./modules/database"
+  create_database                     = var.create_database
   deployment_name                     = var.deployment_name
   postgres_instance_type              = var.postgres_instance_type
   multi_az                            = var.postgres_multi_az
@@ -403,6 +432,9 @@ module "redis" {
     local.bastion_security_group,
   )
   loop_runtime_security_groups = local.loop_runtime_authorized_security_groups
+  create_redis                 = var.create_redis
+  existing_redis_host          = var.existing_redis_host
+  existing_redis_port          = var.existing_redis_port
   use_redis_replication_group  = var.use_redis_replication_group
   redis_instance_type          = var.redis_instance_type
   redis_version                = var.redis_version
@@ -450,7 +482,7 @@ module "services" {
   postgres_username = local.postgres_username
   postgres_password = local.postgres_password
   postgres_host     = local.postgres_host
-  postgres_port     = module.database.postgres_database_port
+  postgres_port     = local.postgres_port
 
   use_redis_replication_group = var.use_redis_replication_group
   redis_auth_token            = module.redis.redis_auth_token
@@ -475,6 +507,7 @@ module "services" {
   # Billing usage telemetry
   disable_billing_telemetry_aggregation = var.disable_billing_telemetry_aggregation
   billing_telemetry_log_level           = var.billing_telemetry_log_level
+  enable_scheduled_jobs                 = var.enable_scheduled_jobs
 
   # Networking
   vpc_id = local.main_vpc_id
@@ -589,6 +622,7 @@ module "gateway_ecs" {
   redis_url_secret_version_id = module.redis.redis_url_secret_version_id
   redis_port                  = module.redis.redis_port
   redis_security_group_id     = module.redis.redis_security_group_id
+  manage_redis_ingress        = var.create_redis
   target_group_arn            = module.gateway_alb[0].gateway_target_group_arn
   alb_security_group_id       = module.gateway_alb[0].gateway_alb_security_group_id
   gateway_http_listener_arn   = module.gateway_alb[0].gateway_http_listener_arn
@@ -806,6 +840,7 @@ module "loop_runtime_ecs" {
     BRAINTRUST_API_URL        = local.internal_api_url
     LOOP_RUNTIME_AI_PROXY_URL = local.loop_runtime_ai_proxy_url
   } : {})
+  extra_secrets = var.loop_runtime_extra_secrets
 
   internal_observability_enabled                = local.create_internal_observability_secret
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
@@ -837,7 +872,7 @@ module "api_ecs" {
   deployment_name      = var.deployment_name
   api_version_override = local.api_version_tag
 
-  enable_voice_sessions     = var.enable_voice_sessions
+  enable_voice_sessions     = local.enable_voice_sessions
   voice_session_ws_base_url = local.voice_session_ws_base_url
 
   # Telemetry
@@ -921,7 +956,12 @@ module "api_ecs" {
   unsafe_url_request_mode                                      = var.unsafe_url_request_mode
   url_security_dns_servers                                     = var.url_security_dns_servers
   url_security_allow_cidrs                                     = var.url_security_allow_cidrs
-  extra_env_vars = merge(var.braintrust_api_extra_env_vars, local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, local.brainstore_pools_api_env_vars, var.enable_private_dataplane ? {
+  extra_env_vars                                               = var.braintrust_api_extra_env_vars
+  extra_env_vars_by_service = {
+    for svc in ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"] :
+    svc => var.service_extra_env_vars[svc]
+  }
+  managed_env_vars = merge(local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, local.brainstore_pools_api_env_vars, var.enable_private_dataplane ? {
     QUARANTINE_API_ACCESS_ENABLED = tostring(local.create_private_quarantine_api_access)
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
@@ -994,7 +1034,6 @@ module "ingress" {
   gateway_alb_arn                       = module.gateway_alb[0].gateway_alb_arn
   gateway_alb_dns_name                  = trimprefix(module.gateway_ecs[0].gateway_url, "http://")
   gateway_cloudfront_ingress_rule_id    = module.gateway_alb[0].gateway_cloudfront_vpc_origin_ingress_rule_id
-  enable_voice_sessions                 = var.enable_voice_sessions
   api_ecs_alb_arn                       = module.api_ecs[0].alb_arn
   api_ecs_alb_domain                    = module.api_ecs[0].alb_domain
   api_ecs_alb_https_enabled             = module.api_ecs[0].alb_https_enabled
@@ -1065,6 +1104,7 @@ module "iam" {
   existing_brainstore_license_key_secret     = var.existing_brainstore_license_key_secret
   existing_brainstore_s3_bucket_arn          = var.existing_brainstore_s3_bucket_arn
   existing_brainstore_s3_bucket_kms_key_arn  = var.existing_brainstore_s3_bucket_kms_key_arn
+  database_credentials_kms_key_arn           = local.database_credentials_kms_key_arn
   existing_attachment_s3_bucket_arn          = local.attachment_s3_bucket_arn
   existing_attachment_s3_bucket_kms_key_arn  = local.attachment_s3_bucket_kms_key_arn
   external_attachment_s3_bucket_arns         = var.external_attachment_s3_bucket_arns
@@ -1072,22 +1112,29 @@ module "iam" {
   existing_quarantine_vpc_id                 = var.existing_quarantine_vpc_id
   diagnostics_transcript_log_group_name      = var.diagnostics_transcript_log_group_name
   ai_gateway_bedrock_assume_role_arns        = var.ai_gateway_bedrock_assume_role_arns
+  ai_gateway_bedrock_inference_profiles      = var.ai_gateway_bedrock_inference_profiles
   braintrust_api_extra_secrets               = var.braintrust_api_extra_secrets
   ai_gateway_extra_secrets                   = var.ai_gateway_extra_secrets
+  brainstore_extra_secrets                   = var.brainstore_extra_secrets
   function_secret_keys                       = var.function_secret_keys
   service_token_secret_keys                  = var.service_token_secret_keys
   ai_gateway_usage_signing_key               = var.ai_gateway_usage_signing_key
 
-  # A standalone run has no created_resources, so the child needs to know whether
-  # the override is set and which credentials secret it names.
-  use_postgres_connection_override                    = local.use_postgres_connection_override
-  postgres_connection_override_credentials_secret_arn = try(var.postgres_connection_override.credentials_secret_arn, null)
+  # A standalone run has no created_resources, so the child needs to know when the
+  # URL secret is the assembled one and which caller credentials secret to read.
+  # That is postgres_connection_override, and also an existing database.
+  use_postgres_connection_override = local.use_assembled_database_url
+  postgres_connection_override_credentials_secret_arn = (
+    var.create_database
+    ? try(var.postgres_connection_override.credentials_secret_arn, null)
+    : try(var.existing_postgres_connection.credentials_secret_arn, null)
+  )
 
   # Exact ARNs of the KMS key, secrets, buckets and quarantine VPC this module
   # creates. Terraform tracks this object as one value, so every policy that
   # reads it waits for all of them. Keep fleet values out of it, as explained
-  # below. database_secret_arn is the credentials secret from
-  # postgres_connection_override when that is set.
+  # below. database_secret_arn is the caller secret when postgres_connection_override
+  # or an existing database sets one, and the module secret otherwise.
   created_resources = {
     kms_key_arn                               = var.kms_key_arn == "" ? module.kms[0].key_arn : null
     database_secret_arn                       = local.postgres_credentials_secret_arn
@@ -1246,6 +1293,7 @@ module "brainstore" {
   version_override                              = var.brainstore_version_override
   skip_pg_for_brainstore_objects                = var.skip_pg_for_brainstore_objects
   extra_env_vars                                = var.brainstore_extra_env_vars
+  extra_secrets                                 = var.brainstore_extra_secrets
   extra_env_vars_writer                         = var.brainstore_extra_env_vars_writer
   writer_instance_count                         = var.brainstore_writer_instance_count
   writer_instance_type                          = var.brainstore_writer_instance_type
@@ -1254,6 +1302,7 @@ module "brainstore" {
   automation_writer_max_capacity                = var.brainstore_automation_writer_max_capacity
   automation_writer_target_cpu_utilization      = var.brainstore_automation_writer_target_cpu_utilization
   automation_writer_target_memory_utilization   = var.brainstore_automation_writer_target_memory_utilization
+  automation_writer_queue_autoscaling           = var.brainstore_automation_writer_queue_autoscaling
   automation_writer_instance_type               = var.brainstore_automation_writer_instance_type
   extra_env_vars_automation_writer              = var.brainstore_extra_env_vars_automation_writer
   cache_file_size_automation_writer             = var.brainstore_cache_file_size_automation_writer
@@ -1265,7 +1314,7 @@ module "brainstore" {
   ai_proxy_url_ssm_parameter                    = local.brainstore_ai_proxy_url_ssm_parameter
   monitoring_telemetry                          = var.monitoring_telemetry
   database_host                                 = local.postgres_host
-  database_port                                 = module.database.postgres_database_port
+  database_port                                 = local.postgres_port
   database_secret_arn                           = local.postgres_credentials_secret_arn
   function_secret_arn                           = local.function_secret_arn
   service_token_secret_arn                      = local.service_token_secret_arn
@@ -1412,6 +1461,7 @@ module "brainstore_pools" {
   monitoring_telemetry           = var.monitoring_telemetry
   skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
   extra_env_vars                 = var.brainstore_extra_env_vars
+  extra_secrets                  = var.brainstore_extra_secrets
 
   brainstore_s3_bucket_arn       = module.storage.brainstore_bucket_arn
   lambda_responses_s3_bucket_arn = module.storage.lambda_responses_bucket_arn

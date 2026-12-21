@@ -1,0 +1,2233 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Conditions": {
+    "DiagnosticsActivationEnabled": {
+      "Fn::Equals": [
+        {
+          "Ref": "DiagnosticsActivationEnabled"
+        },
+        "true"
+      ]
+    }
+  },
+  "Description": "Braintrust BYOC customer bootstrap.",
+  "Metadata": {
+    "OutpostSandboxService": {
+      "Revision": "2026-12-02-sandbox-service.1"
+    }
+  },
+  "Outputs": {
+    "AwsAccountId": {
+      "Value": {
+        "Ref": "AWS::AccountId"
+      }
+    },
+    "AwsRegion": {
+      "Value": {
+        "Ref": "AWS::Region"
+      }
+    },
+    "BrainstoreLicenseSecretPath": {
+      "Value": "braintrust-byoc/licenses/"
+    },
+    "DeployRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "DeploymentRole",
+          "Arn"
+        ]
+      }
+    },
+    "DeploymentRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "DeploymentRole",
+          "Arn"
+        ]
+      }
+    },
+    "DiagnosticsActivationEnabled": {
+      "Value": {
+        "Ref": "DiagnosticsActivationEnabled"
+      }
+    },
+    "DiagnosticsRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "DiagnosticsRole",
+          "Arn"
+        ]
+      }
+    },
+    "DiagnosticsRoleId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "DiagnosticsRole",
+          "RoleId"
+        ]
+      }
+    },
+    "DiagnosticsShellDocument": {
+      "Value": "BraintrustDiagnosticsShell-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+    },
+    "DiagnosticsTranscriptLogGroup": {
+      "Value": "/braintrust-byoc/\u003cBOOTSTRAP_IDENTIFIER\u003e/diagnostics"
+    },
+    "ObserverRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ObserverRole",
+          "Arn"
+        ]
+      }
+    },
+    "OperationLogBucket": {
+      "Value": "\u003cOPERATION_LOG_BUCKET\u003e"
+    },
+    "RuntimePermissionsBoundaryArn": {
+      "Value": "arn:aws:iam::\u003cACCOUNT_ID\u003e:policy/braintrust-byoc/BraintrustRuntimeBoundary-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+    },
+    "TerraformStateBucket": {
+      "Value": "\u003cSTATE_BUCKET\u003e"
+    }
+  },
+  "Parameters": {
+    "DiagnosticsActivationEnabled": {
+      "AllowedValues": [
+        "true",
+        "false"
+      ],
+      "Default": "true",
+      "Description": "Controls new Diagnostics sessions; existing sessions follow native expiry.",
+      "Type": "String"
+    },
+    "ExternalId": {
+      "MaxLength": 128,
+      "MinLength": 16,
+      "NoEcho": true,
+      "Type": "String"
+    }
+  },
+  "Resources": {
+    "BraintrustDeploymentDataPolicy": {
+      "Properties": {
+        "ManagedPolicyName": "BraintrustDeploymentDataPolicy-\u003cBOOTSTRAP_IDENTIFIER\u003e",
+        "Path": "/braintrust-byoc/",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "s3:GetObject",
+                "s3:PutObject"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:s3:::\u003cSTATE_BUCKET\u003e/braintrust-byoc/\u003cBOOTSTRAP_IDENTIFIER\u003e/*"
+            },
+            {
+              "Action": "s3:DeleteObject",
+              "Effect": "Allow",
+              "Resource": "arn:aws:s3:::\u003cSTATE_BUCKET\u003e/braintrust-byoc/\u003cBOOTSTRAP_IDENTIFIER\u003e/*.tflock"
+            },
+            {
+              "Action": [
+                "s3:GetBucketLocation",
+                "s3:GetEncryptionConfiguration",
+                "s3:GetBucketVersioning"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:s3:::\u003cSTATE_BUCKET\u003e",
+                "arn:aws:s3:::\u003cOPERATION_LOG_BUCKET\u003e"
+              ]
+            },
+            {
+              "Action": "s3:ListBucket",
+              "Condition": {
+                "StringLike": {
+                  "s3:prefix": "braintrust-byoc/\u003cBOOTSTRAP_IDENTIFIER\u003e/*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:s3:::\u003cSTATE_BUCKET\u003e"
+            },
+            {
+              "Action": "s3:PutObject",
+              "Effect": "Allow",
+              "Resource": "arn:aws:s3:::\u003cOPERATION_LOG_BUCKET\u003e/braintrust-byoc/operations/\u003cBOOTSTRAP_IDENTIFIER\u003e/*"
+            },
+            {
+              "Action": "s3:ListBucket",
+              "Condition": {
+                "StringLike": {
+                  "s3:prefix": "braintrust-byoc/operations/\u003cBOOTSTRAP_IDENTIFIER\u003e/*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:s3:::\u003cOPERATION_LOG_BUCKET\u003e"
+            },
+            {
+              "Action": [
+                "s3:GetBucketLocation",
+                "s3:GetObject",
+                "s3:GetObjectVersion",
+                "s3:ListBucket"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:s3:::braintrust-assets-\u003cREGION\u003e",
+                "arn:aws:s3:::braintrust-assets-\u003cREGION\u003e/*"
+              ]
+            },
+            {
+              "Action": [
+                "s3:CreateBucket",
+                "s3:DeleteBucket",
+                "s3:DeleteBucketPolicy",
+                "s3:GetAccelerateConfiguration",
+                "s3:GetBucketAcl",
+                "s3:GetBucketCORS",
+                "s3:GetBucketLocation",
+                "s3:GetBucketLogging",
+                "s3:GetBucketNotification",
+                "s3:GetBucketObjectLockConfiguration",
+                "s3:GetBucketOwnershipControls",
+                "s3:GetBucketPolicy",
+                "s3:GetBucketPolicyStatus",
+                "s3:GetBucketPublicAccessBlock",
+                "s3:GetBucketRequestPayment",
+                "s3:GetBucketTagging",
+                "s3:GetBucketVersioning",
+                "s3:GetBucketWebsite",
+                "s3:GetEncryptionConfiguration",
+                "s3:GetLifecycleConfiguration",
+                "s3:GetReplicationConfiguration",
+                "s3:ListBucket",
+                "s3:ListBucketVersions",
+                "s3:PutBucketCORS",
+                "s3:PutBucketLogging",
+                "s3:PutBucketNotification",
+                "s3:PutBucketObjectLockConfiguration",
+                "s3:PutBucketOwnershipControls",
+                "s3:PutBucketPolicy",
+                "s3:PutBucketPublicAccessBlock",
+                "s3:PutBucketRequestPayment",
+                "s3:PutBucketTagging",
+                "s3:PutBucketVersioning",
+                "s3:PutBucketWebsite",
+                "s3:PutEncryptionConfiguration",
+                "s3:PutLifecycleConfiguration",
+                "s3:GetBucketAbac",
+                "s3:PutBucketAbac",
+                "s3:TagResource",
+                "s3:UntagResource",
+                "s3:ListTagsForResource"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:s3:::\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": [
+                "secretsmanager:CancelRotateSecret",
+                "secretsmanager:CreateSecret",
+                "secretsmanager:DeleteResourcePolicy",
+                "secretsmanager:DeleteSecret",
+                "secretsmanager:DescribeSecret",
+                "secretsmanager:GetResourcePolicy",
+                "secretsmanager:GetSecretValue",
+                "secretsmanager:ListSecretVersionIds",
+                "secretsmanager:PutSecretValue",
+                "secretsmanager:RestoreSecret",
+                "secretsmanager:RotateSecret",
+                "secretsmanager:TagResource",
+                "secretsmanager:UntagResource",
+                "secretsmanager:UpdateSecret",
+                "secretsmanager:UpdateSecretVersionStage"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:secretsmanager:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:secret:\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": [
+                "secretsmanager:GetRandomPassword",
+                "secretsmanager:ListSecrets"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "kms:Decrypt",
+                "kms:Encrypt"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "kms:ViaService": "lambda.\u003cREGION\u003e.amazonaws.com"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/BraintrustDeploymentName": "\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:kms:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:key/*"
+            },
+            {
+              "Action": [
+                "kms:Decrypt",
+                "kms:GenerateDataKey"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "kms:ViaService": "secretsmanager.\u003cREGION\u003e.amazonaws.com"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/BraintrustDeploymentName": "\u003cMANAGED_RESOURCE_PREFIX\u003e*",
+                  "kms:EncryptionContext:SecretARN": "arn:aws:secretsmanager:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:secret:\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:kms:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:key/*"
+            },
+            {
+              "Action": [
+                "secretsmanager:DescribeSecret",
+                "secretsmanager:GetSecretValue"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:secretsmanager:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:secret:braintrust-byoc/licenses/*"
+            },
+            {
+              "Action": [
+                "s3express:CreateBucket",
+                "s3express:CreateSession",
+                "s3express:GetLifecycleConfiguration",
+                "s3express:PutLifecycleConfiguration",
+                "s3express:GetBucketPolicy",
+                "s3express:PutBucketPolicy",
+                "s3express:DeleteBucketPolicy",
+                "s3express:TagResource",
+                "s3express:UntagResource",
+                "s3express:ListTagsForResource"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:s3express:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:bucket/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore-\u003cACCOUNT_ID\u003e--*--x-s3"
+            },
+            {
+              "Action": [
+                "s3express:CreateAccessPoint",
+                "s3express:GetAccessPoint",
+                "s3express:DeleteAccessPoint",
+                "s3express:GetAccessPointScope",
+                "s3express:PutAccessPointScope",
+                "s3express:DeleteAccessPointScope",
+                "s3express:TagResource",
+                "s3express:UntagResource",
+                "s3express:ListTagsForResource"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:s3express:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:accesspoint/\u003cMANAGED_RESOURCE_PREFIX\u003e*-usage--*--xa-s3"
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "Type": "AWS::IAM::ManagedPolicy"
+    },
+    "BraintrustDeploymentDiagnosticsPolicy": {
+      "Properties": {
+        "ManagedPolicyName": "BraintrustDeploymentDiagnosticsPolicy-\u003cBOOTSTRAP_IDENTIFIER\u003e",
+        "Path": "/braintrust-byoc/",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "ssm:GetDocument",
+                "ssm:DescribeDocument"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:ssm:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:document/BraintrustDiagnosticsShell-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+            },
+            {
+              "Action": "ssm:DescribeInstanceInformation",
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": "iam:UpdateAssumeRolePolicy",
+              "Condition": {
+                "StringEquals": {
+                  "aws:PrincipalTag/outpost_diagnostics_capability": [
+                    "diagnostics_grant",
+                    "diagnostics_close"
+                  ]
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/braintrust-byoc/BraintrustDiagnosticsRole-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+            },
+            {
+              "Action": [
+                "cloudformation:UpdateStack",
+                "cloudformation:DeleteStack",
+                "cloudformation:CreateChangeSet",
+                "cloudformation:ExecuteChangeSet",
+                "cloudformation:SetStackPolicy"
+              ],
+              "Effect": "Deny",
+              "Resource": {
+                "Ref": "AWS::StackId"
+              }
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "Type": "AWS::IAM::ManagedPolicy"
+    },
+    "BraintrustDeploymentEKSPolicy": {
+      "Properties": {
+        "ManagedPolicyName": "BraintrustDeploymentEKSPolicy-\u003cBOOTSTRAP_IDENTIFIER\u003e",
+        "Path": "/braintrust-byoc/",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "eks:ListClusters",
+                "eks:DescribeClusterVersions",
+                "eks:DescribeAddonVersions",
+                "eks:DescribeAddonConfiguration"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "\u003cREGION\u003e"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": "eks:CreateCluster",
+              "Condition": {
+                "Bool": {
+                  "eks:bootstrapClusterCreatorAdminPermissions": "false"
+                },
+                "StringEquals": {
+                  "aws:RequestedRegion": "\u003cREGION\u003e",
+                  "eks:authenticationMode": "API"
+                },
+                "StringLike": {
+                  "aws:RequestTag/BraintrustDeploymentName": "\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "eks:DescribeCluster",
+                "eks:DescribeNodegroup",
+                "eks:DescribeAddon",
+                "eks:DescribeUpdate",
+                "eks:ListNodegroups",
+                "eks:ListAddons",
+                "eks:ListUpdates",
+                "eks:ListTagsForResource",
+                "eks:CreateNodegroup",
+                "eks:CreateAddon",
+                "eks:DeleteCluster",
+                "eks:DeleteNodegroup",
+                "eks:DeleteAddon",
+                "eks:UpdateClusterConfig",
+                "eks:UpdateClusterVersion",
+                "eks:UpdateNodegroupConfig",
+                "eks:UpdateNodegroupVersion",
+                "eks:UpdateAddon",
+                "eks:TagResource",
+                "eks:UntagResource"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:cluster/\u003cMANAGED_RESOURCE_PREFIX\u003e*",
+                "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:nodegroup/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*/*",
+                "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:addon/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*/*"
+              ]
+            },
+            {
+              "Action": "eks:CreateAccessEntry",
+              "Condition": {
+                "ForAllValues:StringEquals": {
+                  "eks:kubernetesGroups": [
+                    "braintrust:deployment"
+                  ]
+                },
+                "Null": {
+                  "eks:kubernetesGroups": "false",
+                  "eks:username": "true"
+                },
+                "StringEquals": {
+                  "eks:accessEntryType": "STANDARD",
+                  "eks:principalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/braintrust-byoc/BraintrustDeploymentRole-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:cluster/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": "eks:CreateAccessEntry",
+              "Condition": {
+                "ForAllValues:StringEquals": {
+                  "eks:kubernetesGroups": [
+                    "braintrust:observer"
+                  ]
+                },
+                "Null": {
+                  "eks:kubernetesGroups": "false",
+                  "eks:username": "true"
+                },
+                "StringEquals": {
+                  "eks:accessEntryType": "STANDARD",
+                  "eks:principalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/braintrust-byoc/BraintrustObserverRole-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:cluster/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": [
+                "eks:DescribeAccessEntry",
+                "eks:DeleteAccessEntry",
+                "eks:ListAssociatedAccessPolicies",
+                "eks:TagResource",
+                "eks:UntagResource"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "eks:principalArn": [
+                    "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/braintrust-byoc/BraintrustDeploymentRole-\u003cBOOTSTRAP_IDENTIFIER\u003e",
+                    "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/braintrust-byoc/BraintrustObserverRole-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+                  ]
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:access-entry/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*/*/*/*"
+            },
+            {
+              "Action": "eks:ListAccessEntries",
+              "Effect": "Allow",
+              "Resource": "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:cluster/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": "iam:PassRole",
+              "Condition": {
+                "StringEquals": {
+                  "iam:PassedToService": "eks.amazonaws.com"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": "eks:CreateAccessEntry",
+              "Condition": {
+                "Null": {
+                  "eks:kubernetesGroups": "true",
+                  "eks:username": "true"
+                },
+                "StringEquals": {
+                  "eks:accessEntryType": "STANDARD"
+                },
+                "StringLike": {
+                  "eks:principalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-release"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:cluster/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox"
+            },
+            {
+              "Action": "eks:CreateAccessEntry",
+              "Condition": {
+                "ForAllValues:StringEquals": {
+                  "eks:kubernetesGroups": [
+                    "braintrust:sandbox-worker-node-readers"
+                  ]
+                },
+                "Null": {
+                  "eks:kubernetesGroups": "false",
+                  "eks:username": "true"
+                },
+                "StringEquals": {
+                  "eks:accessEntryType": "STANDARD"
+                },
+                "StringLike": {
+                  "eks:principalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-loop-runtime-task"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:cluster/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox"
+            },
+            {
+              "Action": [
+                "eks:AssociateAccessPolicy",
+                "eks:DisassociateAccessPolicy"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "eks:policyArn": "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+                },
+                "StringEqualsIfExists": {
+                  "eks:accessScope": "cluster"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:access-entry/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox/role/\u003cACCOUNT_ID\u003e/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-release/*"
+            },
+            {
+              "Action": [
+                "eks:DescribeAccessEntry",
+                "eks:DeleteAccessEntry",
+                "eks:ListAssociatedAccessPolicies",
+                "eks:TagResource",
+                "eks:UntagResource"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:access-entry/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox/role/\u003cACCOUNT_ID\u003e/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-release/*",
+                "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:access-entry/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox/role/\u003cACCOUNT_ID\u003e/\u003cMANAGED_RESOURCE_PREFIX\u003e*-loop-runtime-task/*"
+              ]
+            },
+            {
+              "Action": [
+                "eks:CreatePodIdentityAssociation",
+                "eks:DescribePodIdentityAssociation",
+                "eks:UpdatePodIdentityAssociation",
+                "eks:DeletePodIdentityAssociation",
+                "eks:TagResource",
+                "eks:UntagResource"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:cluster/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox",
+                "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:podidentityassociation/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox/*"
+              ]
+            },
+            {
+              "Action": "iam:PassRole",
+              "Condition": {
+                "StringEquals": {
+                  "iam:PassedToService": "pods.eks.amazonaws.com"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-*"
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "Type": "AWS::IAM::ManagedPolicy"
+    },
+    "BraintrustDeploymentInfrastructurePolicy": {
+      "Properties": {
+        "ManagedPolicyName": "BraintrustDeploymentInfrastructurePolicy-\u003cBOOTSTRAP_IDENTIFIER\u003e",
+        "Path": "/braintrust-byoc/",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "acm:*",
+                "apigateway:*",
+                "application-autoscaling:*",
+                "autoscaling-plans:*",
+                "autoscaling:*",
+                "cloudfront:*",
+                "ec2:*",
+                "ecr-public:*",
+                "ecr:*",
+                "ecs:Create*",
+                "ecs:Delete*",
+                "ecs:Deregister*",
+                "ecs:Describe*",
+                "ecs:List*",
+                "ecs:Put*",
+                "ecs:Register*",
+                "ecs:RunTask",
+                "ecs:Start*",
+                "ecs:Stop*",
+                "ecs:TagResource",
+                "ecs:UntagResource",
+                "ecs:Update*",
+                "elasticache:*",
+                "elasticfilesystem:*",
+                "elasticloadbalancing:*",
+                "events:*",
+                "health:*",
+                "rds:*",
+                "route53:*",
+                "route53resolver:*",
+                "servicequotas:*",
+                "sns:*",
+                "sqs:*",
+                "wafv2:*"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "cloudformation:CreateStack",
+                "cloudformation:DeleteStack",
+                "cloudformation:DescribeStackEvents",
+                "cloudformation:DescribeStacks",
+                "cloudformation:GetTemplate",
+                "cloudformation:UpdateStack"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:cloudformation:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:stack/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*"
+            },
+            {
+              "Action": [
+                "account:Get*",
+                "account:List*",
+                "cloudtrail:Describe*",
+                "cloudtrail:Get*",
+                "cloudtrail:List*",
+                "cloudtrail:LookupEvents",
+                "sts:GetCallerIdentity"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "ssm:AddTagsToResource",
+                "ssm:DeleteParameter",
+                "ssm:GetParameter",
+                "ssm:GetParameters",
+                "ssm:ListTagsForResource",
+                "ssm:PutParameter",
+                "ssm:RemoveTagsFromResource"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:ssm:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:parameter/\u003cMANAGED_RESOURCE_PREFIX\u003e*",
+                "arn:aws:ssm:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:parameter/braintrust/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*"
+              ]
+            },
+            {
+              "Action": "ssm:DescribeParameters",
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "iam:GetInstanceProfile",
+                "iam:GetPolicy",
+                "iam:GetPolicyVersion",
+                "iam:GetRole",
+                "iam:GetRolePolicy",
+                "iam:ListAttachedRolePolicies",
+                "iam:ListInstanceProfilesForRole",
+                "iam:ListPolicyVersions",
+                "iam:ListRolePolicies",
+                "iam:ListRoleTags"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "iam:AttachRolePolicy",
+                "iam:DeleteRole",
+                "iam:DeleteRolePolicy",
+                "iam:DetachRolePolicy",
+                "iam:PutRolePolicy",
+                "iam:TagRole",
+                "iam:UntagRole",
+                "iam:UpdateAssumeRolePolicy",
+                "iam:UpdateRole",
+                "iam:UpdateRoleDescription"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": "iam:CreateRole",
+              "Condition": {
+                "ArnEquals": {
+                  "iam:PermissionsBoundary": "arn:aws:iam::\u003cACCOUNT_ID\u003e:policy/braintrust-byoc/BraintrustRuntimeBoundary-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": "iam:PutRolePermissionsBoundary",
+              "Condition": {
+                "ArnEquals": {
+                  "iam:PermissionsBoundary": "arn:aws:iam::\u003cACCOUNT_ID\u003e:policy/braintrust-byoc/BraintrustRuntimeBoundary-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": [
+                "iam:AddRoleToInstanceProfile",
+                "iam:CreateInstanceProfile",
+                "iam:DeleteInstanceProfile",
+                "iam:RemoveRoleFromInstanceProfile",
+                "iam:TagInstanceProfile",
+                "iam:UntagInstanceProfile"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:iam::\u003cACCOUNT_ID\u003e:instance-profile/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": [
+                "iam:CreatePolicy",
+                "iam:CreatePolicyVersion",
+                "iam:DeletePolicy",
+                "iam:DeletePolicyVersion",
+                "iam:SetDefaultPolicyVersion",
+                "iam:TagPolicy",
+                "iam:UntagPolicy"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:iam::\u003cACCOUNT_ID\u003e:policy/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": "iam:PassRole",
+              "Condition": {
+                "StringEquals": {
+                  "iam:PassedToService": [
+                    "ec2.amazonaws.com",
+                    "ecs-tasks.amazonaws.com",
+                    "events.amazonaws.com",
+                    "lambda.amazonaws.com",
+                    "monitoring.rds.amazonaws.com",
+                    "rds.amazonaws.com",
+                    "spot.amazonaws.com",
+                    "vpc-flow-logs.amazonaws.com"
+                  ]
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": "kms:CreateKey",
+              "Condition": {
+                "StringLike": {
+                  "aws:RequestTag/BraintrustDeploymentName": "\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "kms:CancelKeyDeletion",
+                "kms:CreateAlias",
+                "kms:DescribeKey",
+                "kms:DisableKeyRotation",
+                "kms:EnableKey",
+                "kms:EnableKeyRotation",
+                "kms:GetKeyPolicy",
+                "kms:GetKeyRotationStatus",
+                "kms:ListGrants",
+                "kms:ListKeyPolicies",
+                "kms:ListResourceTags",
+                "kms:PutKeyPolicy",
+                "kms:RevokeGrant",
+                "kms:TagResource",
+                "kms:UntagResource",
+                "kms:UpdateAlias",
+                "kms:UpdateKeyDescription"
+              ],
+              "Condition": {
+                "StringLike": {
+                  "aws:ResourceTag/BraintrustDeploymentName": "\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:kms:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:key/*"
+            },
+            {
+              "Action": "kms:TagResource",
+              "Condition": {
+                "StringLike": {
+                  "aws:RequestTag/BraintrustDeploymentName": "\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:kms:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:key/*"
+            },
+            {
+              "Action": "kms:CreateGrant",
+              "Condition": {
+                "Bool": {
+                  "kms:GrantIsForAWSResource": "true"
+                },
+                "StringLike": {
+                  "aws:ResourceTag/BraintrustDeploymentName": "\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:kms:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:key/*"
+            },
+            {
+              "Action": [
+                "kms:ListAliases",
+                "kms:ListKeys",
+                "s3:GetAccountPublicAccessBlock",
+                "s3:ListAllMyBuckets"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "kms:CreateAlias",
+                "kms:UpdateAlias"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:kms:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:alias/braintrust/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "Type": "AWS::IAM::ManagedPolicy"
+    },
+    "BraintrustDeploymentServiceLinkedRolesPolicy": {
+      "Properties": {
+        "ManagedPolicyName": "BraintrustDeploymentServiceLinkedRolesPolicy-\u003cBOOTSTRAP_IDENTIFIER\u003e",
+        "Path": "/braintrust-byoc/",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "iam:CreateServiceLinkedRole",
+              "Condition": {
+                "StringEquals": {
+                  "iam:AWSServiceName": [
+                    "autoscaling.amazonaws.com",
+                    "ecs.amazonaws.com",
+                    "ecs.application-autoscaling.amazonaws.com",
+                    "elasticache.amazonaws.com",
+                    "elasticloadbalancing.amazonaws.com",
+                    "lambda.amazonaws.com",
+                    "ops.apigateway.amazonaws.com",
+                    "rds.amazonaws.com",
+                    "vpcorigin.cloudfront.amazonaws.com"
+                  ]
+                }
+              },
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/aws-service-role/autoscaling.amazonaws.com/AWSServiceRoleForAutoScaling",
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/aws-service-role/ecs.application-autoscaling.amazonaws.com/AWSServiceRoleForApplicationAutoScaling_ECSService",
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/aws-service-role/elasticache.amazonaws.com/AWSServiceRoleForElastiCache",
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/aws-service-role/elasticloadbalancing.amazonaws.com/AWSServiceRoleForElasticLoadBalancing",
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/aws-service-role/lambda.amazonaws.com/AWSServiceRoleForLambda",
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/aws-service-role/ops.apigateway.amazonaws.com/AWSServiceRoleForAPIGateway",
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/aws-service-role/rds.amazonaws.com/AWSServiceRoleForRDS",
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/aws-service-role/vpcorigin.cloudfront.amazonaws.com/AWSServiceRoleForCloudFrontVPCOrigin"
+              ]
+            },
+            {
+              "Action": "iam:CreateServiceLinkedRole",
+              "Condition": {
+                "StringEquals": {
+                  "iam:AWSServiceName": [
+                    "eks.amazonaws.com",
+                    "eks-nodegroup.amazonaws.com"
+                  ]
+                }
+              },
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/aws-service-role/eks.amazonaws.com/AWSServiceRoleForAmazonEKS",
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/aws-service-role/eks-nodegroup.amazonaws.com/AWSServiceRoleForAmazonEKSNodegroup"
+              ]
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "Type": "AWS::IAM::ManagedPolicy"
+    },
+    "BraintrustDeploymentServicesPolicy": {
+      "Properties": {
+        "ManagedPolicyName": "BraintrustDeploymentServicesPolicy-\u003cBOOTSTRAP_IDENTIFIER\u003e",
+        "Path": "/braintrust-byoc/",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "iam:ListPolicyTags",
+                "iam:ListInstanceProfileTags"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:policy/\u003cMANAGED_RESOURCE_PREFIX\u003e*",
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:instance-profile/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+              ]
+            },
+            {
+              "Action": [
+                "scheduler:CreateSchedule",
+                "scheduler:GetSchedule",
+                "scheduler:UpdateSchedule",
+                "scheduler:DeleteSchedule"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:scheduler:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:schedule/*/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": "scheduler:DeleteSchedule",
+              "Effect": "Allow",
+              "Resource": "arn:aws:scheduler:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:schedule/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*"
+            },
+            {
+              "Action": [
+                "scheduler:CreateScheduleGroup",
+                "scheduler:GetScheduleGroup",
+                "scheduler:DeleteScheduleGroup",
+                "scheduler:ListTagsForResource",
+                "scheduler:TagResource",
+                "scheduler:UntagResource"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:scheduler:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:schedule-group/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": [
+                "scheduler:ListSchedules",
+                "scheduler:ListScheduleGroups"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": "iam:PassRole",
+              "Condition": {
+                "StringEquals": {
+                  "iam:PassedToService": "scheduler.amazonaws.com"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": [
+                "oam:DeleteLink",
+                "oam:GetLink",
+                "oam:ListTagsForResource",
+                "oam:TagResource",
+                "oam:UntagResource"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:oam:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:link/*"
+            },
+            {
+              "Action": "oam:CreateLink",
+              "Condition": {
+                "ForAllValues:StringEquals": {
+                  "oam:ResourceTypes": "AWS::CloudWatch::Metric"
+                },
+                "Null": {
+                  "oam:ResourceTypes": "false"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:oam:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:link/*",
+                "arn:aws:oam:\u003cREGION\u003e:\u003cMETRIC_RECEIVER_ACCOUNT_ID\u003e:sink/*"
+              ]
+            },
+            {
+              "Action": "oam:UpdateLink",
+              "Condition": {
+                "ForAllValues:StringEquals": {
+                  "oam:ResourceTypes": "AWS::CloudWatch::Metric"
+                },
+                "Null": {
+                  "oam:ResourceTypes": "false"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:oam:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:link/*",
+                "arn:aws:oam:\u003cREGION\u003e:\u003cMETRIC_RECEIVER_ACCOUNT_ID\u003e:sink/*"
+              ]
+            },
+            {
+              "Action": [
+                "cloudwatch:Link",
+                "oam:ListLinks"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "Type": "AWS::IAM::ManagedPolicy"
+    },
+    "BraintrustDeploymentWorkloadPolicy": {
+      "Properties": {
+        "ManagedPolicyName": "BraintrustDeploymentWorkloadPolicy-\u003cBOOTSTRAP_IDENTIFIER\u003e",
+        "Path": "/braintrust-byoc/",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "lambda:Add*",
+                "lambda:CreateAlias",
+                "lambda:CreateCapacityProvider",
+                "lambda:CreateCodeSigningConfig",
+                "lambda:CreateEventSourceMapping",
+                "lambda:CreateFunction",
+                "lambda:CreateFunctionUrlConfig",
+                "lambda:CreateMicrovmImage",
+                "lambda:CreateNetworkConnector",
+                "lambda:Delete*",
+                "lambda:GetAccountSettings",
+                "lambda:GetAlias",
+                "lambda:GetCapacityProvider",
+                "lambda:GetCodeSigningConfig",
+                "lambda:GetEventSourceMapping",
+                "lambda:GetFunction*",
+                "lambda:GetLayerVersion*",
+                "lambda:GetMicrovm*",
+                "lambda:GetNetworkConnector",
+                "lambda:GetPolicy",
+                "lambda:GetProvisionedConcurrencyConfig",
+                "lambda:GetResourcePolicy",
+                "lambda:GetRuntimeManagementConfig",
+                "lambda:List*",
+                "lambda:PassCapacityProvider",
+                "lambda:PassNetworkConnector",
+                "lambda:Publish*",
+                "lambda:Put*",
+                "lambda:Remove*",
+                "lambda:TagResource",
+                "lambda:UntagResource",
+                "lambda:Update*"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": "lambda:InvokeFunction",
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-MigrateDatabaseFunction",
+                "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-MigrateDatabaseFunction:$LATEST",
+                "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-QuarantineWarmupFunction",
+                "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-QuarantineWarmupFunction:$LATEST",
+                "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-BrainstoreDeployment",
+                "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-BrainstoreDeployment:$LATEST",
+                "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-*:$LATEST"
+              ]
+            },
+            {
+              "Action": [
+                "cloudwatch:DeleteAlarms",
+                "cloudwatch:DeleteDashboards",
+                "cloudwatch:Describe*",
+                "cloudwatch:DisableAlarmActions",
+                "cloudwatch:EnableAlarmActions",
+                "cloudwatch:GetDashboard",
+                "cloudwatch:GetMetric*",
+                "cloudwatch:List*",
+                "cloudwatch:PutCompositeAlarm",
+                "cloudwatch:PutDashboard",
+                "cloudwatch:PutMetricAlarm",
+                "cloudwatch:PutMetricData",
+                "cloudwatch:SetAlarmState",
+                "cloudwatch:TagResource",
+                "cloudwatch:UntagResource"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "logs:AssociateKmsKey",
+                "logs:CreateLogGroup",
+                "logs:DeleteDataProtectionPolicy",
+                "logs:DeleteLogGroup",
+                "logs:DeleteMetricFilter",
+                "logs:DeleteRetentionPolicy",
+                "logs:Describe*",
+                "logs:DisassociateKmsKey",
+                "logs:GetDataProtectionPolicy",
+                "logs:ListTagsForResource",
+                "logs:ListTagsLogGroup",
+                "logs:PutDataProtectionPolicy",
+                "logs:PutMetricFilter",
+                "logs:PutRetentionPolicy",
+                "logs:TagLogGroup",
+                "logs:TagResource",
+                "logs:UntagLogGroup",
+                "logs:UntagResource"
+              ],
+              "Effect": "Allow",
+              "NotResource": [
+                "arn:aws:logs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:log-group:/braintrust-byoc/\u003cBOOTSTRAP_IDENTIFIER\u003e/diagnostics",
+                "arn:aws:logs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:log-group:/braintrust-byoc/\u003cBOOTSTRAP_IDENTIFIER\u003e/diagnostics:*"
+              ]
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "Type": "AWS::IAM::ManagedPolicy"
+    },
+    "BraintrustDiagnosticsPolicy": {
+      "Properties": {
+        "ManagedPolicyName": "BraintrustDiagnosticsPolicy-\u003cBOOTSTRAP_IDENTIFIER\u003e",
+        "Path": "/braintrust-byoc/",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "autoscaling:DescribeLaunchConfigurations",
+                "ec2:DescribeInstanceAttribute",
+                "ec2:DescribeLaunchTemplateVersions",
+                "ecs:DescribeTaskDefinition"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": "ecs:UpdateService",
+              "Condition": {
+                "ArnLikeIfExists": {
+                  "ecs:task-definition": "arn:aws:ecs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:task-definition/\u003cMANAGED_RESOURCE_PREFIX\u003e*:*"
+                },
+                "BoolIfExists": {
+                  "ecs:enable-execute-command": "false"
+                },
+                "StringEqualsIfExists": {
+                  "ecs:auto-assign-public-ip": "false"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:ecs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:service/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*"
+            },
+            {
+              "Action": "ecs:StopServiceDeployment",
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:ecs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:service/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*",
+                "arn:aws:ecs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:service-deployment/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*/*"
+              ]
+            },
+            {
+              "Action": "ecs:StopTask",
+              "Effect": "Allow",
+              "Resource": "arn:aws:ecs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:task/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*"
+            },
+            {
+              "Action": [
+                "autoscaling:CancelInstanceRefresh",
+                "autoscaling:SetDesiredCapacity",
+                "autoscaling:SetInstanceHealth"
+              ],
+              "Condition": {
+                "StringLike": {
+                  "autoscaling:ResourceTag/BraintrustDeploymentName": "\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:autoscaling:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:autoScalingGroup:*:autoScalingGroupName/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": [
+                "application-autoscaling:PutScalingPolicy",
+                "application-autoscaling:RegisterScalableTarget"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "application-autoscaling:scalable-dimension": "ecs:service:DesiredCount",
+                  "application-autoscaling:service-namespace": "ecs",
+                  "aws:RequestedRegion": "\u003cREGION\u003e"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "lambda:PutFunctionConcurrency",
+                "lambda:DeleteFunctionConcurrency",
+                "lambda:PutProvisionedConcurrencyConfig",
+                "lambda:DeleteProvisionedConcurrencyConfig"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": [
+                "events:DisableRule",
+                "events:EnableRule"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:events:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:rule/\u003cMANAGED_RESOURCE_PREFIX\u003e*-automation-cron-schedule",
+                "arn:aws:events:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:rule/\u003cMANAGED_RESOURCE_PREFIX\u003e*-billing-cron-schedule",
+                "arn:aws:events:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:rule/\u003cMANAGED_RESOURCE_PREFIX\u003e*-catchup-etl-schedule"
+              ]
+            },
+            {
+              "Action": "rds:RebootDBInstance",
+              "Effect": "Allow",
+              "Resource": "arn:aws:rds:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:db:\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": "rds:ModifyDBParameterGroup",
+              "Effect": "Allow",
+              "Resource": "arn:aws:rds:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:pg:\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": "elasticache:RebootCacheCluster",
+              "Effect": "Allow",
+              "Resource": "arn:aws:elasticache:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:cluster:\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": "ssm:StartSession",
+              "Condition": {
+                "BoolIfExists": {
+                  "ssm:SessionDocumentAccessCheck": "true"
+                },
+                "StringEquals": {
+                  "ssm:resourceTag/BrainstoreRole": [
+                    "Reader",
+                    "Writer",
+                    "FastReader",
+                    "ReaderWriter"
+                  ]
+                },
+                "StringLike": {
+                  "ssm:resourceTag/BraintrustDeploymentName": "\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:ec2:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:instance/*"
+            },
+            {
+              "Action": [
+                "ssm:StartSession",
+                "ssm:GetDocument"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:ssm:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:document/BraintrustDiagnosticsShell-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+            },
+            {
+              "Action": "ssmmessages:OpenDataChannel",
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "\u003cREGION\u003e"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "ssm:ResumeSession",
+                "ssm:TerminateSession"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "ssm:resourceTag/aws:ssmmessages:session-id": "${aws:userid}"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:ssm:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:session/*"
+            },
+            {
+              "Action": "ecs:ExecuteCommand",
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:ecs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:cluster/\u003cMANAGED_RESOURCE_PREFIX\u003e*",
+                "arn:aws:ecs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:task/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*"
+              ]
+            },
+            {
+              "Action": [
+                "logs:DescribeLogStreams",
+                "logs:GetLogEvents",
+                "logs:FilterLogEvents"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:logs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:log-group:/braintrust/\u003cMANAGED_RESOURCE_PREFIX\u003e*:*",
+                "arn:aws:logs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:log-group:/ecs/\u003cMANAGED_RESOURCE_PREFIX\u003e*:*",
+                "arn:aws:logs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:log-group:/aws/lambda/\u003cMANAGED_RESOURCE_PREFIX\u003e*:*",
+                "arn:aws:logs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:log-group:/aws/lambda/microvms/bt-loop-\u003cMANAGED_RESOURCE_PREFIX\u003e*:*"
+              ]
+            },
+            {
+              "Action": "kms:GenerateDataKey",
+              "Condition": {
+                "StringLike": {
+                  "aws:ResourceTag/BraintrustDeploymentName": "\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:kms:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:key/*"
+            },
+            {
+              "Action": [
+                "ssm:DescribeSessions",
+                "ssm:GetConnectionStatus"
+              ],
+              "Condition": {
+                "StringEquals": {
+                  "aws:RequestedRegion": "\u003cREGION\u003e"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*"
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "Type": "AWS::IAM::ManagedPolicy"
+    },
+    "BraintrustInspectionPolicy": {
+      "Properties": {
+        "ManagedPolicyName": "BraintrustInspectionPolicy-\u003cBOOTSTRAP_IDENTIFIER\u003e",
+        "Path": "/braintrust-byoc/",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "account:GetAccountInformation",
+                "acm:Describe*",
+                "acm:List*",
+                "application-autoscaling:Describe*",
+                "application-autoscaling:List*",
+                "autoscaling:DescribeAccountLimits",
+                "autoscaling:DescribeAdjustmentTypes",
+                "autoscaling:DescribeAutoScaling*",
+                "autoscaling:DescribeInstance*",
+                "autoscaling:DescribeLifecycle*",
+                "autoscaling:DescribeLoadBalancer*",
+                "autoscaling:DescribeMetricCollectionTypes",
+                "autoscaling:DescribeNotificationConfigurations",
+                "autoscaling:DescribePolicies",
+                "autoscaling:DescribeScaling*",
+                "autoscaling:DescribeScheduledActions",
+                "autoscaling:DescribeTags",
+                "autoscaling:DescribeTerminationPolicyTypes",
+                "autoscaling:DescribeTrafficSources",
+                "autoscaling:DescribeWarmPool",
+                "cloudformation:DescribeStackEvents",
+                "cloudformation:DescribeStacks",
+                "cloudformation:GetTemplateSummary",
+                "cloudformation:ListStackResources",
+                "cloudformation:ListStacks",
+                "cloudfront:GetDistribution",
+                "cloudfront:GetDistributionConfig",
+                "cloudfront:ListDistributions",
+                "cloudfront:ListTagsForResource",
+                "cloudtrail:DescribeTrails",
+                "cloudtrail:GetTrailStatus",
+                "cloudtrail:LookupEvents",
+                "cloudwatch:Describe*",
+                "cloudwatch:GetDashboard",
+                "cloudwatch:GetMetric*",
+                "cloudwatch:List*",
+                "ec2:DescribeAccountAttributes",
+                "ec2:DescribeAddress*",
+                "ec2:DescribeAvailabilityZones",
+                "ec2:DescribeCapacity*",
+                "ec2:DescribeDhcpOptions",
+                "ec2:DescribeEgressOnlyInternetGateways",
+                "ec2:DescribeFleet*",
+                "ec2:DescribeFlowLogs",
+                "ec2:DescribeIamInstanceProfileAssociations",
+                "ec2:DescribeImages",
+                "ec2:DescribeInstanceCreditSpecifications",
+                "ec2:DescribeInstanceEvent*",
+                "ec2:DescribeInstances",
+                "ec2:DescribeInstanceStatus",
+                "ec2:DescribeInstanceType*",
+                "ec2:DescribeInternetGateways",
+                "ec2:DescribeIp*",
+                "ec2:DescribeKeyPairs",
+                "ec2:DescribeLaunchTemplates",
+                "ec2:DescribeManagedPrefixLists",
+                "ec2:DescribeNatGateways",
+                "ec2:DescribeNetwork*",
+                "ec2:DescribePlacementGroups",
+                "ec2:DescribePrefixLists",
+                "ec2:DescribePublicIpv4Pools",
+                "ec2:DescribeRegions",
+                "ec2:DescribeRoute*",
+                "ec2:DescribeSecurityGroup*",
+                "ec2:DescribeSnapshot*",
+                "ec2:DescribeSpot*",
+                "ec2:DescribeStaleSecurityGroups",
+                "ec2:DescribeSubnets",
+                "ec2:DescribeTags",
+                "ec2:DescribeTrafficMirror*",
+                "ec2:DescribeTransitGateway*",
+                "ec2:DescribeTrunkInterfaceAssociations",
+                "ec2:DescribeVerifiedAccess*",
+                "ec2:DescribeVolume*",
+                "ec2:DescribeVpc*",
+                "ec2:List*",
+                "ecr:Describe*",
+                "ecr:List*",
+                "ecs:DescribeCapacityProviders",
+                "ecs:DescribeClusters",
+                "ecs:DescribeContainerInstances",
+                "ecs:DescribeService*",
+                "ecs:DescribeTasks",
+                "ecs:DescribeTaskSets",
+                "ecs:List*",
+                "eks:ListClusters",
+                "elasticache:Describe*",
+                "elasticache:ListTagsForResource",
+                "elasticloadbalancing:Describe*",
+                "events:DescribeRule",
+                "events:ListRules",
+                "events:ListTagsForResource",
+                "health:DescribeAffectedEntities",
+                "health:DescribeEventDetails",
+                "health:DescribeEvents",
+                "iam:GetInstanceProfile",
+                "iam:GetPolicy",
+                "iam:GetPolicyVersion",
+                "iam:GetRole",
+                "iam:GetRolePolicy",
+                "iam:ListAttachedRolePolicies",
+                "iam:ListInstanceProfilesForRole",
+                "iam:ListPolicyVersions",
+                "iam:ListRolePolicies",
+                "iam:ListRoleTags",
+                "kms:DescribeKey",
+                "kms:GetKeyPolicy",
+                "kms:ListAliases",
+                "kms:ListResourceTags",
+                "lambda:GetAccountSettings",
+                "lambda:GetAlias",
+                "lambda:GetFunctionConcurrency",
+                "lambda:GetProvisionedConcurrencyConfig",
+                "lambda:ListAliases",
+                "lambda:ListProvisionedConcurrencyConfigs",
+                "lambda:ListTags",
+                "logs:DescribeLogGroups",
+                "logs:DescribeLogStreams",
+                "logs:ListTagsForResource",
+                "rds:Describe*",
+                "rds:ListTagsForResource",
+                "route53:GetHostedZone",
+                "route53:ListHostedZones",
+                "route53:ListResourceRecordSets",
+                "route53resolver:GetResolverEndpoint",
+                "route53resolver:GetResolverRule",
+                "route53resolver:ListResolverEndpointIpAddresses",
+                "route53resolver:ListResolverEndpoints",
+                "route53resolver:ListResolverRuleAssociations",
+                "route53resolver:ListResolverRules",
+                "s3:GetBucket*",
+                "s3:GetEncryptionConfiguration",
+                "secretsmanager:DescribeSecret",
+                "secretsmanager:ListSecrets",
+                "servicequotas:GetServiceQuota",
+                "servicequotas:ListServiceQuotas",
+                "sns:GetTopicAttributes",
+                "sns:ListSubscriptionsByTopic",
+                "sns:ListTagsForResource",
+                "sns:ListTopics",
+                "sqs:GetQueueAttributes",
+                "sqs:ListQueues",
+                "ssm:DescribeInstanceInformation",
+                "ssm:DescribeParameters",
+                "sts:GetCallerIdentity",
+                "wafv2:GetWebACL",
+                "wafv2:ListWebACLs"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "eks:Describe*",
+                "eks:List*"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:cluster/\u003cMANAGED_RESOURCE_PREFIX\u003e*",
+                "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:nodegroup/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*/*",
+                "arn:aws:eks:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:addon/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*/*"
+              ]
+            },
+            {
+              "Action": "events:ListTargetsByRule",
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:events:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:rule/\u003cMANAGED_RESOURCE_PREFIX\u003e*-automation-cron-schedule",
+                "arn:aws:events:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:rule/\u003cMANAGED_RESOURCE_PREFIX\u003e*-billing-cron-schedule",
+                "arn:aws:events:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:rule/\u003cMANAGED_RESOURCE_PREFIX\u003e*-catchup-etl-schedule"
+              ]
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "Type": "AWS::IAM::ManagedPolicy"
+    },
+    "BraintrustInspectionServicesPolicy": {
+      "Properties": {
+        "ManagedPolicyName": "BraintrustInspectionServicesPolicy-\u003cBOOTSTRAP_IDENTIFIER\u003e",
+        "Path": "/braintrust-byoc/",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "iam:ListPolicyTags",
+                "iam:ListInstanceProfileTags"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:policy/\u003cMANAGED_RESOURCE_PREFIX\u003e*",
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:instance-profile/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+              ]
+            },
+            {
+              "Action": "scheduler:GetSchedule",
+              "Effect": "Allow",
+              "Resource": "arn:aws:scheduler:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:schedule/*/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": [
+                "scheduler:GetScheduleGroup",
+                "scheduler:ListTagsForResource"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:scheduler:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:schedule-group/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": [
+                "scheduler:ListSchedules",
+                "scheduler:ListScheduleGroups"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "oam:GetLink",
+                "oam:ListTagsForResource"
+              ],
+              "Effect": "Allow",
+              "Resource": "arn:aws:oam:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:link/*"
+            },
+            {
+              "Action": "oam:ListLinks",
+              "Effect": "Allow",
+              "Resource": "*"
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "Type": "AWS::IAM::ManagedPolicy"
+    },
+    "BraintrustRuntimeBoundary": {
+      "Properties": {
+        "ManagedPolicyName": "BraintrustRuntimeBoundary-\u003cBOOTSTRAP_IDENTIFIER\u003e",
+        "Path": "/braintrust-byoc/",
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "cloudwatch:PutMetricData",
+                "ec2:AssignPrivateIpAddresses",
+                "ec2:UnassignPrivateIpAddresses",
+                "ec2:CreateNetworkInterface",
+                "ec2:DeleteNetworkInterface",
+                "ec2:DetachNetworkInterface",
+                "ec2:AttachNetworkInterface",
+                "ec2:ModifyNetworkInterfaceAttribute",
+                "ec2:CreateTags",
+                "ec2:Describe*",
+                "ec2messages:AcknowledgeMessage",
+                "ec2messages:DeleteMessage",
+                "ec2messages:FailMessage",
+                "ec2messages:GetEndpoint",
+                "ec2messages:GetMessages",
+                "ec2messages:SendReply",
+                "ecr:GetAuthorizationToken",
+                "ecr:BatchCheckLayerAvailability",
+                "ecr:GetDownloadUrlForLayer",
+                "ecr:BatchGetImage",
+                "ecs:ListTagsForResource",
+                "eks:DescribeCluster",
+                "eks-auth:AssumeRoleForPodIdentity",
+                "elasticache:DescribeCacheClusters",
+                "kms:Encrypt",
+                "kms:Decrypt",
+                "kms:ReEncrypt*",
+                "kms:GenerateDataKey*",
+                "kms:DescribeKey",
+                "lambda:CreateFunction",
+                "lambda:PublishVersion",
+                "lambda:TagResource",
+                "lambda:DeleteFunction",
+                "lambda:UpdateFunctionCode",
+                "lambda:UpdateFunctionConfiguration",
+                "lambda:GetFunction",
+                "lambda:GetFunctionConfiguration",
+                "lambda:InvokeFunction",
+                "lambda:ListAliases",
+                "lambda:ListVersionsByFunction",
+                "lambda:RunMicrovm",
+                "lambda:GetMicrovm",
+                "lambda:ResumeMicrovm",
+                "lambda:SuspendMicrovm",
+                "lambda:CreateMicrovmAuthToken",
+                "lambda:TerminateMicrovm",
+                "lambda:PassNetworkConnector",
+                "logs:CreateLogGroup",
+                "logs:CreateLogStream",
+                "logs:DescribeLogGroups",
+                "logs:DescribeLogStreams",
+                "logs:PutLogEvents",
+                "logs:GetLogEvents",
+                "secretsmanager:GetSecretValue",
+                "ssm:DescribeAssociation",
+                "ssm:GetDeployablePatchSnapshotForInstance",
+                "ssm:GetDocument",
+                "ssm:DescribeDocument",
+                "ssm:GetManifest",
+                "ssm:GetParameter",
+                "ssm:GetParameters",
+                "ssm:ListAssociations",
+                "ssm:ListInstanceAssociations",
+                "ssm:PutInventory",
+                "ssm:PutComplianceItems",
+                "ssm:PutConfigurePackageResult",
+                "ssm:UpdateAssociationStatus",
+                "ssm:UpdateInstanceAssociationStatus",
+                "ssm:UpdateInstanceInformation",
+                "ssmmessages:CreateControlChannel",
+                "ssmmessages:CreateDataChannel",
+                "ssmmessages:OpenControlChannel",
+                "ssmmessages:OpenDataChannel",
+                "sts:TagSession"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "logs:PutRetentionPolicy",
+                "s3:AbortMultipartUpload",
+                "s3:Get*",
+                "s3:List*",
+                "s3:PutObject*",
+                "s3:DeleteObject*"
+              ],
+              "Effect": "Allow",
+              "NotResource": [
+                "arn:aws:s3:::\u003cSTATE_BUCKET\u003e",
+                "arn:aws:s3:::\u003cSTATE_BUCKET\u003e/*",
+                "arn:aws:s3:::\u003cOPERATION_LOG_BUCKET\u003e",
+                "arn:aws:s3:::\u003cOPERATION_LOG_BUCKET\u003e/*",
+                "arn:aws:logs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:log-group:/braintrust-byoc/\u003cBOOTSTRAP_IDENTIFIER\u003e/diagnostics",
+                "arn:aws:logs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:log-group:/braintrust-byoc/\u003cBOOTSTRAP_IDENTIFIER\u003e/diagnostics:*"
+              ]
+            },
+            {
+              "Action": [
+                "iam:GetRole",
+                "iam:GetRolePolicy",
+                "iam:GetPolicy",
+                "iam:GetPolicyVersion",
+                "iam:ListRolePolicies",
+                "iam:ListAttachedRolePolicies"
+              ],
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": "iam:PassRole",
+              "Condition": {
+                "StringEquals": {
+                  "iam:PassedToService": "lambda.amazonaws.com"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+            },
+            {
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "ArnLike": {
+                  "aws:PrincipalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-APIHandlerRole"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-QuarantineInvokeRole",
+                "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-AIProxyInvokeRole"
+              ]
+            },
+            {
+              "Action": "kms:CreateGrant",
+              "Condition": {
+                "Bool": {
+                  "kms:GrantIsForAWSResource": "true"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": [
+                "autoscaling:DescribeAutoScalingGroups",
+                "autoscaling:DescribeInstanceRefreshes",
+                "elasticloadbalancing:DescribeTargetHealth"
+              ],
+              "Condition": {
+                "ArnLike": {
+                  "aws:PrincipalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore-deployment"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": "autoscaling:StartInstanceRefresh",
+              "Condition": {
+                "ArnLike": {
+                  "aws:PrincipalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore-deployment"
+                },
+                "StringLike": {
+                  "autoscaling:ResourceTag/BraintrustDeploymentName": "\u003cMANAGED_RESOURCE_PREFIX\u003e*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:autoscaling:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:autoScalingGroup:*:autoScalingGroupName/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore*"
+            },
+            {
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "ArnLike": {
+                  "aws:PrincipalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-gateway-task"
+                },
+                "StringLike": {
+                  "sts:ExternalId": "bt:*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": "route53:ChangeResourceRecordSets",
+              "Condition": {
+                "ArnLike": {
+                  "aws:PrincipalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-*"
+                },
+                "ForAllValues:StringLike": {
+                  "route53:ChangeResourceRecordSetsNormalizedRecordNames": "*.\u003cMANAGED_RESOURCE_PREFIX\u003e*.sandbox.internal"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:route53:::hostedzone/*"
+            },
+            {
+              "Action": [
+                "autoscaling:SetDesiredCapacity",
+                "autoscaling:SuspendProcesses",
+                "autoscaling:TerminateInstanceInAutoScalingGroup"
+              ],
+              "Condition": {
+                "ArnLike": {
+                  "aws:PrincipalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-*"
+                },
+                "StringLike": {
+                  "autoscaling:ResourceTag/eks:cluster-name": "\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:autoscaling:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:autoScalingGroup:*:autoScalingGroupName/*"
+            },
+            {
+              "Action": "secretsmanager:PutSecretValue",
+              "Condition": {
+                "ArnLike": {
+                  "aws:PrincipalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:secretsmanager:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:secret:\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-*"
+            },
+            {
+              "Action": [
+                "autoscaling:Describe*",
+                "ec2:GetInstanceTypesFromInstanceRequirements",
+                "ecr-public:GetAuthorizationToken",
+                "eks:DescribeNodegroup",
+                "route53:List*",
+                "sts:GetServiceBearerToken"
+              ],
+              "Condition": {
+                "ArnLike": {
+                  "aws:PrincipalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-*"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "*"
+            },
+            {
+              "Action": "s3express:CreateSession",
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:s3express:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:bucket/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore-\u003cACCOUNT_ID\u003e--*--x-s3",
+                "arn:aws:s3express:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:accesspoint/\u003cMANAGED_RESOURCE_PREFIX\u003e*-usage--*--xa-s3"
+              ]
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "Type": "AWS::IAM::ManagedPolicy"
+    },
+    "DeploymentRole": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": "sts:AssumeRole",
+              "Condition": {
+                "StringEquals": {
+                  "sts:ExternalId": {
+                    "Ref": "ExternalId"
+                  }
+                },
+                "StringLike": {
+                  "sts:SourceIdentity": "byoc-operation-*"
+                }
+              },
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": "\u003cDEPLOYMENT_PRINCIPAL_ARN\u003e"
+              },
+              "Sid": "AllowExactDeploymentPrincipal"
+            },
+            {
+              "Action": "sts:SetSourceIdentity",
+              "Condition": {
+                "StringLike": {
+                  "sts:SourceIdentity": "byoc-operation-*"
+                }
+              },
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": "\u003cDEPLOYMENT_PRINCIPAL_ARN\u003e"
+              },
+              "Sid": "AllowExactDeploymentSourceIdentity"
+            },
+            {
+              "Action": "sts:TagSession",
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": "\u003cDEPLOYMENT_PRINCIPAL_ARN\u003e"
+              },
+              "Sid": "AllowExactDeploymentSessionTags"
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          {
+            "Ref": "BraintrustDeploymentInfrastructurePolicy"
+          },
+          {
+            "Ref": "BraintrustDeploymentDataPolicy"
+          },
+          {
+            "Ref": "BraintrustDeploymentDiagnosticsPolicy"
+          },
+          {
+            "Ref": "BraintrustDeploymentEKSPolicy"
+          },
+          {
+            "Ref": "BraintrustDeploymentWorkloadPolicy"
+          },
+          {
+            "Ref": "BraintrustDeploymentServiceLinkedRolesPolicy"
+          },
+          {
+            "Ref": "BraintrustDeploymentServicesPolicy"
+          }
+        ],
+        "MaxSessionDuration": 3600,
+        "Path": "/braintrust-byoc/",
+        "Policies": [
+          {
+            "Fn::If": [
+              "DiagnosticsActivationEnabled",
+              {
+                "Ref": "AWS::NoValue"
+              },
+              {
+                "PolicyDocument": {
+                  "Statement": [
+                    {
+                      "Action": "iam:UpdateAssumeRolePolicy",
+                      "Effect": "Deny",
+                      "Resource": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/braintrust-byoc/BraintrustDiagnosticsRole-\u003cBOOTSTRAP_IDENTIFIER\u003e",
+                      "Sid": "CustomerDisabledDiagnosticsTrustUpdates"
+                    }
+                  ],
+                  "Version": "2012-10-17"
+                },
+                "PolicyName": "CustomerDiagnosticsActivationControl"
+              }
+            ]
+          }
+        ],
+        "RoleName": "BraintrustDeploymentRole-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+      },
+      "Type": "AWS::IAM::Role"
+    },
+    "DiagnosticsLogGroup": {
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "LogGroupName": "/braintrust-byoc/\u003cBOOTSTRAP_IDENTIFIER\u003e/diagnostics",
+        "RetentionInDays": 90
+      },
+      "Type": "AWS::Logs::LogGroup",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "DiagnosticsRole": {
+      "DependsOn": "DeploymentRole",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Fn::If": [
+            "DiagnosticsActivationEnabled",
+            {
+              "Statement": [
+                {
+                  "Action": "sts:AssumeRole",
+                  "Effect": "Deny",
+                  "Principal": {
+                    "AWS": "*"
+                  },
+                  "Sid": "NoActiveDiagnosticsGrant"
+                }
+              ],
+              "Version": "2012-10-17"
+            },
+            {
+              "Statement": [
+                {
+                  "Action": "sts:AssumeRole",
+                  "Effect": "Deny",
+                  "Principal": {
+                    "AWS": "*"
+                  },
+                  "Sid": "CustomerDisabledDiagnostics"
+                }
+              ],
+              "Version": "2012-10-17"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Ref": "BraintrustInspectionPolicy"
+          },
+          {
+            "Ref": "BraintrustDiagnosticsPolicy"
+          },
+          {
+            "Ref": "BraintrustInspectionServicesPolicy"
+          }
+        ],
+        "MaxSessionDuration": 3600,
+        "Path": "/braintrust-byoc/",
+        "RoleName": "BraintrustDiagnosticsRole-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+      },
+      "Type": "AWS::IAM::Role"
+    },
+    "DiagnosticsShell": {
+      "Properties": {
+        "Content": {
+          "description": "Logged Braintrust diagnostic shell",
+          "inputs": {
+            "cloudWatchEncryptionEnabled": false,
+            "cloudWatchLogGroupName": "/braintrust-byoc/\u003cBOOTSTRAP_IDENTIFIER\u003e/diagnostics",
+            "cloudWatchStreamingEnabled": true,
+            "idleSessionTimeout": "20",
+            "maxSessionDuration": "60",
+            "runAsEnabled": false
+          },
+          "schemaVersion": "1.0",
+          "sessionType": "Standard_Stream"
+        },
+        "DocumentType": "Session",
+        "Name": "BraintrustDiagnosticsShell-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+      },
+      "Type": "AWS::SSM::Document"
+    },
+    "ObserverRole": {
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Statement": [
+            {
+              "Action": [
+                "sts:AssumeRole",
+                "sts:SetSourceIdentity",
+                "sts:TagSession"
+              ],
+              "Condition": {
+                "Null": {
+                  "aws:SourceIdentity": "false"
+                }
+              },
+              "Effect": "Allow",
+              "Principal": {
+                "AWS": "\u003cOBSERVER_PRINCIPAL_ARN\u003e"
+              },
+              "Sid": "AllowExactHumanPrincipal"
+            }
+          ],
+          "Version": "2012-10-17"
+        },
+        "ManagedPolicyArns": [
+          {
+            "Ref": "BraintrustInspectionPolicy"
+          },
+          {
+            "Ref": "BraintrustInspectionServicesPolicy"
+          }
+        ],
+        "MaxSessionDuration": 3600,
+        "Path": "/braintrust-byoc/",
+        "RoleName": "BraintrustObserverRole-\u003cBOOTSTRAP_IDENTIFIER\u003e"
+      },
+      "Type": "AWS::IAM::Role"
+    },
+    "OperationLogBucket": {
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "BucketName": "\u003cOPERATION_LOG_BUCKET\u003e",
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "VersioningConfiguration": {
+          "Status": "Enabled"
+        }
+      },
+      "Type": "AWS::S3::Bucket",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "OperationLogBucketPolicy": {
+      "Properties": {
+        "Bucket": {
+          "Ref": "OperationLogBucket"
+        },
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "s3:*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              },
+              "Effect": "Deny",
+              "Principal": "*",
+              "Resource": [
+                "arn:aws:s3:::\u003cOPERATION_LOG_BUCKET\u003e",
+                "arn:aws:s3:::\u003cOPERATION_LOG_BUCKET\u003e/*"
+              ],
+              "Sid": "DenyInsecureTransport"
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "Type": "AWS::S3::BucketPolicy"
+    },
+    "StateBucket": {
+      "DeletionPolicy": "Retain",
+      "Properties": {
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            {
+              "ServerSideEncryptionByDefault": {
+                "SSEAlgorithm": "AES256"
+              }
+            }
+          ]
+        },
+        "BucketName": "\u003cSTATE_BUCKET\u003e",
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "VersioningConfiguration": {
+          "Status": "Enabled"
+        }
+      },
+      "Type": "AWS::S3::Bucket",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "StateBucketPolicy": {
+      "Properties": {
+        "Bucket": {
+          "Ref": "StateBucket"
+        },
+        "PolicyDocument": {
+          "Statement": [
+            {
+              "Action": "s3:*",
+              "Condition": {
+                "Bool": {
+                  "aws:SecureTransport": "false"
+                }
+              },
+              "Effect": "Deny",
+              "Principal": "*",
+              "Resource": [
+                "arn:aws:s3:::\u003cSTATE_BUCKET\u003e",
+                "arn:aws:s3:::\u003cSTATE_BUCKET\u003e/*"
+              ],
+              "Sid": "DenyInsecureTransport"
+            }
+          ],
+          "Version": "2012-10-17"
+        }
+      },
+      "Type": "AWS::S3::BucketPolicy"
+    }
+  }
+}

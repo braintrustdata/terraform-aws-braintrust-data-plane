@@ -61,10 +61,11 @@ output "gateway_task_role_arn" {
   description = "ARN of the gateway task role."
   value       = var.create_iam ? one(aws_iam_role.gateway_task[*].arn) : lookup(local.external_role_arns, "gateway_task", null)
 
-  # The task definition reads this ARN, so the service waits for these
-  # policies before it starts tasks that call AssumeRole or open Exec sessions.
+  # The task definition reads this ARN, so the service waits for these policies
+  # before it starts tasks that call AssumeRole or Bedrock, or open Exec sessions.
   depends_on = [
     aws_iam_role_policy.gateway_task_customer_assume_role,
+    aws_iam_role_policy.gateway_task_bedrock_inference,
     aws_iam_role_policy.gateway_task_usage_signing,
     aws_iam_role_policy.gateway_task_usage_event_wal_markers,
     aws_iam_role_policy.gateway_task_usage_event_kms_access,

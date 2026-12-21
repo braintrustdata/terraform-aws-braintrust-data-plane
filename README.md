@@ -120,6 +120,72 @@ A secret rotation alone does not update tasks or instances before that apply.
 
 External EKS creates no license secret because Helm owns license delivery.
 
+## Existing Postgres database
+
+**Use `create_database = false` only for a database this module has never managed.** Switching it off on a managed deployment plans to destroy the RDS instance, its credentials and URL secrets, and associated network resources. Passing the same endpoint and secret back through `existing_postgres_connection` does not transfer ownership. RDS deletion protection can block instance deletion while Terraform still removes secrets or ingress rules.
+
+Set `create_database = false` on a new deployment to use an existing RDS instance. `postgres_connection_override` does not do this: it only changes the host or credentials of the instance the module still creates, which is how a deployment points services at RDS Proxy.
+
+```hcl
+create_database = false
+existing_postgres_connection = {
+  host                   = "database.example.internal"
+  credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-AbCdEf"
+}
+```
+
+The secret must contain JSON `username` and `password` fields, and it must be in the same account and region as the deployment. Terraform reads it while planning, so the identity that runs Terraform needs `secretsmanager:GetSecretValue` on that secret. Set `credentials_kms_key_arn` when a customer-managed key encrypts it, and allow that same identity `kms:Decrypt` on the key. The secret policy and the key policy have to allow the identity too. The module reads that secret, stores a connection URL in a secret of its own, and grants Brainstore and the bastion `GetSecretValue` on the caller secret. It does not write a new version of the caller secret and does not change the instance, its password, its parameter group, or its security groups.
+
+**Schema migrations still run by default.** If another deployment manages the shared schema, disable both the migration Lambda invocation and API startup migrations. Merge these settings into your module call and confirm the database already has the schema required by your API version.
+
+```hcl
+invoke_database_migrations = false
+braintrust_api_extra_env_vars = {
+  BRAINTRUST_SKIP_DB_MIGRATIONS = "true"
+}
+```
+
+`postgres_instance_type`, the other `postgres_*` sizing inputs, `database_subnet_ids`, `existing_database_subnet_group_name`, and `database_authorized_security_groups` apply only when `create_database` is true.
+
+The caller opens the port set by `existing_postgres_connection.port` (default 5432) on the existing instance for each security group this deployment actually uses:
+
+- `api_security_group_id`, for the API tasks, the database migration function, and the other Lambda functions in the main VPC
+- `brainstore_security_group_id`
+- `loop_runtime_task_security_group_id`, when `enable_loop_runtime` is true
+- `remote_support_security_group_id`, when `enable_braintrust_support_shell_access` is true
+
+`lambda_security_group_id` is not attached to the migration function or any other current Lambda. Those functions use `api_security_group_id`. The group remains so a module-created database can keep its existing ingress rule.
+
+The [CloudWatch module](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane-cloudwatch) still requires `monitoring_contract` version 2 and builds RDS alarms from the module-owned instance id and storage size. Leave its RDS alarms off when `create_database` is false. Those fields are null in that mode, and the CloudWatch module does not skip them.
+
+Leave `create_database` at its default of `true` to retain a module-managed database. The module address stays `module.database`. Seven resources gain a `[0]` index through explicit `moved` blocks. Review the plan for address moves without database or secret replacement.
+
+### Creating database ingress rules in the same apply
+
+If Terraform creates the ingress rules and starts the data plane in one apply, the migration function and Brainstore can try to connect before the rules exist. Make the database host depend on the rules. For a deployment with Loop and support shell access disabled, add these resources alongside your `module "data_plane"` block:
+
+```hcl
+resource "aws_vpc_security_group_ingress_rule" "database" {
+  for_each = {
+    api        = module.data_plane.api_security_group_id
+    brainstore = module.data_plane.brainstore_security_group_id
+  }
+
+  security_group_id            = var.database_security_group_id
+  referenced_security_group_id = each.value
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+}
+
+resource "terraform_data" "database_ready" {
+  input      = var.database_host
+  depends_on = [aws_vpc_security_group_ingress_rule.database]
+}
+```
+
+Inside `existing_postgres_connection`, replace the literal host above with `host = terraform_data.database_ready.output`. Use the security group of the endpoint you connect to and match both rule ports to the database port. If you enable Loop or support shell access, include their security groups in `for_each`. This orders rule creation before startup. It does not test connectivity.
+
 ## Module Configuration
 
 All module input variables and outputs are documented inline in the module's Terraform files (see `variables.tf`, `outputs.tf`, and the submodules for details).
@@ -138,6 +204,8 @@ Set both capacity inputs or neither. When both are unset, the minimum uses `brai
 
 `brainstore_automation_writer_target_cpu_utilization` and `brainstore_automation_writer_target_memory_utilization` both default to 50%, with a 900-second warmup. Both targets can be overridden. Either policy can scale out; both must agree to scale in. Autoscaling owns desired capacity after creation.
 
+Set `brainstore_automation_writer_queue_autoscaling = true` to scale on automation work instead of CPU and memory. Automation writers then publish queue and executor metrics to CloudWatch, and the CPU and memory targets are unused. The pool grows by 25% when more than 30,000 automation segments stay queued for 15 minutes, or when every node has less than 10% of query executor capacity free in 10 of 15 minutes. It shrinks by one instance at a time, at most every 15 minutes, when projected utilization with one fewer instance stays below 70% for 30 minutes. Enable it only with a Brainstore version that emits these metrics.
+
 #### Upgrade impact
 
 Existing enabled automation writer pools begin autoscaling on upgrade without configuration changes. For example, a legacy `brainstore_automation_writer_instance_count = 2` allows the pool to grow from 2 to 4 instances, potentially increasing EC2 costs. A legacy count of 0 remains disabled when both capacity inputs are unset.
@@ -150,6 +218,10 @@ brainstore_automation_writer_max_capacity = 2
 ```
 
 Upgrading an enabled pool also triggers a rolling instance refresh to publish ASG-level memory metrics. Equal bounds prevent autoscaling growth, but the existing rolling refresh preferences can still temporarily double capacity to preserve availability, incurring additional EC2 costs during the rollout.
+
+### Scheduled jobs
+
+Automation, billing, and catchup each have a schedule. `enable_scheduled_jobs` defaults to true. Set it to false to keep the functions deployed and leave those three schedules disabled. The quarantine pruner schedule is unchanged.
 
 ### Organization access configuration
 
@@ -264,8 +336,10 @@ Leave this input `null` (the default) for organization-scoped private ingestion.
 
 ## Hosted voice sessions
 
-Hosted voice sessions are disabled by default. Set `enable_voice_sessions = true`
-to enable them. Voice requires data plane release version 2.24.0 or later.
+Hosted voice sessions are enabled by default, except with external EKS or when
+`braintrust_api_version_override` is set. A pinned stack opts in with
+`enable_voice_sessions = true`, which requires API v2.24.0 or later. Set
+`enable_voice_sessions = false` to disable voice.
 
 Session creation (`POST /v1/project/*/simulated_user/*/session`) and WebSocket
 connections (`GET /v1/voice_session/*/connect`) use the existing background API
@@ -614,6 +688,55 @@ Switching to an external group also removes the old module-managed subnet group.
 Do not set this input to the module's own group name to transfer ownership: that
 would schedule the still-used group for deletion. Keeping the existing managed
 group requires leaving this input unset.
+
+### Existing Redis endpoint
+
+A new stack can use an existing Redis endpoint for cache and Brainstore
+transaction ids, and skip creating a second cluster:
+
+```hcl
+create_redis         = false
+existing_redis_host  = "redis.example.internal"
+existing_redis_port  = 6379
+```
+
+The endpoint is a hostname with no scheme and no port, on a port from 1 to
+65535. The module stores `redis://host:port` in the Redis URL secret. API,
+gateway, Brainstore, and Lambda clients keep using that secret or the host and
+port taken from it. `use_redis_replication_group` must stay false, and
+`existing_elasticache_subnet_group_name` must stay unset. This path does not
+create an ElastiCache cluster, replication group, subnet group, security
+group, or ingress rule.
+
+If you use the CloudWatch companion with an existing Redis endpoint, set
+`enable_elasticache_alarms = false` on the companion module and monitor Redis
+separately. The `monitoring_contract.elasticache` object keeps both fields,
+with `cache_cluster_id` and `cache_node_id` set to null.
+
+The module does not modify the existing Redis security group and does not
+import an existing cluster. When `create_redis` is false, the module creates
+no Redis ingress rules. Allow TCP on `existing_redis_port` from the security
+groups that call Redis:
+
+- `api_security_group_id` for API tasks and service Lambdas. Service Lambdas
+  use this group.
+- `brainstore_security_group_id` for Brainstore instances.
+- `gateway_task_security_group_id` for gateway tasks.
+- `loop_runtime_task_security_group_id` for Loop runtime tasks, when `enable_loop_runtime` is true.
+- `remote_support_security_group_id`, when
+  `enable_braintrust_support_shell_access` is true.
+
+Set `create_redis` to false only on a new stack's first apply. Setting it to
+false on a stack that already applied the module Redis destroys that cluster.
+
+An upgrade that still creates Redis moves the gateway ingress rule to
+`module.gateway_ecs[0].aws_vpc_security_group_ingress_rule.cache_allow_ingress_from_gateway_tasks[0]`.
+The rule is unchanged. The previous module revision reverses that index in
+place.
+
+A stack applied with `create_redis = false`, then planned with a module that
+does not have that input, creates its own ElastiCache cluster after the
+unsupported inputs are removed.
 
 ### Tagging and Naming
 

@@ -93,7 +93,15 @@ export AWS_DEFAULT_REGION=${aws_region}
 (
   set -e
   apt-get install -y ca-certificates curl unzip gnupg libc6 less
-  apt-get install -y --no-install-recommends groff
+  off_cpu_packages=(bpfcc-tools zstd)
+  kernel=$(uname -r)
+  if ! test -e "/lib/modules/$kernel/build/Makefile"; then
+    off_cpu_packages+=("linux-headers-$kernel")
+  fi
+  if ! DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends groff "$${off_cpu_packages[@]}"; then
+    echo "Brainstore off-CPU dependency installation failed" >&2
+    apt-get install -y --no-install-recommends groff
+  fi
   aws_cli_install_dir=$(mktemp -d)
   trap 'rm -rf "$aws_cli_install_dir"' EXIT
   curl --fail --silent --show-error --location --retry 5 \
@@ -170,7 +178,12 @@ cat <<EOF > /opt/aws/amazon-cloudwatch-agent/bin/config.json
           {"name":"mem_total","unit":"Bytes"}
         ],
         "metrics_collection_interval": 60
-      }
+      }%{ if cloudwatch_statsd_address != "" },
+      "statsd": {
+        "service_address": "${cloudwatch_statsd_address}",
+        "metrics_collection_interval": 10,
+        "metrics_aggregation_interval": 10
+      }%{ endif }
     }
   }
 }
@@ -191,6 +204,10 @@ get_secret_value_with_retry() {
   local version_args=()
   if [ -n "$version_id" ]; then
     version_args=(--version-id "$version_id")
+%{ if length(extra_secrets) > 0 ~}
+  elif [ -n "$${3:-}" ]; then
+    version_args=(--version-stage "$3")
+%{ endif ~}
   fi
 
   for attempt in 1 2 3 4 5; do
@@ -280,6 +297,42 @@ ${env_key}=${env_value}
 %{ endfor ~}
 EOF
 
+%{ if length(extra_secrets) > 0 ~}
+append_extra_secret() {
+  local name="$1" secret_id="$2" version_id="$3" json_key="$4" version_stage="$5" value
+  # A Docker env-file name must stay on one line and cannot contain '='.
+  [[ -n "$name" && "$name" != *$'\n'* && "$name" != *$'\r'* && "$name" != *=* ]] || return 1
+  # Preserve trailing newlines through command substitution. Strip only the
+  # newline added by AWS CLI text output and our sentinel.
+  value=$(get_secret_value_with_retry "$secret_id" "$version_id" "$version_stage" && printf .) || return 1
+  value="$${value%$'\n'.}"
+
+  if [[ -n "$json_key" ]]; then
+    # Validate before Bash can strip trailing newlines from the decoded field.
+    value=$(jq -ers --arg k "$json_key" '
+      select(length == 1) | .[0][$k] | select(. != null) | tostring
+      | select(contains("\n") or contains("\r") | not)
+    ' <<< "$value") || return 1
+  elif [[ "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+    # Pretty-printed JSON is safe only if it compacts to one document.
+    value=$(jq -cs 'select(length == 1) | .[0]' <<< "$value") || return 1
+    [[ -n "$value" ]] || return 1
+  fi
+  printf '%s=%s\n' "$name" "$value" >> /etc/brainstore.env
+}
+
+%{ for secret in extra_secrets ~}
+# Single-quote each argument and escape embedded quotes before Bash parses it.
+if ! append_extra_secret '${replace(secret.name, "'", "'\\''")}' \
+    '${replace(secret.secret_id, "'", "'\\''")}' \
+    '${replace(secret.version_id, "'", "'\\''")}' \
+    '${replace(secret.json_key, "'", "'\\''")}' \
+    '${replace(secret.version_stage, "'", "'\\''")}'; then
+  echo "Failed to load Brainstore extra secret. Check the secret selector and single-line value." >&2
+  exit 1
+fi
+%{ endfor ~}
+%{ endif ~}
 # ai_proxy_url_ssm_parameter is either a bare "<name>" or a version-pinned
 # "<name>:<version>" selector. When a version is pinned, it is baked into
 # user_data, so a value change (e.g. the API URL switching from HTTP to HTTPS)
@@ -380,21 +433,6 @@ BRAINSTORE_RELEASE_VERSION=${brainstore_release_version}
 BRAINSTORE_VERSION_OVERRIDE=${brainstore_version_override}
 BRAINSTORE_VERSION=$${BRAINSTORE_VERSION_OVERRIDE:-$${BRAINSTORE_RELEASE_VERSION}}
 
-docker run -d \
-  --init \
-  --network host \
-  --name brainstore \
-  --env-file /etc/brainstore.env \
-%{ if custom_ca_bundle_secret_arn != "" ~}
-  --env BRAINTRUST_CUSTOM_CA_BUNDLE \
-%{ endif ~}
-  --restart always \
-  --ulimit nofile=65535:65535 \
-  --ulimit memlock=-1:-1 \
-  -v /mnt/tmp/brainstore:/mnt/tmp/brainstore \
-  public.ecr.aws/braintrust/brainstore:$${BRAINSTORE_VERSION} \
-  web
-
 # Add an 8 GiB swap file on the root volume to absorb short memory spikes
 # before earlyoom or the kernel OOM killer stops Brainstore. swappiness=1
 # keeps swap for memory pressure only. A swap failure does not fail the boot.
@@ -431,6 +469,21 @@ configure_swap() {
 %{ if lookup(extra_env_vars, "BRAINSTORE_ENABLE_SWAP", "") != "false" ~}
 configure_swap || echo "swap setup failed" >&2
 %{ endif ~}
+
+docker run -d \
+  --init \
+  --network host \
+  --name brainstore \
+  --env-file /etc/brainstore.env \
+%{ if custom_ca_bundle_secret_arn != "" ~}
+  --env BRAINTRUST_CUSTOM_CA_BUNDLE \
+%{ endif ~}
+  --restart always \
+  --ulimit nofile=65535:65535 \
+  --ulimit memlock=-1:-1 \
+  -v /mnt/tmp/brainstore:/mnt/tmp/brainstore \
+  public.ecr.aws/braintrust/brainstore:$${BRAINSTORE_VERSION} \
+  web
 
 %{ if custom_post_install_script != "" ~}
 echo "Running custom post-install script..."

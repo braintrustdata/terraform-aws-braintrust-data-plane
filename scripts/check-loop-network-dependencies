@@ -93,7 +93,7 @@ def check_graph(dot):
 
     # Check each input directly. Inactive branches also appear in this graph.
     gateway_inputs = [
-        node("module.api_ecs.var.extra_env_vars"),
+        node("module.api_ecs.var.managed_env_vars"),
         node("module.loop_runtime_ecs.var.ai_proxy_url"),
         node("module.ingress.var.gateway_alb_dns_name"),
     ]

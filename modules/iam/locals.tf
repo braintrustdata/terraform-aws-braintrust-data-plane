@@ -154,6 +154,7 @@ locals {
   existing_attachment_s3_bucket_arn                   = var.existing_attachment_s3_bucket_arn == "" ? null : var.existing_attachment_s3_bucket_arn
   existing_attachment_s3_bucket_kms_key_arn           = var.existing_attachment_s3_bucket_kms_key_arn == "" ? null : var.existing_attachment_s3_bucket_kms_key_arn
   postgres_connection_override_credentials_secret_arn = var.postgres_connection_override_credentials_secret_arn == "" ? null : var.postgres_connection_override_credentials_secret_arn
+  database_credentials_kms_key_arn                    = var.database_credentials_kms_key_arn == "" ? null : var.database_credentials_kms_key_arn
   ai_gateway_usage_signing_key_arn                    = try(var.ai_gateway_usage_signing_key.arn, null) == "" ? null : try(var.ai_gateway_usage_signing_key.arn, null)
   function_secret_keys_secret_arn                     = try(var.function_secret_keys.secret_arn, null) == "" ? null : try(var.function_secret_keys.secret_arn, null)
   service_token_secret_keys_secret_arn                = try(var.service_token_secret_keys.secret_arn, null) == "" ? null : try(var.service_token_secret_keys.secret_arn, null)
@@ -171,6 +172,9 @@ locals {
   ]
   ai_gateway_extra_secret_arns = [
     for s in var.ai_gateway_extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
+  ]
+  brainstore_extra_secret_arns = [
+    for s in var.brainstore_extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
   ]
 
   # OIDC issuer URL for the EKS cluster, for the IRSA trust on the shared API and Brainstore roles.
@@ -231,6 +235,7 @@ locals {
     existing_attachment_s3_bucket_kms_key_arn           = local.existing_attachment_s3_bucket_kms_key_arn
     existing_quarantine_vpc_id                          = local.existing_quarantine_vpc_id
     postgres_connection_override_credentials_secret_arn = local.postgres_connection_override_credentials_secret_arn
+    database_credentials_kms_key_arn                    = local.database_credentials_kms_key_arn
     diagnostics_transcript_log_group_name               = var.diagnostics_transcript_log_group_name
     ai_gateway_usage_signing_key_arn                    = local.ai_gateway_usage_signing_key_arn
     function_secret_keys_secret_arn                     = local.function_secret_keys_secret_arn
@@ -242,6 +247,7 @@ locals {
     external_attachment_s3_bucket_kms_key_arns = var.external_attachment_s3_bucket_kms_key_arns
     braintrust_api_extra_secret_arns           = local.braintrust_api_extra_secret_arns
     ai_gateway_extra_secret_arns               = local.ai_gateway_extra_secret_arns
+    brainstore_extra_secret_arns               = local.create_brainstore_ec2 ? local.brainstore_extra_secret_arns : []
   }
 
   canonical_policy_booleans = { for name, value in local.policy_input_booleans : name => value == true }

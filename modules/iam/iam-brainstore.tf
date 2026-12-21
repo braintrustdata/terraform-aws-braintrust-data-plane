@@ -196,6 +196,7 @@ resource "aws_iam_role_policy" "brainstore_secrets_access" {
               var.created_resources.internal_observability_api_key_secret_arn,
             ],
             local.brainstore_role_custom_ca_bundle_secret == null ? [] : [local.brainstore_role_custom_ca_bundle_secret],
+            local.create_brainstore_ec2 ? local.brainstore_extra_secret_arns : [],
           ))
         }
       ],
@@ -216,6 +217,19 @@ resource "aws_iam_role_policy" "brainstore_secrets_access" {
           Effect   = "Allow"
           Action   = "kms:Decrypt"
           Resource = local.brainstore_role_custom_ca_bundle_kms_key
+          Condition = {
+            StringEquals = {
+              "kms:ViaService" = "secretsmanager.${data.aws_region.current.region}.amazonaws.com"
+            }
+          }
+        }
+      ],
+      local.database_credentials_kms_key_arn == null ? [] : [
+        {
+          Sid      = "AllowKMSDecryptDatabaseCredentialsKeyForSecretsManager"
+          Effect   = "Allow"
+          Action   = "kms:Decrypt"
+          Resource = local.database_credentials_kms_key_arn
           Condition = {
             StringEquals = {
               "kms:ViaService" = "secretsmanager.${data.aws_region.current.region}.amazonaws.com"

@@ -69,8 +69,9 @@ module "braintrust-data-plane" {
   #   "Client" = "sg-0123456789abcdef0"
   # }
 
-  # The optional Loop runtime is disabled by default.
-  enable_voice_sessions  = false
+  # Hosted voice sessions are enabled by default.
+  # enable_voice_sessions = false
+
   enable_loop_runtime    = false
   enable_sandbox_service = true
   # Use a dedicated KMS key with a compatible Loop runtime to preserve the sandbox CA across restores.
@@ -280,6 +281,8 @@ module "braintrust-data-plane" {
   #     valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:launchdarkly-XyZ123"
   #   }
   # ]
+  # loop_runtime_extra_secrets and brainstore_extra_secrets use the same
+  # list of name and valueFrom pairs shown above.
   # brainstore_extra_env_vars = {}
   #
   # brainstore_extra_env_vars_writer = {}
@@ -290,6 +293,10 @@ module "braintrust-data-plane" {
   #   MigrateDatabaseFunction  = {}
   #   QuarantineWarmupFunction = {}
   #   AutomationCron           = {}
+  #   # Optional per-service API ECS overrides, applied on top of braintrust_api_extra_env_vars.
+  #   braintrust-api            = {}
+  #   braintrust-api-ingest     = {}
+  #   braintrust-api-background = {}
   # }
 
 
@@ -330,6 +337,15 @@ module "braintrust-data-plane" {
 
   # Opt-in: bound AI Gateway Bedrock AssumeRole to approved role ARNs or IAM patterns (default: unrestricted).
   # ai_gateway_bedrock_assume_role_arns = ["arn:aws:iam::123456789012:role/braintrust-bedrock-role"]
+
+  # Optional direct gateway task-role access to a Bedrock inference profile.
+  # List the profile's source and destination foundation model ARNs.
+  # ai_gateway_bedrock_inference_profiles = {
+  #   "arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.anthropic.claude-opus-5-5" = [
+  #     for region in ["eu-central-1", "eu-north-1", "eu-south-1", "eu-south-2", "eu-west-1", "eu-west-3"] :
+  #     "arn:aws:bedrock:${region}::foundation-model/anthropic.claude-opus-5-5"
+  #   ]
+  # }
 
   # Opt-in: restrict S3 VPC gateway endpoint (org and account lists compose; empty = unrestricted).
   # Current account is always allowed. When restricted, ECR starport + CloudWatch agent GetObject

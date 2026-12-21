@@ -118,6 +118,36 @@ variable "extra_env_vars" {
   default     = {}
 }
 
+variable "extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Extra secrets fetched at boot into /etc/brainstore.env on every Brainstore EC2 role. valueFrom is a Secrets Manager ARN, optionally with :json-key:stage:version-id. Specify a version stage or a version ID, never both. Omit both to use AWSCURRENT. The secret must use the deployment KMS key or the default Secrets Manager key."
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for s in var.extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+(:[^:]*:([^:]*:|:[^:]*))?$", s.valueFrom))
+    ])
+    error_message = "extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id. Set at most one of stage and version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "BRAINSTORE_METADATA_URI",
+      "BRAINSTORE_WAL_URI",
+      "BRAINSTORE_REDIS_URI",
+      "BRAINSTORE_XACT_MANAGER_URI",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "BRAINTRUST_CUSTOM_CA_BUNDLE",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in extra_secrets."
+  }
+}
+
 variable "extra_env_vars_writer" {
   type        = map(string)
   description = "Extra environment variables to set for Brainstore writer nodes if enabled"
@@ -324,6 +354,12 @@ variable "automation_writer_target_memory_utilization" {
     condition     = var.automation_writer_target_memory_utilization >= 1 && var.automation_writer_target_memory_utilization <= 100
     error_message = "automation_writer_target_memory_utilization must be between 1 and 100."
   }
+}
+
+variable "automation_writer_queue_autoscaling" {
+  type        = bool
+  description = "Scale dedicated automation writers on automation queue depth and query executor headroom instead of CPU and memory. Enable only with a Brainstore version that emits the automation autoscaling metrics."
+  default     = false
 }
 
 variable "automation_writer_instance_type" {
