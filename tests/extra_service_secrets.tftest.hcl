@@ -240,6 +240,14 @@ run "pools_inject_extra_secrets" {
     service_token_secret_arn              = "arn:aws:secretsmanager:us-east-1:123456789012:secret:service-token-keyring"
     license_key_secret_arn                = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
     license_key_secret_version            = "11111111-2222-3333-4444-555555555555"
+    version_tag                           = "v2.27.0"
+    lambda_security_group_id              = "sg-lambda"
+    database_migration_id                 = "migration-1"
+    postgres_username                     = "postgres"
+    postgres_password                     = "test-password"
+    postgres_host                         = "db.internal"
+    postgres_port                         = 5432
+    service_token_secret_key              = "test-service-token"
     extra_secrets = [{
       name      = "EXAMPLE_SDK_KEY"
       valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:example-AbCdEf:sdk-key::"
