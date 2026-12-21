@@ -243,6 +243,7 @@ run "iam_managed_ecs_mode" {
     enable_quarantine_vpc                      = true
     enable_quarantine_pruner                   = true
     enable_brainstore_ec2_ssm                  = true
+    ecs_backlog_namespace                      = "Braintrust/bt-manifest/ECSReaders"
     enable_brainstore_ecs                      = true
     enable_brainstore_dedicated_compute        = true
     brainstore_enable_export                   = true

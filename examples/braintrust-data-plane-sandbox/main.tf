@@ -122,6 +122,7 @@ module "braintrust-data-plane" {
 
   brainstore_writer_instance_count = 1
   brainstore_writer_instance_type  = "m8gd.xlarge"
+  # brainstore_writer_backlog_autoscaling = { max_capacity = 8, scale_out_threshold = 0.6 }
 
   # Disable fast reader and automation writer pools to reduce costs in sandbox.
   brainstore_fast_reader_instance_count       = 0

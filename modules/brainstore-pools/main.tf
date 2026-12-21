@@ -60,6 +60,7 @@ locals {
       BRAINSTORE_LOG_AUTOMATIONS_OBJECTS = var.skip_pg_for_brainstore_objects
     } : {},
     var.extra_env_vars,
+    var.ecs_backlog_namespace != null ? { BRAINSTORE_STATSD_ENDPOINT = "127.0.0.1:8135" } : {},
   )
 
   container_secrets = concat(

@@ -130,6 +130,7 @@ locals {
   # API ECS and the private gateway are always created outside external EKS mode.
   create_ecs_api                = !var.use_deployment_mode_external_eks
   create_ai_gateway             = !var.use_deployment_mode_external_eks
+  ecs_backlog_namespace         = var.brainstore_writer_backlog_autoscaling != null && (local.enable_brainstore_burst_readers || local.enable_brainstore_dedicated_compute) ? "Braintrust/${var.deployment_name}/ECSReaders" : null
   create_brainstore_ec2         = !var.use_deployment_mode_external_eks
   enable_internal_observability = trimspace(nonsensitive(var.internal_observability_api_key)) != ""
   # Secret is shared by API ECS, gateway ECS, and Brainstore EC2 (Datadog agent).
@@ -1079,6 +1080,7 @@ module "iam" {
   enable_quarantine_vpc               = var.enable_quarantine_vpc
   enable_quarantine_pruner            = var.enable_quarantine_pruner
   enable_brainstore_ec2_ssm           = var.enable_brainstore_ec2_ssm
+  ecs_backlog_namespace               = local.ecs_backlog_namespace
   enable_brainstore_ecs               = local.enable_brainstore_burst_readers || local.enable_brainstore_dedicated_compute
   enable_brainstore_dedicated_compute = local.enable_brainstore_dedicated_compute
   brainstore_enable_export            = var.brainstore_enable_export
@@ -1296,6 +1298,8 @@ module "brainstore" {
   extra_env_vars                                = var.brainstore_extra_env_vars
   extra_secrets                                 = var.brainstore_extra_secrets
   extra_env_vars_writer                         = var.brainstore_extra_env_vars_writer
+  ecs_backlog_namespace                         = local.ecs_backlog_namespace
+  writer_backlog_autoscaling                    = var.brainstore_writer_backlog_autoscaling
   writer_instance_count                         = var.brainstore_writer_instance_count
   writer_instance_type                          = var.brainstore_writer_instance_type
   automation_writer_instance_count              = var.brainstore_automation_writer_instance_count
@@ -1368,6 +1372,7 @@ module "brainstore_burst_readers" {
   count  = local.enable_brainstore_burst_readers ? 1 : 0
 
   deployment_name          = var.deployment_name
+  ecs_backlog_namespace    = local.ecs_backlog_namespace
   fleet_name               = "burst"
   role                     = "reader"
   kms_key_arn              = local.kms_key_arn
@@ -1442,6 +1447,7 @@ module "brainstore_pools" {
   deployment_name          = var.deployment_name
   kms_key_arn              = local.kms_key_arn
   permissions_boundary_arn = var.permissions_boundary_arn
+  ecs_backlog_namespace    = local.ecs_backlog_namespace
   max_instances_per_size   = var.brainstore_dedicated_compute_max_instances_per_size
   alb_count                = var.brainstore_dedicated_compute_alb_count
   # The name comes from the ARN output so that the host instance profile waits for

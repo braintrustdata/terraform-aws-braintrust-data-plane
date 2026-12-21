@@ -257,6 +257,12 @@ variable "custom_ca_bundle_kms_key_arn" {
   default     = null
 }
 
+variable "ecs_backlog_namespace" {
+  type        = string
+  description = "Deployment-specific CloudWatch namespace for ECS reader backlog. Null disables reporting."
+  default     = null
+}
+
 variable "version_tag" {
   type        = string
   description = "Release tag of the API, used to find the BrainstorePoolDeployment Lambda artifact."

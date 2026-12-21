@@ -2202,8 +2202,22 @@ variable "brainstore_instance_count" {
 
 variable "brainstore_writer_instance_count" {
   type        = number
-  description = "The number of dedicated writer nodes to create"
+  description = "Dedicated writer count, or the minimum when backlog autoscaling is enabled."
   default     = 1
+}
+
+variable "brainstore_writer_backlog_autoscaling" {
+  description = "Opt in to dedicated writer scaling on uncompacted segments per permit. Set max_capacity above the writer count. Null keeps a fixed count."
+  type = object({
+    max_capacity        = number
+    scale_out_threshold = optional(number, 0.6)
+  })
+  default = null
+
+  validation {
+    condition     = var.brainstore_writer_backlog_autoscaling == null || !var.use_deployment_mode_external_eks
+    error_message = "Writer backlog scaling requires dedicated EC2 writers."
+  }
 }
 
 variable "brainstore_writer_instance_type" {

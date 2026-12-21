@@ -578,6 +578,12 @@ variable "enable_brainstore_ecs" {
   default     = false
 }
 
+variable "ecs_backlog_namespace" {
+  type        = string
+  description = "Deployment-specific CloudWatch namespace for ECS reader backlog. Null disables reporting."
+  default     = null
+}
+
 variable "enable_brainstore_dedicated_compute" {
   type        = bool
   description = "Internal-only. Lets BillingCron read the pools cluster's Container Insights metrics. Managed mode only: it has no effect when create_iam is false, and the root rejects dedicated compute in external mode."

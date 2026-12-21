@@ -273,7 +273,7 @@ resource "aws_iam_role_policy" "brainstore_cloudwatch_metrics" {
 
   policy = jsonencode({
     Version = "2012-10-17",
-    Statement = [
+    Statement = concat([
       {
         Sid : "AllowPutMetricData",
         Effect : "Allow",
@@ -289,7 +289,15 @@ resource "aws_iam_role_policy" "brainstore_cloudwatch_metrics" {
         Action : ["ec2:DescribeTags"],
         Resource : "*"
       }
-    ]
+      ], var.ecs_backlog_namespace == null ? [] : [{
+        Sid      = "AllowECSReaderBacklog"
+        Effect   = "Allow"
+        Action   = ["cloudwatch:PutMetricData"]
+        Resource = "*"
+        Condition = {
+          StringEquals = { "cloudwatch:namespace" = var.ecs_backlog_namespace }
+        }
+    }])
   })
 }
 

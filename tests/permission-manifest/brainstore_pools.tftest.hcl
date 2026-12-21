@@ -64,6 +64,7 @@ run "brainstore_pools" {
   module { source = "./modules/brainstore-pools" }
 
   variables {
+    ecs_backlog_namespace                 = "Braintrust/bt-manifest/ECSReaders"
     deployment_name                       = "bt-manifest"
     kms_key_arn                           = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000001"
     permissions_boundary_arn              = "arn:aws-manifest:iam::123456789012:policy/bt-manifest-boundary"
