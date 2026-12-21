@@ -4,6 +4,7 @@ For the latest guidance, always refer to the official Braintrust documentation:
 
 - [Self-hosting overview](https://docs.braintrust.dev/admin/self-hosting)
 - [Protected Diagnostics transcripts](docs/diagnostics-transcripts.md)
+- [Customer-managed IAM](docs/customer-managed-iam.md)
 - [Upgrade your deployment](https://docs.braintrust.dev/admin/self-hosting/upgrade/routine)
 - [Data Plane 2.0 upgrade guide](https://docs.braintrust.dev/admin/self-hosting/upgrade/v2)
 
@@ -48,15 +49,15 @@ A `moved` block keeps an existing invocation at its new address, so this upgrade
 
 ## Who creates the IAM roles?
 
-By default the module creates every IAM role, policy and instance profile through `modules/iam`. If your security team creates IAM separately, set `create_iam = false` on a **new** stack. The module then looks the roles up by name, or by an ARN in `existing_iam`, and creates no IAM, no S3 bucket policy and no Lambda permission. Your security team runs `modules/iam` on its own with `iam_owner = "customer"`, in the same account and region, to create them.
+By default the module creates every IAM role, policy and instance profile through `modules/iam`. If your security team creates IAM separately, set `create_iam = false` on a **new** stack, or move an existing stack over with the [migration](docs/customer-managed-iam.md#migrate-an-existing-stack). The module then looks the roles up by name, or by an ARN in `existing_iam`, and creates no IAM, no S3 bucket policy and no Lambda permission. Your security team runs `modules/iam` on its own with `iam_owner = "customer"`, in the same account and region, to create them.
 
 ```hcl
 create_iam = false
 ```
 
-The plan fails unless every role it looks up carries `BraintrustIAMOwner = customer`. Those roles must also carry the region and a hash of the policy-shaping inputs that your security team's `modules/iam` call set, and both have to match this stack, so the two calls can't drift apart without a plan failure. `terraform_data.iam_ownership_mode` then fails any later plan that changes `create_iam`, because a flip would plan to destroy every role. External mode rejects several features and inputs, which [MIGRATION_V8.md](MIGRATION_V8.md#what-external-mode-rejects) lists in full.
+The plan fails unless every role it looks up carries `BraintrustIAMOwner = customer`. Those roles must also carry the region and a hash of the policy-shaping inputs that your security team's `modules/iam` call set, and both have to match this stack, so the two calls can't drift apart without a plan failure. `terraform_data.iam_ownership_mode` then fails any later plan that changes `create_iam`, because a flip would plan to destroy every role. The migration switches it only at its last step. External mode rejects several features and inputs, which the [customer-managed IAM guide](docs/customer-managed-iam.md#what-external-mode-rejects) lists in full.
 
-The [external IAM example](examples/braintrust-data-plane-external-iam) shows the configuration, and [MIGRATION_V8.md](MIGRATION_V8.md#external-iam-mode-create_iam--false) covers the checks, names, security's standalone call, teardown and what goes wrong if you retag a module-managed role.
+The [external IAM example](examples/braintrust-data-plane-external-iam) shows the configuration, and the [customer-managed IAM guide](docs/customer-managed-iam.md) covers the checks, names, security's standalone call, the migration, teardown and what goes wrong if you retag a module-managed role.
 
 ### What does the IAM permission manifest list?
 

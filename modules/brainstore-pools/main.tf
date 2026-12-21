@@ -76,7 +76,12 @@ locals {
     var.custom_ca_bundle_secret_arn == null ? [] : [
       { name = "BRAINTRUST_CUSTOM_CA_BUNDLE", valueFrom = var.custom_ca_bundle_secret_arn },
     ],
+    var.extra_secrets,
   )
+
+  extra_secret_arns = distinct([
+    for s in var.extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
+  ])
 }
 
 data "aws_region" "current" {}

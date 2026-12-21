@@ -71,7 +71,7 @@ variable "override_iam_names" {
         "role.quarantine_pruner_schedule", "instance_profile.brainstore",
       ], key)
     ])
-    error_message = "override_iam_names accepts only role.<key> for a role that external mode looks up (see the Role keys table in MIGRATION_V8.md), and instance_profile.brainstore. The default and AIProxy invoke roles can't be overridden."
+    error_message = "override_iam_names accepts only role.<key> for a role that external mode looks up (see the Role keys table in docs/customer-managed-iam.md), and instance_profile.brainstore. The default and AIProxy invoke roles can't be overridden."
   }
 
   validation {
@@ -121,7 +121,7 @@ variable "existing_iam" {
         "role.quarantine_pruner_schedule", "instance_profile.brainstore",
       ], key)
     ])
-    error_message = "existing_iam accepts only role.<key> for a role that external mode looks up (see the Role keys table in MIGRATION_V8.md), and instance_profile.brainstore. The default and AIProxy invoke roles aren't looked up."
+    error_message = "existing_iam accepts only role.<key> for a role that external mode looks up (see the Role keys table in docs/customer-managed-iam.md), and instance_profile.brainstore. The default and AIProxy invoke roles aren't looked up."
   }
 
   validation {
@@ -189,9 +189,10 @@ variable "custom_tags" {
 #
 #   - Hashed: both calls set it, and it changes policy content or which roles exist.
 #     It goes into policy_input_values in locals.tf and HASHED_INPUTS in
-#     scripts/check-iam-dependencies, and it appears in MIGRATION_V8.md's must-match
-#     table. These are deployment_name, the feature gates, the caller-supplied
-#     resources, the extra secrets and the usage signing key below.
+#     scripts/check-iam-dependencies, and it appears in the must-match table in
+#     docs/customer-managed-iam.md. These are deployment_name, the feature gates,
+#     the caller-supplied resources, the extra secrets and the usage signing key
+#     below.
 #   - Region tag: region. It gets its own tag so a mismatch names the region.
 #   - Checked by lookup: account_id, override_iam_names and existing_iam. The role
 #     lookups check them, and the name maps stay out of the hash on purpose.
@@ -503,6 +504,15 @@ variable "ai_gateway_extra_secrets" {
   default     = []
 }
 
+variable "brainstore_extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Extra secrets for Brainstore EC2 nodes. The Brainstore role gets GetSecretValue on each secret ARN."
+  default     = []
+}
+
 variable "ai_gateway_usage_signing_key" {
   description = "Optional KMS key the gateway task role may sign usage credentials with."
   type = object({
@@ -572,4 +582,10 @@ variable "ecs_backlog_namespace" {
   type        = string
   description = "Deployment-specific CloudWatch namespace for ECS reader backlog. Null disables reporting."
   default     = null
+}
+
+variable "enable_brainstore_dedicated_compute" {
+  type        = bool
+  description = "Internal-only. Lets BillingCron read the pools cluster's Container Insights metrics. Managed mode only: it has no effect when create_iam is false, and the root rejects dedicated compute in external mode."
+  default     = false
 }

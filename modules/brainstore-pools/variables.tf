@@ -149,6 +149,36 @@ variable "extra_env_vars" {
   }
 }
 
+variable "extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Extra ECS secrets for the pool Brainstore readers. valueFrom is a Secrets Manager ARN, optionally with :json-key:stage:version-id. The secret must use the deployment KMS key or the default Secrets Manager key."
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for s in var.extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom))
+    ])
+    error_message = "extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "BRAINSTORE_METADATA_URI",
+      "BRAINSTORE_WAL_URI",
+      "BRAINSTORE_REDIS_URI",
+      "BRAINSTORE_XACT_MANAGER_URI",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "BRAINTRUST_CUSTOM_CA_BUNDLE",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in extra_secrets."
+  }
+}
+
 variable "brainstore_s3_bucket_arn" {
   type        = string
   description = "ARN of the Brainstore S3 bucket."
@@ -231,4 +261,43 @@ variable "ecs_backlog_namespace" {
   type        = string
   description = "Deployment-specific CloudWatch namespace for ECS reader backlog. Null disables reporting."
   default     = null
+}
+
+variable "version_tag" {
+  type        = string
+  description = "Release tag of the API, used to find the BrainstorePoolDeployment Lambda artifact."
+}
+
+variable "lambda_security_group_id" {
+  type        = string
+  description = "Security group for the pool Lambdas. It must reach Postgres."
+}
+
+variable "database_migration_id" {
+  type        = string
+  description = "Completion ID of the database migration. The pool Lambdas wait for it."
+}
+
+variable "postgres_username" {
+  type      = string
+  sensitive = true
+}
+
+variable "postgres_password" {
+  type      = string
+  sensitive = true
+}
+
+variable "postgres_host" {
+  type = string
+}
+
+variable "postgres_port" {
+  type = number
+}
+
+variable "service_token_secret_key" {
+  type        = string
+  description = "SERVICE_TOKEN_SECRET_KEY for the pool cron."
+  sensitive   = true
 }

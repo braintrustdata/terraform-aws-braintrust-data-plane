@@ -27,6 +27,20 @@ mock_provider "aws" {
   mock_resource "aws_autoscaling_group" {
     defaults = { arn = "arn:aws-manifest:autoscaling:us-east-1:123456789012:autoScalingGroup:11111111-1111-1111-1111-111111111111:autoScalingGroupName/bt-manifest-brainstore-pool" }
   }
+  mock_resource "aws_ecs_task_definition" {
+    defaults = { revision = 3 }
+  }
+  mock_resource "aws_lambda_function" {
+    defaults = { arn = "arn:aws-manifest:lambda:us-east-1:123456789012:function:bt-manifest-pools" }
+  }
+  mock_resource "aws_cloudwatch_event_rule" {
+    defaults = { arn = "arn:aws-manifest:events:us-east-1:123456789012:rule/bt-manifest-brainstore-pool-cron" }
+  }
+  mock_resource "aws_lambda_invocation" {
+    defaults = {
+      result = "{\"synced_pools\":[],\"skipped_pools\":[],\"pending_pools\":[]}"
+    }
+  }
 
   # Apply mode materializes concrete values, and the provider validates many of
   # them as ARNs. These defaults only keep that validation happy. The role and
@@ -71,21 +85,35 @@ run "brainstore_pools" {
     monitoring_telemetry                  = "status,metrics"
     skip_pg_for_brainstore_objects        = "all"
     extra_env_vars                        = { BRAINSTORE_MAX_SEGMENTS_FOR_SEARCH = "25000" }
-    brainstore_s3_bucket_arn              = "arn:aws-manifest:s3:::bt-manifest-brainstore-0"
-    lambda_responses_s3_bucket_arn        = "arn:aws-manifest:s3:::bt-manifest-lambda-responses-0"
-    code_bundle_s3_bucket_arn             = "arn:aws-manifest:s3:::bt-manifest-code-bundles-0"
-    locks_s3_path                         = "/brainstore/locks"
-    database_url_secret_arn               = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:bt-manifest/DatabaseUrl-AbCdEf"
-    database_url_secret_version_id        = "dddddddd-bbbb-cccc-dddd-eeeeeeeeeeee"
-    redis_url_secret_arn                  = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:bt-manifest/RedisUrl-AbCdEf"
-    redis_url_secret_version_id           = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    function_secret_arn                   = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf"
-    service_token_secret_arn              = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf"
-    license_key_secret_arn                = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:existing-license-key-AbCdEf"
-    license_key_secret_version            = "11111111-2222-3333-4444-555555555555"
-    license_key_kms_key_arn               = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000003"
-    custom_ca_bundle_secret_arn           = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:custom-ca-bundle-AbCdEf"
-    custom_ca_bundle_kms_key_arn          = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000002"
+    extra_secrets = [{
+      name      = "EXAMPLE_SDK_KEY"
+      valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:pool-extra-AbCdEf:sdk-key::"
+    }]
+    brainstore_s3_bucket_arn       = "arn:aws-manifest:s3:::bt-manifest-brainstore-0"
+    lambda_responses_s3_bucket_arn = "arn:aws-manifest:s3:::bt-manifest-lambda-responses-0"
+    code_bundle_s3_bucket_arn      = "arn:aws-manifest:s3:::bt-manifest-code-bundles-0"
+    locks_s3_path                  = "/brainstore/locks"
+    database_url_secret_arn        = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:bt-manifest/DatabaseUrl-AbCdEf"
+    database_url_secret_version_id = "dddddddd-bbbb-cccc-dddd-eeeeeeeeeeee"
+    redis_url_secret_arn           = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:bt-manifest/RedisUrl-AbCdEf"
+    redis_url_secret_version_id    = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    function_secret_arn            = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf"
+    service_token_secret_arn       = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf"
+    license_key_secret_arn         = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:existing-license-key-AbCdEf"
+    license_key_secret_version     = "11111111-2222-3333-4444-555555555555"
+    license_key_kms_key_arn        = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000003"
+    custom_ca_bundle_secret_arn    = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:custom-ca-bundle-AbCdEf"
+    custom_ca_bundle_kms_key_arn   = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000002"
+
+    # Pool Lambdas
+    version_tag              = "v2.27.0"
+    lambda_security_group_id = "sg-0123456789abcdef0"
+    database_migration_id    = "migration-1"
+    postgres_username        = "postgres"
+    postgres_password        = "manifest-password"
+    postgres_host            = "db.internal"
+    postgres_port            = 5433
+    service_token_secret_key = "manifest-service-token"
   }
 
   override_resource {
@@ -124,6 +152,40 @@ run "brainstore_pools" {
     values = { arn = "arn:aws-manifest:iam::123456789012:instance-profile/manifest-brainstore_pools.pool_host" }
   }
 
+  override_resource {
+    target = aws_lambda_function.pool_sync
+    values = { arn = "arn:aws-manifest:lambda:us-east-1:123456789012:function:bt-manifest-BrainstorePoolDeployment" }
+  }
+  override_resource {
+    target = aws_lambda_function.pool_cron
+    values = { arn = "arn:aws-manifest:lambda:us-east-1:123456789012:function:bt-manifest-BrainstorePoolCron" }
+  }
+  override_resource {
+    target = aws_iam_role.pool_sync
+    values = {
+      arn = "arn:aws-manifest:iam::123456789012:role/manifest-brainstore_pools.pool_sync"
+      id  = "manifest-brainstore_pools.pool_sync"
+    }
+  }
+  override_resource {
+    target = aws_iam_role.pool_cron
+    values = {
+      arn = "arn:aws-manifest:iam::123456789012:role/manifest-brainstore_pools.pool_cron"
+      id  = "manifest-brainstore_pools.pool_cron"
+    }
+  }
+
+  override_data {
+    target = data.http.pool_deployment_artifact
+    values = {
+      status_code   = 200
+      response_body = "lambda/BrainstorePoolDeployment/versions/a1b2c3d4e5f6.zip"
+    }
+  }
+  override_data {
+    target = data.aws_iam_policy_document.lambda_assume_role
+    values = { json = "{\"ManifestDocument\":\"data.aws_iam_policy_document.lambda_assume_role\"}" }
+  }
   override_data {
     target = data.aws_iam_policy_document.ecs_task_assume_role
     values = { json = "{\"ManifestDocument\":\"data.aws_iam_policy_document.ecs_task_assume_role\"}" }
