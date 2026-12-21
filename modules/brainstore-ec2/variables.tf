@@ -130,6 +130,25 @@ variable "writer_instance_count" {
   default     = 1
 }
 
+variable "writer_backlog_autoscaling" {
+  description = "Opt in to dedicated writer scaling on uncompacted segments per permit. Set max_capacity above the writer count. Null keeps a fixed count."
+  type = object({
+    max_capacity        = number
+    scale_out_threshold = optional(number, 0.6)
+  })
+  default = null
+
+  validation {
+    condition = var.writer_backlog_autoscaling == null ? true : (
+      var.writer_instance_count >= 1 && floor(var.writer_instance_count) == var.writer_instance_count &&
+      var.writer_backlog_autoscaling.max_capacity > var.writer_instance_count &&
+      floor(var.writer_backlog_autoscaling.max_capacity) == var.writer_backlog_autoscaling.max_capacity &&
+      var.writer_backlog_autoscaling.scale_out_threshold > 0 && var.writer_backlog_autoscaling.scale_out_threshold <= 1000000
+    )
+    error_message = "Backlog scaling requires dedicated EC2 writers, an integer maximum above the positive integer minimum, and a threshold in (0, 1000000]."
+  }
+}
+
 variable "writer_instance_type" {
   type        = string
   description = "The instance type to use for the Brainstore writer nodes"

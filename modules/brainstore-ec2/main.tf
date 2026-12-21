@@ -112,12 +112,13 @@ resource "aws_launch_template" "brainstore" {
     license_key_secret_version  = var.license_key_secret_version
     brainstore_version_override = var.version_override == null ? "" : var.version_override
     brainstore_release_version  = local.brainstore_release_version
-    cloudwatch_asg_metrics      = false
+    cloudwatch_asg_metrics      = local.writer_scaling
+    cloudwatch_statsd_address   = local.writer_scaling ? local.statsd_endpoint : ""
     monitoring_telemetry        = var.monitoring_telemetry
     # Important note: if there are no dedicated writer nodes, this node serves as a read/writer node
     is_dedicated_reader_node                      = local.has_writer_nodes ? "true" : "false"
     is_dedicated_writer_node                      = "false"
-    extra_env_vars                                = merge(local.brainstore_default_env_vars, local.brainstore_reader_writer_extra_env_vars)
+    extra_env_vars                                = merge(local.brainstore_default_env_vars, local.brainstore_reader_writer_extra_env_vars, local.writer_metrics_env)
     internal_observability_api_key_secret_arn     = var.internal_observability_api_key_secret_arn
     internal_observability_api_key_secret_version = var.internal_observability_api_key_secret_version
     internal_observability_env_name               = var.internal_observability_env_name

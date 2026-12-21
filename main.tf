@@ -1135,6 +1135,7 @@ module "brainstore" {
   skip_pg_for_brainstore_objects                = var.skip_pg_for_brainstore_objects
   extra_env_vars                                = var.brainstore_extra_env_vars
   extra_env_vars_writer                         = var.brainstore_extra_env_vars_writer
+  writer_backlog_autoscaling                    = var.brainstore_writer_backlog_autoscaling
   writer_instance_count                         = var.brainstore_writer_instance_count
   writer_instance_type                          = var.brainstore_writer_instance_type
   automation_writer_instance_count              = var.brainstore_automation_writer_instance_count
