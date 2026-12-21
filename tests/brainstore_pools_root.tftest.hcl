@@ -59,6 +59,25 @@ run "rejects_pools_with_brainstore_trust_override" {
   ]
 }
 
+run "pools_use_an_existing_database" {
+  command = plan
+
+  variables {
+    enable_brainstore_dedicated_compute = true
+    create_database                     = false
+    existing_postgres_connection = {
+      host                   = "database.example.internal"
+      port                   = 5433
+      credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-test"
+    }
+  }
+
+  assert {
+    condition     = length(module.brainstore_pools) == 1
+    error_message = "Dedicated compute must plan with an existing database."
+  }
+}
+
 run "pools_use_the_existing_vpc" {
   command = plan
 
