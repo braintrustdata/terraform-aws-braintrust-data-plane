@@ -8,7 +8,14 @@
       "changed_attributes": [
         "policy"
       ],
-      "reason": "Grant Brainstore object deletion in the code bundle bucket and the configured attachment bucket."
+      "reason": "Grant Brainstore object deletion in the code bundle bucket, plus list and delete access to the configured attachment bucket."
+    },
+    {
+      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",
+      "actions": ["update"],
+      "changed_attributes": ["user_data"],
+      "runs": ["plans_working_tree_with_optional_iam_inputs"],
+      "reason": "Point Brainstore at the configured attachment bucket for cleanup."
     }
   ]
 }

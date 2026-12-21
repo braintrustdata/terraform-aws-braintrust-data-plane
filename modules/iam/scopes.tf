@@ -358,7 +358,7 @@ locals {
         Resource  = local.code_bundle_bucket_arns
         Condition = local.bucket_account_condition
       }],
-      local.brainstore_attachment_delete_statements,
+      local.brainstore_attachment_access_statements,
     )
   })
 

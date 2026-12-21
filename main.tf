@@ -285,11 +285,11 @@ locals {
     local.main_vpc_private_subnet_3_id,
   ]
 
-  # Optional caller-provided attachment bucket for ATTACHMENT_BUCKET, with IAM
-  # access for the API and object deletion for Brainstore.
+  # The API writes attachments here and Brainstore lists and deletes them during cleanup.
   attachment_s3_bucket_arn         = var.existing_attachment_s3_bucket_arn
   attachment_s3_bucket_kms_key_arn = var.existing_attachment_s3_bucket_kms_key_arn
   attachment_s3_bucket_name        = var.existing_attachment_s3_bucket_arn != null ? split(":::", var.existing_attachment_s3_bucket_arn)[1] : null
+  brainstore_attachment_env_vars   = local.attachment_s3_bucket_name == null ? {} : { BRAINSTORE_ATTACHMENT_URI = "s3://${local.attachment_s3_bucket_name}" }
   enable_private_ai_gateway_origin = local.create_ai_gateway && !var.enable_private_dataplane
   service_extra_env_vars = merge(
     var.service_extra_env_vars,
@@ -1294,9 +1294,9 @@ module "brainstore" {
   license_key_secret_version                    = local.brainstore_license_key_secret_version
   version_override                              = var.brainstore_version_override
   skip_pg_for_brainstore_objects                = var.skip_pg_for_brainstore_objects
-  extra_env_vars                                = var.brainstore_extra_env_vars
+  extra_env_vars                                = merge(local.brainstore_attachment_env_vars, var.brainstore_extra_env_vars)
   extra_secrets                                 = var.brainstore_extra_secrets
-  extra_env_vars_writer                         = var.brainstore_extra_env_vars_writer
+  extra_env_vars_writer                         = merge(local.brainstore_attachment_env_vars, var.brainstore_extra_env_vars_writer)
   ecs_backlog_namespace                         = local.ecs_backlog_namespace
   writer_backlog_autoscaling                    = var.brainstore_writer_backlog_autoscaling
   writer_instance_count                         = var.brainstore_writer_instance_count
@@ -1308,11 +1308,11 @@ module "brainstore" {
   automation_writer_target_memory_utilization   = var.brainstore_automation_writer_target_memory_utilization
   automation_writer_queue_autoscaling           = var.brainstore_automation_writer_queue_autoscaling
   automation_writer_instance_type               = var.brainstore_automation_writer_instance_type
-  extra_env_vars_automation_writer              = var.brainstore_extra_env_vars_automation_writer
+  extra_env_vars_automation_writer              = merge(local.brainstore_attachment_env_vars, var.brainstore_extra_env_vars_automation_writer)
   cache_file_size_automation_writer             = var.brainstore_cache_file_size_automation_writer
   fast_reader_instance_count                    = var.brainstore_fast_reader_instance_count
   fast_reader_instance_type                     = var.brainstore_fast_reader_instance_type
-  extra_env_vars_fast_reader                    = var.brainstore_extra_env_vars_fast_reader
+  extra_env_vars_fast_reader                    = merge(local.brainstore_attachment_env_vars, var.brainstore_extra_env_vars_fast_reader)
   cache_file_size_fast_reader                   = var.brainstore_cache_file_size_fast_reader
   braintrust_api_url                            = local.internal_api_url
   ai_proxy_url_ssm_parameter                    = local.brainstore_ai_proxy_url_ssm_parameter
@@ -1402,7 +1402,7 @@ module "brainstore_burst_readers" {
   braintrust_api_url             = local.internal_api_url
   monitoring_telemetry           = var.monitoring_telemetry
   skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
-  extra_env_vars                 = var.brainstore_burst_reader_extra_env_vars
+  extra_env_vars                 = merge(local.brainstore_attachment_env_vars, var.brainstore_burst_reader_extra_env_vars)
   extra_secrets                  = var.brainstore_burst_reader_extra_secrets
 
   brainstore_s3_bucket_arn       = module.storage.brainstore_bucket_arn
@@ -1466,7 +1466,7 @@ module "brainstore_pools" {
   braintrust_api_url             = local.internal_api_url
   monitoring_telemetry           = var.monitoring_telemetry
   skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
-  extra_env_vars                 = var.brainstore_extra_env_vars
+  extra_env_vars                 = merge(local.brainstore_attachment_env_vars, var.brainstore_extra_env_vars)
   extra_secrets                  = var.brainstore_extra_secrets
 
   brainstore_s3_bucket_arn       = module.storage.brainstore_bucket_arn

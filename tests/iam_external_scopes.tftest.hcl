@@ -246,6 +246,12 @@ run "splits_statements_that_mix_module_created_and_caller_supplied_resources" {
       && jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[1].Resource == ["arn:aws:s3:::existing-brainstore", "arn:aws:s3:::existing-brainstore/*"]
       && !contains(keys(jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[1]), "Condition")
       && jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[3] == {
+        Sid      = "AllowListAttachments"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = "arn:aws:s3:::existing-attachments"
+      }
+      && jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[4] == {
         Sid      = "AllowDeleteAttachments"
         Effect   = "Allow"
         Action   = "s3:DeleteObject"

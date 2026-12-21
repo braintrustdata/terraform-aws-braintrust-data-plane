@@ -1972,7 +1972,7 @@ variable "s3_server_access_logging" {
 }
 
 variable "existing_attachment_s3_bucket_arn" {
-  description = "Opt-in. ARN of a caller-provided S3 bucket used to store attachments. The module configures ATTACHMENT_BUCKET, grants the API roles access, and allows Brainstore to delete objects in that bucket. Leave null to disable (default)."
+  description = "Optional ARN of a caller-provided S3 bucket used to store attachments. The module configures the API and Terraform-managed Brainstore to use this bucket, grants API roles access, and allows Brainstore to list and delete attachment objects. By default attachments use the code bundle bucket."
   type        = string
   default     = null
 

@@ -9,12 +9,20 @@ locals {
   brainstore_role_function_keyring_secret_arn      = local.create_brainstore_ec2 ? local.function_secret_keys_secret_arn : null
   brainstore_role_service_token_keyring_secret_arn = local.create_brainstore_ec2 ? local.service_token_secret_keys_secret_arn : null
 
-  brainstore_attachment_delete_statements = local.existing_attachment_s3_bucket_arn == null ? [] : [{
-    Sid      = "AllowDeleteAttachments"
-    Effect   = "Allow"
-    Action   = "s3:DeleteObject"
-    Resource = "${local.existing_attachment_s3_bucket_arn}/*"
-  }]
+  brainstore_attachment_access_statements = local.existing_attachment_s3_bucket_arn == null ? [] : [
+    {
+      Sid      = "AllowListAttachments"
+      Effect   = "Allow"
+      Action   = "s3:ListBucket"
+      Resource = local.existing_attachment_s3_bucket_arn
+    },
+    {
+      Sid      = "AllowDeleteAttachments"
+      Effect   = "Allow"
+      Action   = "s3:DeleteObject"
+      Resource = "${local.existing_attachment_s3_bucket_arn}/*"
+    },
+  ]
 }
 
 resource "aws_iam_role" "brainstore" {
@@ -174,7 +182,7 @@ resource "aws_iam_role_policy" "brainstore_s3_access" {
           "${var.created_resources.code_bundle_s3_bucket_arn}/*"
         ]
       },
-    ], local.brainstore_attachment_delete_statements)
+    ], local.brainstore_attachment_access_statements)
   })
 }
 

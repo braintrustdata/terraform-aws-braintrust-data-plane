@@ -4,7 +4,7 @@
       "address": "module\\.iam\\.aws_iam_role_policy\\.brainstore_s3_access\\[0\\]",
       "actions": ["update"],
       "changed_attributes": ["policy"],
-      "reason": "Grant Brainstore object deletion in the code bundle bucket and the configured attachment bucket."
+      "reason": "Grant Brainstore object deletion in the code bundle bucket, plus list and delete access to the configured attachment bucket."
     }
   ]
 }
