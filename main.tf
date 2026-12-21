@@ -236,6 +236,7 @@ locals {
   # Internal-only. Validation rejects external EKS, so the pools always run next
   # to the ECS API.
   enable_brainstore_dedicated_compute = local.create_ecs_api && var.enable_brainstore_dedicated_compute
+  brainstore_pools_api_env_vars       = local.enable_brainstore_dedicated_compute ? module.brainstore_pools[0].api_env_vars : {}
   brainstore_version = (
     var.brainstore_version_override != null && var.brainstore_version_override != ""
     ? var.brainstore_version_override
@@ -471,6 +472,8 @@ module "services" {
   deployment_name             = var.deployment_name
   lambda_version_tag_override = local.lambda_version_tag
   invoke_database_migrations  = var.invoke_database_migrations
+
+  brainstore_pools_env_vars = local.enable_brainstore_dedicated_compute ? module.brainstore_pools[0].billing_env_vars : {}
 
   # Telemetry
   monitoring_telemetry = var.monitoring_telemetry
@@ -958,7 +961,7 @@ module "api_ecs" {
     for svc in ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"] :
     svc => var.service_extra_env_vars[svc]
   }
-  managed_env_vars = merge(local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, var.enable_private_dataplane ? {
+  managed_env_vars = merge(local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, local.brainstore_pools_api_env_vars, var.enable_private_dataplane ? {
     QUARANTINE_API_ACCESS_ENABLED = tostring(local.create_private_quarantine_api_access)
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
@@ -1069,18 +1072,19 @@ module "iam" {
   region             = data.aws_region.current.region
   account_id         = data.aws_caller_identity.current.account_id
 
-  deployment_name                   = var.deployment_name
-  permissions_boundary_arn          = var.permissions_boundary_arn
-  custom_tags                       = local.all_custom_tags
-  use_deployment_mode_external_eks  = var.use_deployment_mode_external_eks
-  enable_quarantine_vpc             = var.enable_quarantine_vpc
-  enable_quarantine_pruner          = var.enable_quarantine_pruner
-  enable_brainstore_ec2_ssm         = var.enable_brainstore_ec2_ssm
-  enable_brainstore_ecs             = local.enable_brainstore_burst_readers || local.enable_brainstore_dedicated_compute
-  brainstore_enable_export          = var.brainstore_enable_export
-  api_ecs_enable_execute_command    = var.api_ecs_enable_execute_command
-  internal_observability_enabled    = local.create_internal_observability_secret
-  ai_gateway_enable_execute_command = var.ai_gateway_enable_execute_command
+  deployment_name                     = var.deployment_name
+  permissions_boundary_arn            = var.permissions_boundary_arn
+  custom_tags                         = local.all_custom_tags
+  use_deployment_mode_external_eks    = var.use_deployment_mode_external_eks
+  enable_quarantine_vpc               = var.enable_quarantine_vpc
+  enable_quarantine_pruner            = var.enable_quarantine_pruner
+  enable_brainstore_ec2_ssm           = var.enable_brainstore_ec2_ssm
+  enable_brainstore_ecs               = local.enable_brainstore_burst_readers || local.enable_brainstore_dedicated_compute
+  enable_brainstore_dedicated_compute = local.enable_brainstore_dedicated_compute
+  brainstore_enable_export            = var.brainstore_enable_export
+  api_ecs_enable_execute_command      = var.api_ecs_enable_execute_command
+  internal_observability_enabled      = local.create_internal_observability_secret
+  ai_gateway_enable_execute_command   = var.ai_gateway_enable_execute_command
 
   # Trust, additional policies and export scope for the shared API and Brainstore roles.
   eks_cluster_arn                           = var.existing_eks_cluster_arn
@@ -1476,6 +1480,16 @@ module "brainstore_pools" {
   license_key_kms_key_arn        = local.brainstore_license_key_kms_key_arn
   custom_ca_bundle_secret_arn    = var.custom_ca_bundle_secret_arn
   custom_ca_bundle_kms_key_arn   = var.custom_ca_bundle_kms_key_arn
+
+  # Pool Lambdas
+  version_tag              = local.api_version_tag
+  lambda_security_group_id = module.services_common.api_security_group_id
+  database_migration_id    = module.services[0].database_migration_id
+  postgres_username        = local.postgres_username
+  postgres_password        = local.postgres_password
+  postgres_host            = local.postgres_host
+  postgres_port            = local.postgres_port
+  service_token_secret_key = local.service_token_secret_key
 
   custom_tags = local.all_custom_tags
 }

@@ -330,6 +330,14 @@ run "rejects_brainstore_dedicated_compute_in_external_mode" {
     enable_brainstore_dedicated_compute = true
   }
 
+  override_data {
+    target = module.brainstore_pools[0].data.http.pool_deployment_artifact
+    values = {
+      status_code   = 200
+      response_body = "lambda/BrainstorePoolDeployment/versions/a1b2c3d4e5f6.zip"
+    }
+  }
+
   expect_failures = [terraform_data.external_iam_requirements]
 }
 
