@@ -7,6 +7,15 @@ mock_provider "aws" {
 
 mock_provider "random" {}
 
+mock_provider "http" {
+  mock_data "http" {
+    defaults = {
+      status_code   = 200
+      response_body = "lambda/BrainstorePoolDeployment/versions/a1b2c3d4e5f6.zip"
+    }
+  }
+}
+
 run "loop_injects_extra_secrets" {
   command = plan
   module { source = "./modules/loop-runtime-ecs" }
