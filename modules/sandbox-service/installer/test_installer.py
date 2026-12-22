@@ -38,6 +38,8 @@ class FakeKube:
         self.objects = {}
         self.requests = []
         self.worker_replicas = 1
+        self.node_group_name = "sandbox-123"
+        self.worker_revision = "worker-revision"
         # Worker count once the controller has drained after a --replicas=0 patch.
         self.drained_replicas = 0
 
@@ -48,8 +50,14 @@ class FakeKube:
         if method == "GET":
             if path.endswith("/statefulsets/sandbox-service"):
                 count = self.worker_replicas
-                return {"metadata": {"generation": 1}, "spec": {"replicas": count},
-                        "status": {"observedGeneration": 1, "replicas": count, "updatedReplicas": count, "readyReplicas": count}}
+                return {
+                    "metadata": {"generation": 1, "uid": "worker-workload"},
+                    "spec": {"replicas": count, "template": {"spec": {"nodeSelector": {
+                        "eks.amazonaws.com/nodegroup": self.node_group_name,
+                    }}}},
+                    "status": {"observedGeneration": 1, "replicas": count, "updatedReplicas": count,
+                               "readyReplicas": count, "updateRevision": self.worker_revision},
+                }
             return self.objects.get(path)
         if method == "POST":
             name = body["metadata"]["name"]
@@ -239,6 +247,12 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(config["users"][0]["user"]["token"], "test-token")
             if args[0] == "upgrade" and "--values" in args:
                 self.values = json.loads(Path(args[args.index("--values") + 1]).read_text())
+                if not self.helm_results.get("upgrade", (0, ""))[0]:
+                    if self.kube.node_group_name != event["node_group_name"]:
+                        self.kube.node_group_name = event["node_group_name"]
+                        self.kube.worker_revision = "replacement-revision"
+                    self.seed_controller()
+                    self.confirm_worker_rollout()
             return Result(*self.helm_results.get(args[0], (0, "")))
 
         with patch.object(installer, "Kube", return_value=self.kube), \
@@ -263,7 +277,9 @@ class ReleaseTests(unittest.TestCase):
         upgrade = self.helm_calls[0]
         self.assertEqual(upgrade[:6], ("upgrade", "--install", "sandbox-service",
                                        "oci://public.ecr.aws/braintrust/helm/sandbox-service", "--version", "0.0.0-test"))
+        self.assertIn("--wait", upgrade)
         self.assertIn("--atomic", upgrade)
+        self.assertIn(("GET", self.ROLLOUT), self.kube.requests)
         self.assertEqual(upgrade[upgrade.index("--timeout") + 1], "780s")
         self.assertEqual(self.values["tlsRevision"], self.tls["tls_revision"])
         self.assertEqual(self.values["hostname"], "nodes.test.sandbox.internal")
@@ -278,9 +294,10 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn(("PUT", path), self.kube.requests)
         self.assertEqual(self.kube.objects[path]["metadata"]["resourceVersion"], "7")
 
-    def test_update_returns_while_worker_replacement_is_pending(self):
-        self.kube.worker_replicas = 0
-        with patch.object(installer, "wait_for_workers", side_effect=TimeoutError) as wait:
+    def test_confirmed_same_group_update_does_not_wait_for_new_workers(self):
+        self.confirm_worker_rollout()
+        with patch.object(self, "confirm_worker_rollout"), \
+                patch.object(installer, "wait_for_workers", side_effect=TimeoutError) as wait:
             result = self.run_release(self.event("update"))
 
         self.assertEqual(result, {"release": "sandbox-service", "namespace": "braintrust-sandbox"})
@@ -288,12 +305,45 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("--wait", self.helm_calls[0])
         self.assertNotIn("--atomic", self.helm_calls[0])
 
+    def test_update_waits_for_workers_without_a_confirmed_rollout(self):
+        self.run_release(self.event("update"))
+        self.assertIn("--wait", self.helm_calls[0])
+        self.assertIn("--atomic", self.helm_calls[0])
+        self.assertIn(("GET", self.ROLLOUT), self.kube.requests)
+
+    def test_pool_replacement_waits_even_after_the_selector_changes(self):
+        self.confirm_worker_rollout()
+        event = self.event("update")
+        event["node_group_name"] = "sandbox-456"
+        for pool in ("sandbox-123", "sandbox-456"):
+            with self.subTest(pool=pool):
+                self.assertEqual(self.kube.node_group_name, pool)
+                with patch.object(self, "confirm_worker_rollout"), \
+                        patch.object(installer.time, "monotonic", side_effect=[0, 10_000]), \
+                        self.assertRaisesRegex(RuntimeError, "Run the apply again to resume waiting"):
+                    self.run_release(event)
+                self.assertIn("--wait", self.helm_calls[-1])
+                self.assertIn("--atomic", self.helm_calls[-1])
+
+        self.run_release(event)
+        self.assertIn("--wait", self.helm_calls[-1])
+        self.assertEqual(self.kube.objects[self.ROLLOUT]["data"]["revision"], "replacement-revision")
+
     def test_missing_license_value_fails(self):
         del self.secrets.values[("arn:license", "license-version")]
         with self.assertRaisesRegex(RuntimeError, "license"):
             self.run_release(self.event())
 
     CONTROLLER = "/apis/apps/v1/namespaces/braintrust-sandbox/deployments/sandbox-worker-controller"
+    ROLLOUT = "/api/v1/namespaces/braintrust-sandbox/configmaps/sandbox-rollout"
+
+    def confirm_worker_rollout(self):
+        self.kube.objects[self.ROLLOUT] = {"data": {
+            "workload_uid": "worker-workload",
+            "revision": self.kube.worker_revision,
+            "configuration_revision": "3",
+            "replicas": str(self.kube.worker_replicas),
+        }}
 
     def seed_controller(self):
         self.kube.objects[self.CONTROLLER] = {"metadata": {"name": "sandbox-worker-controller", "resourceVersion": "9"}, "spec": {"template": {"spec": {"containers": [
