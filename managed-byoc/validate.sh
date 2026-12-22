@@ -33,6 +33,11 @@ if [[ "$package_dir" == "$source_dir" ]]; then
         "Action":"scheduler:DeleteSchedule", "Effect":"Allow",
         "Resource":"arn:aws:scheduler:<REGION>:<ACCOUNT_ID>:schedule/<MANAGED_RESOURCE_PREFIX>*/*"
       }]' "$source_dir/bootstrap/cloudformation.template.json" >/dev/null
+  # ... and the dedicated compute runtime ceiling.
+  jq -e '
+    [.Resources.BraintrustRuntimeBoundary.Properties.PolicyDocument.Statement[] |
+      select(.Resource | arrays | index("arn:aws:ecs:<REGION>:<ACCOUNT_ID>:*/<MANAGED_RESOURCE_PREFIX>*-dedicated-pools*"))] |
+      length == 1' "$source_dir/bootstrap/cloudformation.template.json" >/dev/null
   # Every exported file must be present, and every policy JSON must be pinned.
   diff -u <(jq -r '.export_files[]' "$source_dir/contract.json" | sort) \
     <(cd "$source_dir" && find . -type f | sed 's|^./||' | sort)
@@ -574,6 +579,27 @@ if [[ "$package_dir" == "$source_dir" ]]; then
       .Effect == "Allow" and .Action == "scheduler:DeleteSchedule" and
       .Resource == "arn:aws:scheduler:us-east-1:111122223333:schedule/bt-a-*/*" and
       (has("Condition") | not)] == [true]'
+  # Dedicated compute: runtime pool management stays on the pools cluster, its
+  # task definition families, bstr-* target groups, pool load balancers and pool
+  # host groups. ECS tasks may receive only prefixed roles.
+  assert_policy runtime-permissions-boundary.json '
+    [.Statement[] | select(.Sid == "AllowBrainstorePoolManagement") |
+      (has("Condition") | not) and
+      (.Action | all(test("^(autoscaling:SetDesiredCapacity|ecs:|elasticloadbalancing:)"))) and
+      (.Resource | sort) == [
+        "arn:aws:autoscaling:us-east-1:111122223333:autoScalingGroup:*:autoScalingGroupName/bt-a-*-brainstore-pool-*",
+        "arn:aws:ecs:us-east-1:111122223333:*/bt-a-*-dedicated-pools*",
+        "arn:aws:elasticloadbalancing:us-east-1:111122223333:listener*/app/bt-a-*-pools-*",
+        "arn:aws:elasticloadbalancing:us-east-1:111122223333:targetgroup/bstr-*"]] == [true]'
+  assert_policy runtime-permissions-boundary.json '
+    [.Statement[] | select(.Action == "iam:PassRole") |
+      .Resource == "arn:aws:iam::111122223333:role/bt-a-*" and
+      .Condition == {"StringEquals":{"iam:PassedToService":
+        ["ecs-tasks.amazonaws.com", "lambda.amazonaws.com"]}}] == [true]'
+  assert_policy deployment-infrastructure-policy.json '
+    [.Statement[] | select(.Sid == "ReadEcsOptimizedAmiParameters") |
+      .Action == "ssm:GetParameter" and
+      .Resource == "arn:aws:ssm:us-east-1::parameter/aws/service/ecs/optimized-ami/*"] == [true]'
   assert_policy inspection-services-policy.json '
     [.Statement[].Action | if type == "array" then .[] else . end] |
     all(test("^(iam:List|scheduler:(Get|List)|oam:(Get|List))"))'
