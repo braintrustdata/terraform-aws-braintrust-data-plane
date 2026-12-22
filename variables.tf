@@ -723,8 +723,24 @@ variable "redis_instance_type" {
   default     = "cache.r7g.large"
 }
 
+variable "redis_engine" {
+  description = "ElastiCache engine for Redis-compatible caching. Valid values: redis, valkey. Valkey requires use_redis_replication_group = true. Changing an existing replication group from redis to valkey upgrades it in place; see the README before changing it."
+  type        = string
+  default     = "redis"
+
+  validation {
+    condition     = contains(["redis", "valkey"], var.redis_engine)
+    error_message = "redis_engine must be \"redis\" or \"valkey\"."
+  }
+
+  validation {
+    condition     = var.redis_engine == "redis" || var.use_redis_replication_group
+    error_message = "redis_engine = \"valkey\" requires use_redis_replication_group = true. The legacy single-node ElastiCache cluster only supports Redis."
+  }
+}
+
 variable "redis_version" {
-  description = "Redis engine version"
+  description = "ElastiCache engine version. When redis_engine is valkey, set a Valkey version such as 8.2."
   type        = string
   default     = "7.0"
 }
