@@ -390,6 +390,9 @@ SENTINELS = [
     (f"{SECRET}postgres-credentials-AbCdEf", "${input:postgres_connection_override_credentials_secret_arn}"),
     (f"{SECRET}api-extra-AbCdEf", "${input:braintrust_api_extra_secret_arn}"),
     (f"{SECRET}gateway-extra-AbCdEf", "${input:ai_gateway_extra_secret_arn}"),
+    (f"{SECRET}brainstore-extra-AbCdEf", "${input:brainstore_extra_secret_arn}"),
+    (f"{SECRET}pool-extra-AbCdEf", "${input:brainstore_extra_secret_arn}"),
+    (f"{SECRET}loop-extra-AbCdEf", "${input:loop_runtime_extra_secret_arn}"),
     (f"{SECRET}function-keyring-AbCdEf", "${input:function_secret_keys_secret_arn}"),
     (f"{SECRET}service-token-keyring-AbCdEf", "${input:service_token_secret_keys_secret_arn}"),
     (f"{KEY}00000000-0000-0000-0000-000000000007", "${input:ai_gateway_usage_signing_key_arn}"),
@@ -435,9 +438,11 @@ FILE_SENTINELS = {
         (f"{SECRET}burst-extra-AbCdEf", "${input:brainstore_burst_reader_extra_secret_arn}"),
         (f"{SECRET}datadog-api-key-AbCdEf", "${input:internal_observability_api_key_secret_arn}"),
     ],
-    # The pool hosts and reader tasks use the shared Brainstore role.
+    # The pool hosts and reader tasks use the shared Brainstore role, and the
+    # pool management policy goes on the shared API role.
     "brainstore_pools.tftest.hcl": [
         ("manifest-iam.brainstore", "${role:brainstore}"),
+        ("manifest-iam.api_handler", "${role:api_handler}"),
     ],
 }
 GENERIC_SENTINELS = [
