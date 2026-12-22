@@ -29,6 +29,10 @@ locals {
   code_bundle_bucket_id      = split(":::", var.code_bundle_s3_bucket_arn)[1]
   locks_s3_path              = trimprefix(var.locks_s3_path, "/")
 
+  benchmark_env_vars = var.benchmark_runner_image == null ? {} : {
+    BRAINSTORE_BENCHMARK_RUNNER_IMAGE = var.benchmark_runner_image
+  }
+
   # ECS secrets valueFrom: arn:aws:secretsmanager:...:secret:name:json-key:version-stage:version-id
   # Empty json-key and version-stage with a version-id pins the full secret string.
   database_url_secret_value_from = "${var.database_url_secret_arn}:::${var.database_url_secret_version_id}"
@@ -121,9 +125,7 @@ resource "aws_ecs_task_definition" "brainstore_reader" {
   requires_compatibilities = ["EC2"]
   # Host networking, like modules/brainstore-ecs: with an IMDS hop limit of 1,
   # Brainstore still reads EC2 metadata and tags for its telemetry, and reaches a
-  # host-local Datadog agent on localhost. The CloudFormation pools use bridge,
-  # which api-ts's benchmark runner sidecar needs for container links; this
-  # module doesn't set BRAINSTORE_BENCHMARK_RUNNER_IMAGE, so no sidecar is added.
+  # host-local Datadog agent on localhost. Benchmark runners use localhost too.
   network_mode       = "host"
   execution_role_arn = aws_iam_role.task_execution.arn
   task_role_arn      = var.brainstore_iam_role_arn
