@@ -47,7 +47,7 @@ run "replication_group_defaults_to_redis" {
   }
 }
 
-run "valkey_replication_group_uses_valkey_default_version" {
+run "valkey_replication_group_uses_explicit_version" {
   command = plan
 
   module {
@@ -55,7 +55,8 @@ run "valkey_replication_group_uses_valkey_default_version" {
   }
 
   variables {
-    redis_engine = "valkey"
+    redis_engine  = "valkey"
+    redis_version = "8.2"
   }
 
   assert {
@@ -63,7 +64,7 @@ run "valkey_replication_group_uses_valkey_default_version" {
       aws_elasticache_replication_group.main[0].engine == "valkey" &&
       aws_elasticache_replication_group.main[0].engine_version == "8.2"
     )
-    error_message = "Valkey replication groups must default to Valkey 8.2."
+    error_message = "Valkey replication groups must use the supplied Valkey version."
   }
 
   assert {
@@ -77,7 +78,40 @@ run "valkey_replication_group_uses_valkey_default_version" {
   }
 }
 
-run "valkey_honors_explicit_version" {
+# Callers that pass null must keep leaving engine_version to the provider, so a
+# module upgrade never requests a different Redis version for their cache.
+run "redis_null_version_passes_through" {
+  command = plan
+
+  module {
+    source = "./modules/elasticache"
+  }
+
+  variables {
+    redis_version = null
+  }
+
+  assert {
+    condition     = aws_elasticache_replication_group.main[0].engine == "redis"
+    error_message = "A null version must not change the Redis engine."
+  }
+}
+
+run "valkey_rejects_default_redis_version" {
+  command = plan
+
+  module {
+    source = "./modules/elasticache"
+  }
+
+  variables {
+    redis_engine = "valkey"
+  }
+
+  expect_failures = [var.redis_version]
+}
+
+run "valkey_rejects_null_version" {
   command = plan
 
   module {
@@ -86,13 +120,10 @@ run "valkey_honors_explicit_version" {
 
   variables {
     redis_engine  = "valkey"
-    redis_version = "9.0"
+    redis_version = null
   }
 
-  assert {
-    condition     = aws_elasticache_replication_group.main[0].engine_version == "9.0"
-    error_message = "An explicit redis_version must override the Valkey default."
-  }
+  expect_failures = [var.redis_version]
 }
 
 run "valkey_requires_replication_group" {

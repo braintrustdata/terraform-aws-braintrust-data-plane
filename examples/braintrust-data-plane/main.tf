@@ -153,8 +153,9 @@ module "braintrust-data-plane" {
   # Default is acceptable for typical production deployments.
   redis_instance_type = "cache.r7g.large"
 
-  # Engine and version. Valkey requires use_redis_replication_group = true and a
-  # Valkey version such as "8.2". See the README before changing an existing deployment.
+  # Engine and version. Valkey requires use_redis_replication_group = true and
+  # redis_version set to a Valkey version such as "8.2". See the README before
+  # changing an existing deployment.
   # redis_engine = "redis"
   redis_version = "7.0"
 

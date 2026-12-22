@@ -27,6 +27,7 @@ run "accepts_valkey_with_replication_group" {
   variables {
     use_redis_replication_group = true
     redis_engine                = "valkey"
+    redis_version               = "8.2"
   }
 }
 

@@ -740,9 +740,9 @@ variable "redis_engine" {
 }
 
 variable "redis_version" {
-  description = "ElastiCache engine version. When null, defaults to 7.0 for Redis and 8.2 for Valkey."
+  description = "ElastiCache engine version. When redis_engine is valkey, set a Valkey version such as 8.2."
   type        = string
-  default     = null
+  default     = "7.0"
 }
 
 variable "redis_authorized_security_groups" {

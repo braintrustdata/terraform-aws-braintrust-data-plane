@@ -261,7 +261,7 @@ Encryption in transit and at rest, as well as auth token support, are available 
 
 Set `redis_engine = "valkey"` to run ElastiCache for Valkey instead of Redis OSS. Valkey requires `use_redis_replication_group = true`; the legacy single-node `aws_elasticache_cluster` only supports Redis. Valkey keeps the same encryption, auth token, Secrets Manager URL (`rediss://`), port, and security group setup as a Redis replication group, so clients need no changes.
 
-When `redis_version` is null, the module uses `7.0` for Redis and `8.2` for Valkey. If you set `redis_version` explicitly, set it to a Valkey version (7.2 or later, for example `8.2`) when switching engines.
+Valkey also needs `redis_version` set to a Valkey version (7.2 or later, for example `8.2`). The default `7.0` is a Redis OSS version, so the module rejects it with Valkey.
 
 ```hcl
 use_redis_replication_group = true
@@ -270,7 +270,7 @@ redis_version               = "8.2"
 ```
 
 - **New deployments:** safe to enable.
-- **Existing replication group:** changing `redis_engine` from `redis` to `valkey` is an in-place ElastiCache cross-engine upgrade (`ModifyReplicationGroup`), not a replacement. The endpoint, auth token, and Redis URL secret stay the same. AWS reports minimal downtime from Redis OSS 5.0.6 or later. Check the plan shows an update to `module.redis.aws_elasticache_replication_group.main[0]`, not a replacement. With `redis_apply_immediately = false`, the upgrade waits for the next maintenance window.
+- **Existing replication group:** changing `redis_engine` from `redis` to `valkey` together with `redis_version` is an in-place ElastiCache cross-engine upgrade (`ModifyReplicationGroup`), not a replacement. The endpoint, auth token, and Redis URL secret stay the same. AWS reports minimal downtime from Redis OSS 5.0.6 or later. Check the plan shows an update to `module.redis.aws_elasticache_replication_group.main[0]`, not a replacement. With `redis_apply_immediately = false`, the upgrade waits for the next maintenance window.
 - **Existing legacy cluster:** first move to a replication group (`use_redis_replication_group = true`, which replaces Redis), then switch the engine.
 - **Rollback:** ElastiCache cannot move a Valkey 8.x group back to Redis OSS. Reverting `redis_engine` or downgrading the module after the upgrade makes apply fail rather than replace the cache. Only Valkey 7.2 can roll back, to Redis OSS 7.1.
 

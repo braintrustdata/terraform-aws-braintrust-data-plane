@@ -137,16 +137,15 @@ variable "redis_engine" {
 
 variable "redis_version" {
   type        = string
-  description = "Engine version. When null, defaults to 7.0 for Redis and 8.2 for Valkey."
-  default     = null
+  description = "Engine version. Valkey requires an explicit Valkey version such as 8.2; the 7.0 default is a Redis OSS version."
+  default     = "7.0"
 
   validation {
     condition = (
-      var.redis_version == null ||
       var.redis_engine == "redis" ||
       can(regex("^(7\\.2|([89]|[1-9][0-9]+)\\.[0-9]+)$", var.redis_version))
     )
-    error_message = "Valkey requires engine version 7.2 or later, in major.minor form (for example 8.2). Redis OSS versions such as 7.0 are not valid Valkey versions."
+    error_message = "redis_engine = \"valkey\" requires redis_version set to a Valkey version, 7.2 or later in major.minor form (for example 8.2). The default 7.0 is a Redis OSS version."
   }
 }
 

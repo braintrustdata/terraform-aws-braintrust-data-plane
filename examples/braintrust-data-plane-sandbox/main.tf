@@ -146,7 +146,7 @@ module "braintrust-data-plane" {
   # Changing the subnet group name on an existing deployment replaces Redis.
   # existing_elasticache_subnet_group_name = null
   redis_instance_type = "cache.t4g.small"
-  # Valkey requires use_redis_replication_group = true and a Valkey version such as "8.2".
+  # Valkey requires use_redis_replication_group = true and redis_version set to a Valkey version such as "8.2".
   # redis_engine = "redis"
   redis_version = "7.0"
 
