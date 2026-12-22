@@ -36,6 +36,20 @@ chmod 0777 "$MOUNT_DIR"
 UUID=$(blkid -s UUID -o value "$DEVICE")
 grep -q "$UUID" /etc/fstab || echo "UUID=$UUID $MOUNT_DIR $FS_TYPE $MOUNT_OPTIONS 0 0" >> /etc/fstab
 
+# Size the kernel's free-memory reserve from instance memory: 1% of RAM, never
+# below the kernel's own default, and capped at 1 GiB. Linux derives the low and
+# high watermarks and MemAvailable from this value, so a fixed 1 GiB reserve on a
+# smaller host hides reclaimable page cache and makes earlyoom kill workers.
+MEM_TOTAL_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+KERNEL_MIN_FREE_KBYTES=$(cat /proc/sys/vm/min_free_kbytes)
+MIN_FREE_KBYTES=$((MEM_TOTAL_KB / 100))
+if [ "$MIN_FREE_KBYTES" -lt "$KERNEL_MIN_FREE_KBYTES" ]; then
+  MIN_FREE_KBYTES=$KERNEL_MIN_FREE_KBYTES
+fi
+if [ "$MIN_FREE_KBYTES" -gt 1048576 ]; then
+  MIN_FREE_KBYTES=1048576
+fi
+
 cat <<EOF >/etc/sysctl.d/99-brainstore.conf
 vm.max_map_count=1048576
 # Start background writeback early (128 MB) to keep the NVMe queue steadily fed
@@ -46,8 +60,8 @@ vm.dirty_bytes=536870912
 vm.dirty_expire_centisecs=1000
 # Wake up background flush threads more frequently (every 2 seconds instead of 5s)
 vm.dirty_writeback_centisecs=200
-# Provide a larger watermark buffer (1 GB) for kswapd to prevent direct reclaim stalls
-vm.min_free_kbytes=1048576
+# Give kswapd a watermark buffer sized from RAM (up to 1 GB) to prevent direct reclaim stalls
+vm.min_free_kbytes=$MIN_FREE_KBYTES
 # Reduce directory/inode cache pressure slightly to keep active path lookups cached
 vm.vfs_cache_pressure=50
 EOF

@@ -1,21 +1,14 @@
 {
   "allowed_changes": [
     {
-      "address": "module\\.iam\\.aws_iam_role_policy\\.brainstore_s3_access\\[0\\]",
+      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",
       "actions": [
         "update"
       ],
       "changed_attributes": [
-        "policy"
+        "user_data"
       ],
-      "reason": "Grant Brainstore object deletion in the code bundle bucket, plus list and delete access to the configured attachment bucket."
-    },
-    {
-      "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",
-      "actions": ["update"],
-      "changed_attributes": ["user_data"],
-      "runs": ["plans_working_tree_with_optional_iam_inputs"],
-      "reason": "Point Brainstore at the configured attachment bucket for cleanup."
+      "reason": "Size vm.min_free_kbytes from instance RAM, capped at 1 GiB, on new Brainstore instances."
     }
   ]
 }
