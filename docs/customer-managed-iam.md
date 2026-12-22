@@ -585,7 +585,6 @@ module "braintrust_iam" {
   # braintrust_api_extra_secrets          = []
   # ai_gateway_extra_secrets              = []
   # brainstore_extra_secrets              = []
-  # ai_gateway_usage_signing_key          = null
   # function_secret_keys                  = null
   # service_token_secret_keys             = null
   # diagnostics_transcript_log_group_name = "/braintrust/braintrust/diagnostics"

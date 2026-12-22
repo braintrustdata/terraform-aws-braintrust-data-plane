@@ -339,14 +339,25 @@ Caller-supplied network paths retain their own readiness requirements.
 Existing deployments retain their resource addresses. The change adds one ingress rule for the gateway on the API ALB.
 The separate gateway authorization map preserves the existing legacy rules and follows the separate Loop authorization maps in adjacent modules.
 
-`ai_gateway_usage_signing_key = { arn = "<KMS key ARN>" }` enables signed Gateway
-usage ingestion and grants the Gateway task `kms:Sign` for that key using RS256.
-Use an RSA KMS key with `SIGN_VERIFY` usage whose key policy permits the Gateway task role.
-The destination follows the data plane's API callback URL.
-Use Gateway and API versions that support signed usage ingestion, and configure
-`GATEWAY_USAGE_SIGNING_PUBLIC_KEY` on the receiving API through
-`braintrust_api_extra_env_vars` with the matching base64-encoded SPKI public key before enabling the signer.
-Leave this input `null` (the default) for organization-scoped private ingestion.
+### Gateway usage signing
+
+Terraform automatically provisions a dedicated KMS key for each ECS Gateway
+and configures every API pool to verify usage credentials. No signing settings
+are required. During upgrades, existing signers remain active and the API
+also trusts the new public key.
+
+Terraform needs `kms:GetPublicKey` on the signing keys. For managed BYOC,
+update the bootstrap before upgrading the data plane so the deployment role
+can read public keys and the Gateway role can sign.
+
+The managed main VPC provides a regional KMS interface endpoint. It permits
+HTTPS from Gateway tasks, API and Loop tasks using ECS Exec, and Loop tasks
+using a sandbox CA key. Interface endpoints incur hourly and data charges.
+Existing VPCs must provide KMS access.
+
+The [external EKS example](examples/braintrust-data-plane-external-eks-quarantine)
+provisions the key, Pod Identity association and `braintrust-gateway-usage`
+Secret when you connect the cluster.
 
 ## Hosted voice sessions
 

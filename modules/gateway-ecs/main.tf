@@ -42,6 +42,10 @@ locals {
       valueFrom = local.redis_url_secret_value_from
     } if !contains(keys(var.extra_env_vars), name)
   ]
+  usage_signing_env_vars = var.usage_signing_key != null ? {
+    GATEWAY_USAGE_SIGNING_KEY_ARN       = var.usage_signing_key.arn
+    GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN = var.usage_signing_key.arn
+  } : {}
   base_env_vars = merge({
     ORG_NAME                    = var.org_name
     ALLOWED_ORG_IDS             = var.allowed_org_ids
@@ -50,15 +54,11 @@ locals {
     BRAINTRUST_APP_URL          = var.braintrust_app_url
     OVERRIDE_BRAINTRUST_API_URL = var.braintrust_api_url
 
-    GATEWAY_JSON_LOGS  = "true"
-    OTLP_HTTP_ENDPOINT = local.observability_enabled ? "http://localhost:4318" : "https://pulse.braintrust.dev/otel"
+    GATEWAY_USAGE_HOSTED_API_URLS = lookup(var.extra_env_vars, "OVERRIDE_BRAINTRUST_API_URL", var.braintrust_api_url)
+    GATEWAY_JSON_LOGS             = "true"
+    OTLP_HTTP_ENDPOINT            = local.observability_enabled ? "http://localhost:4318" : "https://pulse.braintrust.dev/otel"
     },
     local.url_security_env_vars,
-    var.usage_signing_key != null ? {
-      GATEWAY_USAGE_SIGNING_KEY_ARN       = var.usage_signing_key.arn
-      GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN = var.usage_signing_key.arn
-      GATEWAY_USAGE_HOSTED_API_URLS       = lookup(var.extra_env_vars, "OVERRIDE_BRAINTRUST_API_URL", var.braintrust_api_url)
-    } : {},
     local.observability_enabled ? {
       DD_ENV     = var.internal_observability_env_name
       DD_VERSION = local.gateway_version_tag
@@ -71,6 +71,7 @@ locals {
     local.base_env_vars,
     { GATEWAY_KEEP_ALIVE_SECONDS = tostring(var.alb_idle_timeout + 60) },
     var.extra_env_vars,
+    local.usage_signing_env_vars,
   )
   # Pin the secret version in valueFrom so rotating the key revises the task definition and rolls the service.
   # Format: arn:...:secret:name:json-key:version-stage:version-id

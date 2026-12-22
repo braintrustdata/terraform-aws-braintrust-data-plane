@@ -833,6 +833,7 @@
                 "kms:EnableKeyRotation",
                 "kms:GetKeyPolicy",
                 "kms:GetKeyRotationStatus",
+                "kms:GetPublicKey",
                 "kms:ListGrants",
                 "kms:ListKeyPolicies",
                 "kms:ListResourceTags",
@@ -1889,6 +1890,19 @@
               },
               "Effect": "Allow",
               "Resource": "*"
+            },
+            {
+              "Action": "kms:Sign",
+              "Condition": {
+                "ArnLike": {
+                  "aws:PrincipalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-gateway-task"
+                },
+                "StringEquals": {
+                  "kms:SigningAlgorithm": "RSASSA_PKCS1_V1_5_SHA_256"
+                }
+              },
+              "Effect": "Allow",
+              "Resource": "arn:aws:kms:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:key/*"
             },
             {
               "Action": "s3express:CreateSession",
