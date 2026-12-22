@@ -74,7 +74,7 @@ EOF
 
 systemctl enable ecs
 systemctl start ecs --no-block
-%{ if trimspace(monitoring_telemetry) != "" ~}
+%{ if contains([for signal in split(",", monitoring_telemetry) : trimspace(signal)], "cpuprof") ~}
 bash <<'PARCA' || echo 'Brainstore Parca startup failed' >&2
 set -euo pipefail
 test -r /sys/kernel/btf/vmlinux

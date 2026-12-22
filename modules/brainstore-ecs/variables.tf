@@ -168,7 +168,7 @@ variable "braintrust_api_url" {
 
 variable "monitoring_telemetry" {
   type        = string
-  description = "Value for BRAINSTORE_CONTROL_PLANE_TELEMETRY."
+  description = "Comma-separated telemetry signals. Include cpuprof to start Parca on Brainstore hosts."
 }
 
 variable "skip_pg_for_brainstore_objects" {

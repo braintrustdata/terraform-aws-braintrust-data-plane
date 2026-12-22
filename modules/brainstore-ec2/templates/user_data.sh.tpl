@@ -445,7 +445,7 @@ configure_swap() {
 configure_swap || echo "swap setup failed" >&2
 %{ endif ~}
 
-%{ if trimspace(monitoring_telemetry) != "" ~}
+%{ if contains([for signal in split(",", monitoring_telemetry) : trimspace(signal)], "cpuprof") ~}
 bash <<'PARCA' || echo 'Brainstore Parca startup failed' >&2
 set -euo pipefail
 test -r /sys/kernel/btf/vmlinux
@@ -469,7 +469,6 @@ timeout 120 docker run -d --restart unless-stopped --name brainstore-parca --pri
   --off-cpu-threshold=0 --instrument-cuda-launch=false --debuginfo-upload-disable --analytics-opt-out
 PARCA
 %{ endif ~}
-
 %{ if custom_post_install_script != "" ~}
 echo "Running custom post-install script..."
 ${custom_post_install_script}

@@ -104,6 +104,10 @@ locals {
     : module.database.postgres_database_url_secret_version_id
   )
 
+  control_plane_monitoring_telemetry = join(",", [
+    for signal in split(",", var.monitoring_telemetry) : signal if trimspace(signal) != "cpuprof"
+  ])
+
   # API ECS and the private gateway are always created outside external EKS mode.
   create_ecs_api                = !var.use_deployment_mode_external_eks
   create_ai_gateway             = !var.use_deployment_mode_external_eks
@@ -449,7 +453,7 @@ module "services" {
   invoke_database_migrations  = var.invoke_database_migrations
 
   # Telemetry
-  monitoring_telemetry = var.monitoring_telemetry
+  monitoring_telemetry = local.control_plane_monitoring_telemetry
 
   # Data stores
   postgres_username = local.postgres_username
@@ -703,7 +707,7 @@ module "sandbox_service" {
   brainstore_license_key_secret_arn     = local.brainstore_license_key_secret_arn
   brainstore_license_key_secret_version = local.brainstore_license_key_secret_version
   brainstore_license_key_kms_key_arn    = local.sandbox_service_license_kms_key_arn
-  monitoring_telemetry                  = var.monitoring_telemetry
+  monitoring_telemetry                  = local.control_plane_monitoring_telemetry
   internal_observability_enabled        = local.enable_internal_observability
   internal_observability_env_name       = var.internal_observability_env_name
 }
@@ -805,7 +809,7 @@ module "loop_runtime_ecs" {
   brainstore_license_key_secret_arn     = local.brainstore_license_key_secret_arn
   brainstore_license_key_secret_version = local.brainstore_license_key_secret_version
   brainstore_license_key_kms_key_arn    = local.brainstore_license_key_kms_key_arn
-  monitoring_telemetry                  = var.monitoring_telemetry
+  monitoring_telemetry                  = local.control_plane_monitoring_telemetry
 
   org_name        = var.braintrust_org_name
   allowed_org_ids = var.allowed_org_ids
@@ -848,7 +852,7 @@ module "api_ecs" {
   voice_session_ws_base_url = local.voice_session_ws_base_url
 
   # Telemetry
-  monitoring_telemetry                          = var.monitoring_telemetry
+  monitoring_telemetry                          = local.control_plane_monitoring_telemetry
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
   internal_observability_enabled                = local.create_internal_observability_secret
@@ -1416,7 +1420,7 @@ module "brainstore_pools" {
 
   brainstore_version             = local.brainstore_version
   braintrust_api_url             = local.internal_api_url
-  monitoring_telemetry           = var.monitoring_telemetry
+  monitoring_telemetry           = local.control_plane_monitoring_telemetry
   skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
   extra_env_vars                 = var.brainstore_extra_env_vars
 

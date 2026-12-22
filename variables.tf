@@ -2452,6 +2452,7 @@ variable "monitoring_telemetry" {
     - metrics: System metrics (CPU/memory) and Braintrust-specific metrics like indexing lag (default)
     - usage: Billing usage telemetry for aggregate usage metrics
     - memprof: Memory profiling statistics and heap usage patterns
+    - cpuprof: Continuous Brainstore CPU profiling via Parca (opt-in)
     - logs: Application logs
     - traces: Distributed tracing data
   EOT
@@ -2461,9 +2462,9 @@ variable "monitoring_telemetry" {
   validation {
     condition = var.monitoring_telemetry == "" || alltrue([
       for item in split(",", var.monitoring_telemetry) :
-      contains(["metrics", "logs", "traces", "status", "memprof", "usage"], trimspace(item))
+      contains(["metrics", "logs", "traces", "status", "memprof", "usage", "cpuprof"], trimspace(item))
     ])
-    error_message = "The monitoring_telemetry value must be a comma-separated list containing only: metrics, logs, traces, status, memprof, usage."
+    error_message = "The monitoring_telemetry value must be a comma-separated list containing only: metrics, logs, traces, status, memprof, usage, cpuprof."
   }
 }
 

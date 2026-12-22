@@ -16,6 +16,10 @@ locals {
   # cluster.
   fleet_attribute = "brainstore-fleet"
 
+  control_plane_monitoring_telemetry = join(",", [
+    for signal in split(",", var.monitoring_telemetry) : signal if trimspace(signal) != "cpuprof"
+  ])
+
   container_name = "brainstore"
   container_port = 4000
   cache_dir      = "/mnt/tmp/brainstore"
@@ -64,7 +68,7 @@ locals {
       BRAINSTORE_RESPONSE_CACHE_URI           = "s3://${local.lambda_responses_bucket_id}/brainstore-cache"
       BRAINSTORE_CODE_BUNDLE_URI              = "s3://${local.code_bundle_bucket_id}"
       BRAINSTORE_READER_ONLY_MODE             = "true"
-      BRAINSTORE_CONTROL_PLANE_TELEMETRY      = var.monitoring_telemetry
+      BRAINSTORE_CONTROL_PLANE_TELEMETRY      = local.control_plane_monitoring_telemetry
       BRAINTRUST_API_URL                      = var.braintrust_api_url
       BRAINSTORE_AI_PROXY_URL                 = var.braintrust_api_url
       NO_COLOR                                = "1"
@@ -123,7 +127,7 @@ data "aws_ec2_instance_type" "host" {
 module "datadog_agent_telemetry" {
   source = "../datadog-agent-telemetry"
 
-  env_vars = var.internal_observability_enabled ? merge({ BRAINSTORE_CONTROL_PLANE_TELEMETRY = var.monitoring_telemetry }, local.default_otlp_env_vars, var.extra_env_vars) : {}
+  env_vars = var.internal_observability_enabled ? merge({ BRAINSTORE_CONTROL_PLANE_TELEMETRY = local.control_plane_monitoring_telemetry }, local.default_otlp_env_vars, var.extra_env_vars) : {}
 }
 
 resource "aws_cloudwatch_log_group" "brainstore" {
