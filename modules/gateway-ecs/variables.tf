@@ -378,7 +378,7 @@ variable "authorized_security_groups" {
 }
 
 variable "usage_signing_key" {
-  description = "KMS key for signing Gateway usage credentials. May be null when the existing signer is configured through container environment variables or secrets."
+  description = "KMS key selected by the data plane for Gateway usage signing."
   type = object({
     arn = string
   })
