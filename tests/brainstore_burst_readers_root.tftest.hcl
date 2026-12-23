@@ -80,6 +80,33 @@ run "rejects_burst_readers_with_brainstore_trust_override" {
   ]
 }
 
+run "burst_readers_on_awsvpc" {
+  command = plan
+
+  variables {
+    enable_brainstore_burst_readers      = true
+    brainstore_burst_reader_network_mode = "awsvpc"
+  }
+
+  assert {
+    condition     = length(module.brainstore_burst_readers) == 1
+    error_message = "The burst reader fleet must plan with awsvpc networking when no ECS backlog is reported."
+  }
+}
+
+run "rejects_unknown_burst_reader_network_mode" {
+  command = plan
+
+  variables {
+    enable_brainstore_burst_readers      = true
+    brainstore_burst_reader_network_mode = "bridge"
+  }
+
+  expect_failures = [
+    var.brainstore_burst_reader_network_mode,
+  ]
+}
+
 run "burst_readers_in_existing_vpc" {
   command = plan
 

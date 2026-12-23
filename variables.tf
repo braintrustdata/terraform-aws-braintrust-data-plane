@@ -2698,6 +2698,17 @@ variable "brainstore_burst_reader_max_count" {
   }
 }
 
+variable "brainstore_burst_reader_network_mode" {
+  type        = string
+  description = "Network mode of the Brainstore burst reader tasks: host or awsvpc. With awsvpc, each task gets its own ENI and security group and can't reach host ports. Readers then send telemetry through Pulse only, and brainstore_writer_backlog_autoscaling is not supported. Changing the mode on a running fleet replaces the ALB target group."
+  default     = "host"
+
+  validation {
+    condition     = contains(["host", "awsvpc"], var.brainstore_burst_reader_network_mode)
+    error_message = "brainstore_burst_reader_network_mode must be host or awsvpc."
+  }
+}
+
 variable "brainstore_burst_reader_alb_idle_timeout" {
   type        = number
   description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Idle timeout in seconds for the burst reader ALB."

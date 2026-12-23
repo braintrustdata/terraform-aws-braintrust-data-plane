@@ -1395,6 +1395,7 @@ module "brainstore_burst_readers" {
   instance_type        = var.brainstore_burst_reader_instance_type
   min_count            = var.brainstore_burst_reader_min_count
   max_count            = var.brainstore_burst_reader_max_count
+  network_mode         = var.brainstore_burst_reader_network_mode
   alb_idle_timeout     = var.brainstore_burst_reader_alb_idle_timeout
   deregistration_delay = var.brainstore_burst_reader_deregistration_delay
 
