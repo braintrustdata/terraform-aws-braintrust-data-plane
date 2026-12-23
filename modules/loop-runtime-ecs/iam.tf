@@ -45,6 +45,7 @@ resource "aws_iam_role_policy" "task_execution_secrets" {
           local.observability_enabled ? [var.internal_observability_api_key_secret_arn] : [],
           [var.brainstore_license_key_secret_arn],
           var.sandbox_service == null ? [] : [var.sandbox_service.client_tls_secret_arn],
+          local.extra_secret_arns,
         )
       },
       {
@@ -89,10 +90,13 @@ resource "aws_iam_role_policy" "brainstore_s3_access" {
     Statement = concat(
       [
         {
-          Sid      = "AllowManageUsageEventWALMarkers"
-          Effect   = "Allow"
-          Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
-          Resource = ["${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*"]
+          Sid    = "AllowManageEventWALMarkers"
+          Effect = "Allow"
+          Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
+          Resource = [
+            "${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*",
+            "${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/agent_events:*/*",
+          ]
         },
         {
           Sid      = "AllowWriteBrainstoreWALObjects"
@@ -113,10 +117,13 @@ resource "aws_iam_role_policy" "brainstore_s3_access" {
           Resource = ["${var.brainstore_s3_bucket_arn}/brainstore/wal/wal_token/*"]
         },
         {
-          Sid      = "AllowReadBrainstoreWALTokenMigrationFlag"
-          Effect   = "Allow"
-          Action   = ["s3:GetObject"]
-          Resource = ["${var.brainstore_s3_bucket_arn}/brainstore/wal/flags/wal_token_fully_migrated"]
+          Sid    = "AllowReadBrainstoreWALMigrationFlags"
+          Effect = "Allow"
+          Action = ["s3:GetObject"]
+          Resource = [
+            "${var.brainstore_s3_bucket_arn}/brainstore/wal/flags/wal_token_fully_migrated",
+            "${var.brainstore_s3_bucket_arn}/brainstore/wal/flags/wal_markers_retired",
+          ]
         },
         {
           Sid      = "AllowListBrainstoreWALPrefixes"
@@ -129,6 +136,7 @@ resource "aws_iam_role_policy" "brainstore_s3_access" {
                 "brainstore/wal/recently-updated/*",
                 "brainstore/wal/wal_token/*",
                 "brainstore/wal/flags/wal_token_fully_migrated",
+                "brainstore/wal/flags/wal_markers_retired",
               ]
             }
           }
@@ -162,23 +170,36 @@ resource "aws_iam_role_policy" "code_bundle_access" {
   role = aws_iam_role.task.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
-      {
-        Sid      = "AllowReadWriteCodeBundleExo"
-        Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:PutObject"]
-        Resource = ["${var.code_bundle_bucket_arn}/exo/*"]
-      },
-      {
-        Sid      = "AllowListCodeBundleExo"
-        Effect   = "Allow"
-        Action   = ["s3:ListBucket"]
-        Resource = [var.code_bundle_bucket_arn]
-        Condition = {
-          StringLike = { "s3:prefix" = ["exo", "exo/*"] }
-        }
-      }
-    ]
+    Statement = concat(
+      [
+        {
+          Sid      = "AllowReadWriteCodeBundleExo"
+          Effect   = "Allow"
+          Action   = ["s3:GetObject", "s3:PutObject"]
+          Resource = ["${var.code_bundle_bucket_arn}/exo/*"]
+        },
+      ],
+      # Only a runtime with a sandbox CA key stores CAs it later cleans up.
+      var.sandbox_ca_kms_key == null ? [] : [
+        {
+          Sid      = "AllowDeleteSandboxCaObjects"
+          Effect   = "Allow"
+          Action   = ["s3:DeleteObject"]
+          Resource = ["${var.code_bundle_bucket_arn}/exo/sandbox-tls-authorities/*"]
+        },
+      ],
+      [
+        {
+          Sid      = "AllowListCodeBundleExo"
+          Effect   = "Allow"
+          Action   = ["s3:ListBucket"]
+          Resource = [var.code_bundle_bucket_arn]
+          Condition = {
+            StringLike = { "s3:prefix" = ["exo", "exo/*"] }
+          }
+        },
+      ],
+    )
   })
 }
 
@@ -203,6 +224,24 @@ resource "aws_iam_role_policy" "kms_access" {
         StringEquals = {
           "kms:ViaService" = "s3.${data.aws_region.current.region}.amazonaws.com"
         }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "sandbox_ca_kms_access" {
+  count = var.sandbox_ca_kms_key == null ? 0 : 1
+  name  = "LoopRuntimeSandboxCaKmsAccess"
+  role  = aws_iam_role.task.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid      = "AllowUseSandboxCaKey"
+      Effect   = "Allow"
+      Action   = ["kms:GenerateDataKey", "kms:Decrypt"]
+      Resource = var.sandbox_ca_kms_key.arn
+      Condition = {
+        Null = { "kms:EncryptionContext:braintrust-sandbox-ca" = "false" }
       }
     }]
   })

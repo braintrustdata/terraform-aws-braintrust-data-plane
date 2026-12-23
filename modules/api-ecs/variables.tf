@@ -222,6 +222,12 @@ variable "braintrust_api_event_loop_delay_autoscaling" {
   }
 }
 
+variable "task_private_subnet_ids" {
+  type        = list(string)
+  default     = []
+  description = "Dedicated private subnets for all ECS API tasks. When empty, tasks use the shared private subnets."
+}
+
 variable "braintrust_api_ingest_cpu" {
   type        = number
   description = "CPU units for the braintrust-api-ingest ECS task definition."
@@ -792,11 +798,15 @@ variable "url_security_allow_cidrs" {
 
 variable "extra_env_vars" {
   type        = map(string)
-  description = "Extra non-secret environment variables to inject into the API ECS container. Use extra_secrets for Secrets Manager ARNs."
+  description = "Extra non-secret environment variables shared by foreground, ingest, and background API ECS containers. Use extra_secrets for Secrets Manager ARNs."
   default     = {}
 
   validation {
-    condition = length(setintersection(keys(var.extra_env_vars), toset([
+    condition = length(setintersection(keys(merge(
+      var.extra_env_vars,
+      var.managed_env_vars,
+      values(var.extra_env_vars_by_service)...
+      )), toset([
       "BRAINSTORE_LICENSE_KEY",
       "NATIVE_INFERENCE_SECRET_KEY",
       "LAUNCHDARKLY_SDK_KEY",
@@ -807,8 +817,30 @@ variable "extra_env_vars" {
       "REDIS_URL",
       "CRON_OVERRIDE_SECRET_KEY",
     ]))) == 0
-    error_message = "Do not set secret-shaped keys in extra_env_vars. Use extra_secrets for consumer secrets, or brainstore_license_key_secret_arn for the license."
+    error_message = "Do not set secret-shaped keys in extra_env_vars or extra_env_vars_by_service. Use extra_secrets for consumer secrets, or brainstore_license_key_secret_arn for the license."
   }
+}
+
+variable "extra_env_vars_by_service" {
+  description = "Extra non-secret environment variables keyed by API ECS service name (braintrust-api, braintrust-api-ingest, braintrust-api-background). Service-specific values override extra_env_vars. Use extra_secrets for Secrets Manager ARNs."
+  type        = map(map(string))
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition = length(setsubtract(keys(var.extra_env_vars_by_service), [
+      "braintrust-api",
+      "braintrust-api-ingest",
+      "braintrust-api-background",
+    ])) == 0
+    error_message = "extra_env_vars_by_service keys must be braintrust-api, braintrust-api-ingest, or braintrust-api-background."
+  }
+}
+
+variable "managed_env_vars" {
+  description = "Environment variables supplied by the parent module that take precedence over caller overrides."
+  type        = map(string)
+  default     = {}
 }
 
 variable "extra_secrets" {

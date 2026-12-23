@@ -119,6 +119,9 @@ locals {
     local.sandbox_service_env,
     var.extra_env_vars,
     local.observability_enabled ? module.datadog_agent_telemetry.otlp_env_vars : {},
+    var.sandbox_ca_kms_key == null ? {} : {
+      LOOP_SANDBOX_CA_KMS_KEY = var.sandbox_ca_kms_key.arn
+    },
   )
 
   container_secrets = concat(
@@ -137,7 +140,12 @@ locals {
     local.use_object_store_locks ? [] : [
       { name = "BRAINSTORE_LOCKS_URI", valueFrom = local.redis_url_secret_value_from },
     ],
+    var.extra_secrets,
   )
+
+  extra_secret_arns = distinct([
+    for s in var.extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
+  ])
 
   sandbox_tls_init_containers = var.sandbox_service == null ? [] : [{
     name      = "sandbox-tls-init"
@@ -418,7 +426,7 @@ resource "aws_security_group_rule" "task_egress_all" {
 }
 
 resource "aws_ecs_task_definition" "loop_runtime" {
-  depends_on = [aws_iam_role_policy.task_execution_secrets]
+  depends_on = [aws_iam_role_policy.task_execution_secrets, aws_iam_role_policy.sandbox_ca_kms_access]
 
   family                   = "${var.deployment_name}-loop-runtime"
   requires_compatibilities = ["FARGATE"]

@@ -8,6 +8,12 @@ variable "kms_key_arn" {
   description = "KMS key ARN used to encrypt Loop runtime resources that support customer-managed KMS keys."
 }
 
+variable "sandbox_ca_kms_key" {
+  type        = object({ arn = string })
+  default     = null
+  description = "Dedicated KMS wrapping key for the runtime's sandbox CAs."
+}
+
 variable "brainstore_s3_bucket_kms_key_arn" {
   type        = string
   description = "Optional ARN of the KMS key encrypting a caller-provided Brainstore bucket. When set, the Loop runtime task role is granted use of this key for its SSE-KMS WAL and lock writes, in addition to kms_key_arn."
@@ -383,6 +389,36 @@ variable "extra_env_vars" {
       ] : !contains(keys(var.extra_env_vars), key)
     ])
     error_message = "Do not set LOOP_RUNTIME_CAPACITY_METRIC_* or LOOP_RUNTIME_DRAIN_TIMEOUT_SECONDS in extra_env_vars; these values are managed by the module."
+  }
+}
+
+variable "extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Extra ECS secrets for the Loop runtime container. valueFrom is a Secrets Manager ARN, optionally with :json-key:stage:version-id. The secret must use the deployment KMS key or the default Secrets Manager key."
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for s in var.extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom))
+    ])
+    error_message = "extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "BRAINSTORE_METADATA_URI",
+      "BRAINSTORE_WAL_URI",
+      "BRAINSTORE_XACT_MANAGER_URI",
+      "BRAINSTORE_REDIS_URI",
+      "BRAINSTORE_LOCKS_URI",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in extra_secrets."
   }
 }
 

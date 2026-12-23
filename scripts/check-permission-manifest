@@ -124,7 +124,13 @@ PROFILE_FILES = [
             Profile("iam_standalone_caller_resources", "iam"),
         ],
     ),
-    GenerationFile("kms.tftest.hcl", [Profile("kms_key_policy", "kms")]),
+    GenerationFile(
+        "kms.tftest.hcl",
+        [
+            Profile("kms_key_policy", "kms"),
+            Profile("loop_runtime_sandbox_ca_key_policy", "loop-runtime-sandbox-ca-key"),
+        ],
+    ),
     GenerationFile("storage.tftest.hcl", [Profile("storage_bucket_policies", "storage")]),
     GenerationFile(
         "vpc.tftest.hcl",
@@ -153,6 +159,10 @@ PROFILE_FILES = [
     GenerationFile(
         "brainstore_ecs.tftest.hcl",
         [Profile("brainstore_ecs_reader", "brainstore-ecs")],
+    ),
+    GenerationFile(
+        "brainstore_pools.tftest.hcl",
+        [Profile("brainstore_pools", "brainstore-pools")],
     ),
 ]
 
@@ -235,8 +245,12 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "permissions_boundary_arn": BOUNDARY,
         "vpc_cidr": NO_POLICY,
     },
+    "loop-runtime-sandbox-ca-key": {
+        "custom_tags": TAGS,
+    },
     "remote-support": {
         "custom_tags": TAGS,
+        "database_port": "Sets the port in the bastion user data, not a policy.",
         "lambda_function_arns": "Goes into the bastion user data, not a policy.",
         "permissions_boundary_arn": BOUNDARY,
     },
@@ -266,11 +280,13 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "sandbox_checkpoint_retention_days": NO_POLICY,
     },
     "vpc": {
+        "api_task_secondary_cidr": NO_POLICY,
         "create_sandbox_subnets": NO_POLICY,
         "create_secrets_manager_vpc_endpoint": "Adds an endpoint that has no endpoint policy.",
         "create_ssm_vpc_endpoints": "With enable_brainstore_ec2_ssm, adds the SSM endpoints, which have no endpoint policy.",
         "custom_tags": TAGS,
         "enable_brainstore_ec2_ssm": "With create_ssm_vpc_endpoints, adds the SSM endpoints, which have no endpoint policy.",
+        "endpoint_authorized_security_groups": NO_POLICY,
         "manage_s3_public_access_block": NO_POLICY,
         "permissions_boundary_arn": BOUNDARY,
     },
@@ -359,6 +375,7 @@ SENTINELS = [
     ),
     (f"{SECRET}custom-ca-bundle-AbCdEf", "${input:custom_ca_bundle_secret_arn}"),
     (f"{KEY}00000000-0000-0000-0000-000000000002", "${input:custom_ca_bundle_kms_key_arn}"),
+    (f"{KEY}00000000-0000-0000-0000-000000000009", "${input:database_credentials_kms_key_arn}"),
     (f"{SECRET}existing-license-key-AbCdEf", "${input:existing_brainstore_license_key_secret_arn}"),
     (f"{KEY}00000000-0000-0000-0000-000000000003", "${input:existing_brainstore_license_key_kms_key_arn}"),
     (f"arn:{MANIFEST_PARTITION}:s3:::existing-brainstore-bucket", "${input:existing_brainstore_s3_bucket_arn}"),
@@ -373,6 +390,9 @@ SENTINELS = [
     (f"{SECRET}postgres-credentials-AbCdEf", "${input:postgres_connection_override_credentials_secret_arn}"),
     (f"{SECRET}api-extra-AbCdEf", "${input:braintrust_api_extra_secret_arn}"),
     (f"{SECRET}gateway-extra-AbCdEf", "${input:ai_gateway_extra_secret_arn}"),
+    (f"{SECRET}brainstore-extra-AbCdEf", "${input:brainstore_extra_secret_arn}"),
+    (f"{SECRET}pool-extra-AbCdEf", "${input:brainstore_extra_secret_arn}"),
+    (f"{SECRET}loop-extra-AbCdEf", "${input:loop_runtime_extra_secret_arn}"),
     (f"{SECRET}function-keyring-AbCdEf", "${input:function_secret_keys_secret_arn}"),
     (f"{SECRET}service-token-keyring-AbCdEf", "${input:service_token_secret_keys_secret_arn}"),
     (f"{KEY}00000000-0000-0000-0000-000000000007", "${input:ai_gateway_usage_signing_key_arn}"),
@@ -417,6 +437,12 @@ FILE_SENTINELS = {
         ("manifest-iam.brainstore", "${role:brainstore}"),
         (f"{SECRET}burst-extra-AbCdEf", "${input:brainstore_burst_reader_extra_secret_arn}"),
         (f"{SECRET}datadog-api-key-AbCdEf", "${input:internal_observability_api_key_secret_arn}"),
+    ],
+    # The pool hosts and reader tasks use the shared Brainstore role, and the
+    # pool management policy goes on the shared API role.
+    "brainstore_pools.tftest.hcl": [
+        ("manifest-iam.brainstore", "${role:brainstore}"),
+        ("manifest-iam.api_handler", "${role:api_handler}"),
     ],
 }
 GENERIC_SENTINELS = [

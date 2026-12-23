@@ -145,6 +145,8 @@ locals {
 
   merged_env_vars = merge(local.base_env_vars, var.extra_env_vars)
 
+  task_private_subnet_ids = length(var.task_private_subnet_ids) > 0 ? var.task_private_subnet_ids : var.private_subnet_ids
+
   api_service_names = ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"]
 
   api_log_group_names = {
@@ -155,7 +157,7 @@ locals {
 
   api_service_env_vars = {
     for service_name in local.api_service_names :
-    service_name => merge(local.merged_env_vars, {
+    service_name => merge(local.merged_env_vars, lookup(var.extra_env_vars_by_service, service_name, {}), var.managed_env_vars, {
       OTEL_SERVICE_NAME                  = service_name
       CLOUDWATCH_METRICS_SERVICE_NAME    = service_name
       CLOUDWATCH_METRICS_DEPLOYMENT_NAME = var.deployment_name

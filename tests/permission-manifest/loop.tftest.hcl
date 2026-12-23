@@ -180,6 +180,10 @@ run "loop_runtime_ecs" {
     brainstore_locks_s3_path                 = "/custom-locks"
     function_secret_keys_secret_arn          = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf"
     service_token_secret_arn                 = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf"
+    extra_secrets = [{
+      name      = "LOOP_EXTRA_TOKEN"
+      valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:loop-extra-AbCdEf:token::"
+    }]
   }
 
   override_resource {
@@ -241,6 +245,9 @@ run "loop_runtime_ecs_sandbox_service" {
     diagnostics_transcript_log_group_name    = "/braintrust-byoc/bt-manifest/diagnostics"
     # Without MicroVM infrastructure the root passes an empty document and creates no MicroVM policy.
     additional_task_role_policy_json = jsonencode({ Version = "2012-10-17", Statement = [] })
+    sandbox_ca_kms_key = {
+      arn = "$${binding:loop_runtime_sandbox_ca_key.aws_kms_key.sandbox_ca.arn}"
+    }
     sandbox_service = {
       endpoint              = "https://nodes.bt-manifest.sandbox.internal"
       image                 = "public.ecr.aws/braintrust/codex-runtime:test"

@@ -34,10 +34,16 @@ module "braintrust-data-plane" {
   # btql_audit_logs_strict_org_ids      = []
   # btql_audit_logs_best_effort_org_ids = []
 
-  # The optional Loop runtime is disabled by default.
-  enable_voice_sessions  = false
+  # Hosted voice sessions are enabled by default.
+  # enable_voice_sessions = false
+
   enable_loop_runtime    = false
   enable_sandbox_service = true
+  # Use a dedicated KMS key with a compatible Loop runtime to preserve the sandbox CA across restores.
+  # Keep this enabled while any checkpoints depend on the key, even when Loop is disabled.
+  # create_loop_runtime_sandbox_ca_key = true
+  # Or supply your own key instead:
+  # existing_loop_runtime_sandbox_ca_kms_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/..." }
   # Loop sandboxes default to Sandbox Service (Firecracker). Stacks still on
   # Lambda MicroVMs pin the v7 values before upgrading; see MIGRATION_V8.md.
   create_sandbox_service                     = true
@@ -126,6 +132,7 @@ module "braintrust-data-plane" {
   # Recommended Graviton instance type with 32GB of memory
   brainstore_writer_instance_count = 1
   brainstore_writer_instance_type  = "m8gd.8xlarge"
+  # brainstore_writer_backlog_autoscaling = { max_capacity = 8, scale_out_threshold = 0.6 }
 
   # Automation writers are optional. Enable only when instructed by Braintrust.
   brainstore_automation_writer_instance_count = 0
@@ -135,6 +142,8 @@ module "braintrust-data-plane" {
   # Targets apply only when the automation writer pool is enabled.
   brainstore_automation_writer_target_cpu_utilization    = 50
   brainstore_automation_writer_target_memory_utilization = 50
+  # Set to true to scale on automation queue depth instead of CPU and memory.
+  brainstore_automation_writer_queue_autoscaling = false
 
   ### Redis configuration
   # Reuse a subnet group in the data plane VPC; null creates one (default).
@@ -168,11 +177,15 @@ module "braintrust-data-plane" {
 
   ### Network configuration
   # WARNING: You should choose these values carefully after discussing with your networking team.
-  # Changing them after the fact is not possible and will require a complete rebuild of your Braintrust deployment.
+  # Changing a primary VPC CIDR after deployment requires a rebuild.
 
   # CIDR block for the VPC. The core Braintrust services will be deployed in this VPC.
   # You might need to adjust this so it does not conflict with any other VPC CIDR blocks you intend to peer with Braintrust.
-  # vpc_cidr                             = "10.175.0.0/21"
+  # vpc_cidr = "10.175.0.0/21"
+
+  # Optional example for a module-managed VPC. Keep your deployed vpc_cidr and
+  # pick a private /19 that does not overlap existing VPC CIDRs or conflict with routes.
+  # vpc_api_task_secondary_cidr = "10.175.32.0/19"
 
   # CIDR block for the Quarantined VPC. This is used to run user defined functions in an isolated environment.
   # You might need to adjust this so it does not conflict with any other VPC CIDR blocks you intend to peer with Braintrust
@@ -292,6 +305,8 @@ module "braintrust-data-plane" {
   #     valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:launchdarkly-XyZ123"
   #   }
   # ]
+  # loop_runtime_extra_secrets and brainstore_extra_secrets use the same
+  # list of name and valueFrom pairs shown above.
   # brainstore_extra_env_vars = {}
   #
   # brainstore_extra_env_vars_writer = {}
@@ -302,6 +317,10 @@ module "braintrust-data-plane" {
   #   MigrateDatabaseFunction  = {}
   #   QuarantineWarmupFunction = {}
   #   AutomationCron           = {}
+  #   # Optional per-service API ECS overrides, applied on top of braintrust_api_extra_env_vars.
+  #   braintrust-api            = {}
+  #   braintrust-api-ingest     = {}
+  #   braintrust-api-background = {}
   # }
 
 
@@ -338,6 +357,15 @@ module "braintrust-data-plane" {
 
   # Opt-in: bound AI Gateway Bedrock AssumeRole to approved role ARNs or IAM patterns (default: unrestricted).
   # ai_gateway_bedrock_assume_role_arns = ["arn:aws:iam::123456789012:role/braintrust-bedrock-role"]
+
+  # Optional direct gateway task-role access to a Bedrock inference profile.
+  # List the profile's source and destination foundation model ARNs.
+  # ai_gateway_bedrock_inference_profiles = {
+  #   "arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.anthropic.claude-opus-5-5" = [
+  #     for region in ["eu-central-1", "eu-north-1", "eu-south-1", "eu-south-2", "eu-west-1", "eu-west-3"] :
+  #     "arn:aws:bedrock:${region}::foundation-model/anthropic.claude-opus-5-5"
+  #   ]
+  # }
 
   # Opt-in: restrict S3 VPC gateway endpoint (org and account lists compose; empty = unrestricted).
   # Current account is always allowed. When restricted, ECR starport + CloudWatch agent GetObject

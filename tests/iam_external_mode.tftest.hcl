@@ -323,6 +323,24 @@ run "rejects_brainstore_burst_readers_in_external_mode" {
   expect_failures = [terraform_data.external_iam_requirements]
 }
 
+run "rejects_brainstore_dedicated_compute_in_external_mode" {
+  command = plan
+
+  variables {
+    enable_brainstore_dedicated_compute = true
+  }
+
+  override_data {
+    target = module.brainstore_pools[0].data.http.pool_deployment_artifact
+    values = {
+      status_code   = 200
+      response_body = "lambda/BrainstorePoolDeployment/versions/a1b2c3d4e5f6.zip"
+    }
+  }
+
+  expect_failures = [terraform_data.external_iam_requirements]
+}
+
 run "rejects_managed_main_vpc_in_external_mode" {
   command = plan
 
@@ -725,7 +743,7 @@ run "reports_only_ownership_failure_for_braintrust_role" {
   expect_failures = [data.aws_iam_role.external["api_handler"]]
 }
 
-# The standalone call in MIGRATION_V8.md sets every shared feature gate, and the
+# The standalone call in docs/customer-managed-iam.md sets every shared feature gate, and the
 # external IAM example sets the same values. Both hash like a root external call on
 # the root defaults with the same supplied VPC, which is the hash that this file's
 # lookups carry.

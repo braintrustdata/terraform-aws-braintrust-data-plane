@@ -59,6 +59,17 @@ variable "custom_ca_bundle_secret_arn" {
   default     = null
 }
 
+variable "alb_idle_timeout" {
+  type        = number
+  description = "Idle timeout in seconds for the gateway ALB."
+  default     = 3600
+
+  validation {
+    condition     = var.alb_idle_timeout >= 1 && var.alb_idle_timeout <= 4000
+    error_message = "alb_idle_timeout must be between 1 and 4000 seconds."
+  }
+}
+
 variable "cpu" {
   type        = number
   description = "CPU units for the gateway task definition."
@@ -300,7 +311,19 @@ variable "redis_port" {
 
 variable "redis_security_group_id" {
   type        = string
-  description = "Security group ID of the dedicated gateway ElastiCache instance."
+  description = "Security group ID of the module Redis instance. Null when the stack uses an existing Redis endpoint and manage_redis_ingress is false."
+  nullable    = true
+
+  validation {
+    condition     = var.manage_redis_ingress || var.redis_security_group_id == null
+    error_message = "redis_security_group_id must be null when manage_redis_ingress is false."
+  }
+}
+
+variable "manage_redis_ingress" {
+  type        = bool
+  description = "Create the ingress rule from gateway tasks to the module Redis security group. Set false for an existing Redis endpoint, which has no module Redis security group. The rule count uses this flag because the security group id is unknown until apply when the module creates Redis."
+  default     = true
 }
 
 variable "custom_tags" {

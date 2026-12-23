@@ -38,6 +38,7 @@ resource "aws_lambda_function" "billing_cron" {
       SERVICE_TOKEN_SECRET_KEY      = var.service_token_secret_key == null ? var.function_tools_secret_key : var.service_token_secret_key
       },
       local.redis_extra_env_vars,
+      var.brainstore_pools_env_vars,
       var.extra_env_vars.BillingCron,
       local.observability_enabled ? merge(local.datadog_env_vars, {
         DD_SERVICE        = local.billing_cron_base_function_name
@@ -70,6 +71,7 @@ resource "aws_scheduler_schedule" "billing_cron" {
 
   schedule_expression          = "rate(5 minutes)"
   schedule_expression_timezone = "UTC"
+  state                        = var.enable_scheduled_jobs ? null : "DISABLED"
 
   flexible_time_window {
     mode = "OFF"

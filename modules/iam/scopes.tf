@@ -352,12 +352,13 @@ locals {
         Resource = local.existing_brainstore_bucket_arns
       }],
       [{
-        Sid       = "AllowReadCodeBundles"
+        Sid       = "AllowReadAndDeleteCodeBundles"
         Effect    = "Allow"
-        Action    = ["s3:GetObject", "s3:ListBucket"]
+        Action    = ["s3:GetObject", "s3:ListBucket", "s3:DeleteObject"]
         Resource  = local.code_bundle_bucket_arns
         Condition = local.bucket_account_condition
       }],
+      local.brainstore_attachment_access_statements,
     )
   })
 
@@ -371,6 +372,7 @@ locals {
   brainstore_caller_secret_arns = compact(concat(
     [local.postgres_connection_override_credentials_secret_arn],
     local.create_brainstore_ec2 ? concat(local.existing_license_secret_arns, [local.custom_ca_bundle_secret_arn, local.function_secret_keys_secret_arn, local.service_token_secret_keys_secret_arn]) : [],
+    local.create_brainstore_ec2 ? local.brainstore_extra_secret_arns : [],
   ))
   customer_brainstore_secrets_access_policy = jsonencode({
     Version = "2012-10-17"
@@ -399,6 +401,13 @@ locals {
         Effect    = "Allow"
         Action    = "kms:Decrypt"
         Resource  = local.brainstore_role_custom_ca_bundle_kms_key
+        Condition = local.kms_via_secrets_manager_condition
+      }],
+      local.database_credentials_kms_key_arn == null ? [] : [{
+        Sid       = "AllowKMSDecryptDatabaseCredentialsKeyForSecretsManager"
+        Effect    = "Allow"
+        Action    = "kms:Decrypt"
+        Resource  = local.database_credentials_kms_key_arn
         Condition = local.kms_via_secrets_manager_condition
       }],
     )

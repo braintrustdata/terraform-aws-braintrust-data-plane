@@ -46,6 +46,7 @@ variables {
   code_bundle_s3_bucket_arn             = "arn:aws:s3:::bt-test-code-bundles"
   locks_s3_path                         = "/brainstore/locks"
   database_url_secret_arn               = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-url"
+  database_url_secret_version_id        = "dddddddd-bbbb-cccc-dddd-eeeeeeeeeeee"
   redis_url_secret_arn                  = "arn:aws:secretsmanager:us-east-1:123456789012:secret:redis"
   redis_url_secret_version_id           = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
   function_secret_arn                   = "arn:aws:secretsmanager:us-east-1:123456789012:secret:function-keys"
@@ -147,6 +148,14 @@ run "reader_fleet" {
   }
 
   assert {
+    condition = alltrue([
+      for name in ["BRAINSTORE_METADATA_URI", "BRAINSTORE_WAL_URI"] :
+      { for s in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].secrets : s.name => s.valueFrom }[name] == "${var.database_url_secret_arn}:::${var.database_url_secret_version_id}"
+    ])
+    error_message = "The Postgres URL secrets must pin the secret version, so tasks wait for the value."
+  }
+
+  assert {
     condition = (
       length(aws_ecs_service.datadog_agent) == 0 &&
       !contains([for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name], "BRAINSTORE_OTLP_HTTP_ENDPOINT")
@@ -162,6 +171,7 @@ run "datadog_agent_daemon" {
   }
 
   variables {
+    ecs_backlog_namespace                         = "Braintrust/bt-test/ECSReaders"
     monitoring_telemetry                          = "status"
     internal_observability_enabled                = true
     internal_observability_api_key_secret_arn     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:datadog"
@@ -190,10 +200,12 @@ run "datadog_agent_daemon" {
 
   assert {
     condition = (
+      aws_ecs_task_definition.brainstore.network_mode == "host" &&
+      { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_STATSD_ENDPOINT"] == "127.0.0.1:8135" &&
       { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_OTLP_HTTP_ENDPOINT"] == "http://localhost:4318" &&
       { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_OTLP_TELEMETRY"] == "metrics"
     )
-    error_message = "Readers must send only metrics to the host's Datadog agent."
+    error_message = "Readers must send metrics to Datadog and backlog to the host CloudWatch agent."
   }
 
   assert {
