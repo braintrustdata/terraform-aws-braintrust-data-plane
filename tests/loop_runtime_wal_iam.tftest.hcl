@@ -35,11 +35,22 @@ run "wal_markers_with_redis_locks" {
   variables { brainstore_object_store_locks = false }
 
   assert {
+    condition = anytrue([
+      for env in jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions)[0].environment :
+      env.name == "BRAINTRUST_LOOP_TRACKED_WAL_WRITES" && env.value == "true"
+    ])
+    error_message = "Loop must enable tracked event writes with the marker policy."
+  }
+
+  assert {
     condition = length([
       for statement in jsondecode(aws_iam_role_policy.brainstore_s3_access.policy).Statement : statement
       if statement.Effect == "Allow" &&
       toset(statement.Action) == toset(["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]) &&
-      statement.Resource == ["${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*"] &&
+      toset(statement.Resource) == toset([
+        "${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*",
+        "${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/agent_events:*/*",
+      ]) &&
       !can(statement.Condition)
     ]) == 1
     error_message = "Loop must be able to create and conditionally delete active-write WAL markers, including object versions."
@@ -68,10 +79,13 @@ run "wal_markers_with_redis_locks" {
   assert {
     condition = length([
       for statement in jsondecode(aws_iam_role_policy.brainstore_s3_access.policy).Statement : statement
-      if statement.Resource == ["${var.brainstore_s3_bucket_arn}/brainstore/wal/flags/wal_token_fully_migrated"] &&
+      if toset(statement.Resource) == toset([
+        "${var.brainstore_s3_bucket_arn}/brainstore/wal/flags/wal_token_fully_migrated",
+        "${var.brainstore_s3_bucket_arn}/brainstore/wal/flags/wal_markers_retired",
+      ]) &&
       statement.Action == ["s3:GetObject"]
     ]) == 1
-    error_message = "Loop must be able to read the WAL token migration flag."
+    error_message = "Loop must be able to read both WAL migration flags."
   }
 
   assert {
@@ -82,6 +96,7 @@ run "wal_markers_with_redis_locks" {
         "brainstore/wal/recently-updated/*",
         "brainstore/wal/wal_token/*",
         "brainstore/wal/flags/wal_token_fully_migrated",
+        "brainstore/wal/flags/wal_markers_retired",
       ])
     ]) == 1
     error_message = "Missing WAL markers, token files, and migration flags must return 404 rather than 403."
@@ -98,7 +113,10 @@ run "wal_markers_with_object_store_locks" {
       for statement in jsondecode(aws_iam_role_policy.brainstore_s3_access.policy).Statement : statement
       if statement.Effect == "Allow" &&
       toset(statement.Action) == toset(["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]) &&
-      statement.Resource == ["${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*"] &&
+      toset(statement.Resource) == toset([
+        "${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*",
+        "${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/agent_events:*/*",
+      ]) &&
       !can(statement.Condition)
     ]) == 1
     error_message = "Loop must be able to create and conditionally delete active-write WAL markers, including object versions."

@@ -253,7 +253,7 @@ resource "aws_iam_role_policy" "pool_cron" {
   role = aws_iam_role.pool_cron.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid      = "AllowDestroyPoolServices"
         Effect   = "Allow"
@@ -284,7 +284,26 @@ resource "aws_iam_role_policy" "pool_cron" {
         Action   = "elasticloadbalancing:DeleteTargetGroup"
         Resource = local.pool_target_group_arn_pattern
       },
-    ]
+      ], var.benchmark_runner_image == null ? [] : [
+      {
+        Sid      = "AllowReleaseExpiredBenchmarkPools"
+        Effect   = "Allow"
+        Action   = "ecs:UpdateService"
+        Resource = local.pool_service_arn_pattern
+      },
+      {
+        Sid      = "AllowReadBenchmarkRunTaskDefinitions"
+        Effect   = "Allow"
+        Action   = "ecs:DescribeTaskDefinition"
+        Resource = "*"
+      },
+      {
+        Sid      = "AllowDescribeSharedReaderService"
+        Effect   = "Allow"
+        Action   = "ecs:DescribeServices"
+        Resource = local.shared_reader_service_arn
+      },
+    ])
   })
 }
 
@@ -312,7 +331,7 @@ resource "aws_lambda_function" "pool_cron" {
     variables = merge(local.cluster_env_vars, {
       PG_URL                   = local.postgres_url
       SERVICE_TOKEN_SECRET_KEY = var.service_token_secret_key
-    })
+    }, local.benchmark_env_vars)
   }
 
   logging_config {

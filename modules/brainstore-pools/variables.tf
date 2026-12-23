@@ -56,6 +56,12 @@ variable "brainstore_instance_security_group_id" {
   description = "Shared Brainstore instance security group. Pool hosts join it so the database, Redis, and API accept them like Brainstore EC2 instances."
 }
 
+variable "benchmark_runner_image" {
+  type        = string
+  default     = null
+  description = "Digest-pinned ARM64 benchmark runner image. Null leaves benchmarks disabled."
+}
+
 variable "max_instances_per_size" {
   type        = number
   description = "Maximum number of hosts in each pool size ASG. All pools of a size share it, and rolling deployments briefly need up to twice a pool's hosts."

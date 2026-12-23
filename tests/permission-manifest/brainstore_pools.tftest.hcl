@@ -64,6 +64,7 @@ run "brainstore_pools" {
   module { source = "./modules/brainstore-pools" }
 
   variables {
+    benchmark_runner_image                = "123456789012.dkr.ecr.us-east-1.amazonaws.com/benchmark-runner@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
     ecs_backlog_namespace                 = "Braintrust/bt-manifest/ECSReaders"
     deployment_name                       = "bt-manifest"
     kms_key_arn                           = "arn:aws-manifest:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000001"

@@ -90,10 +90,13 @@ resource "aws_iam_role_policy" "brainstore_s3_access" {
     Statement = concat(
       [
         {
-          Sid      = "AllowManageUsageEventWALMarkers"
-          Effect   = "Allow"
-          Action   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
-          Resource = ["${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*"]
+          Sid    = "AllowManageEventWALMarkers"
+          Effect = "Allow"
+          Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:DeleteObjectVersion"]
+          Resource = [
+            "${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/usage_events:*/*",
+            "${var.brainstore_s3_bucket_arn}/brainstore/wal/active-writes/*/agent_events:*/*",
+          ]
         },
         {
           Sid      = "AllowWriteBrainstoreWALObjects"
@@ -114,10 +117,13 @@ resource "aws_iam_role_policy" "brainstore_s3_access" {
           Resource = ["${var.brainstore_s3_bucket_arn}/brainstore/wal/wal_token/*"]
         },
         {
-          Sid      = "AllowReadBrainstoreWALTokenMigrationFlag"
-          Effect   = "Allow"
-          Action   = ["s3:GetObject"]
-          Resource = ["${var.brainstore_s3_bucket_arn}/brainstore/wal/flags/wal_token_fully_migrated"]
+          Sid    = "AllowReadBrainstoreWALMigrationFlags"
+          Effect = "Allow"
+          Action = ["s3:GetObject"]
+          Resource = [
+            "${var.brainstore_s3_bucket_arn}/brainstore/wal/flags/wal_token_fully_migrated",
+            "${var.brainstore_s3_bucket_arn}/brainstore/wal/flags/wal_markers_retired",
+          ]
         },
         {
           Sid      = "AllowListBrainstoreWALPrefixes"
@@ -130,6 +136,7 @@ resource "aws_iam_role_policy" "brainstore_s3_access" {
                 "brainstore/wal/recently-updated/*",
                 "brainstore/wal/wal_token/*",
                 "brainstore/wal/flags/wal_token_fully_migrated",
+                "brainstore/wal/flags/wal_markers_retired",
               ]
             }
           }
