@@ -293,7 +293,7 @@ resource "aws_lambda_invocation" "release" {
   lifecycle {
     # Workers exit at startup on a tag-only guest image.
     precondition {
-      condition     = can(regex("^sha256:[0-9a-f]{64}$", local.versions["codex-runtime"]))
+      condition     = can(regex("^sha256:[0-9a-f]{64}$", local.guest_digest))
       error_message = "modules/sandbox-service/VERSIONS.json must pin codex-runtime to a sha256 digest; run ./lock_versions for the release."
     }
   }

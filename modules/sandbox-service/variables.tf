@@ -122,3 +122,9 @@ variable "data_plane_subnet_ids" {
   type        = list(string)
   description = "Main application subnets, which must remain separate from the three worker subnets."
 }
+
+variable "version_override" {
+  type        = string
+  default     = null
+  description = "Release tag or build SHA for the Sandbox Service worker and guest images. The guest image must be published on ECR Public; its digest is looked up at plan time. The chart stays on the release pinned in VERSIONS.json. Null or empty uses VERSIONS.json."
+}
