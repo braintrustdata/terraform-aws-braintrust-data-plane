@@ -43,10 +43,10 @@ resource "aws_launch_template" "host" {
   }
 
   user_data = base64gzip(templatefile("${path.module}/templates/user_data.sh.tpl", {
-    backlog_agent       = var.ecs_backlog_namespace == null ? "" : templatefile("${path.module}/../brainstore-ec2/templates/ecs-backlog.sh.tpl", { namespace = var.ecs_backlog_namespace })
-    cache_dir           = local.cache_dir
-    cluster_name        = var.ecs_cluster_name
-    instance_attributes = jsonencode({ (local.fleet_attribute) = var.fleet_name })
+    backlog_agent            = var.ecs_backlog_namespace == null ? "" : templatefile("${path.module}/../brainstore-ec2/templates/ecs-backlog.sh.tpl", { namespace = var.ecs_backlog_namespace })
+    cache_dir                = local.cache_dir
+    cluster_name             = var.ecs_cluster_name
+    instance_attributes_line = "ECS_INSTANCE_ATTRIBUTES=${jsonencode({ (local.fleet_attribute) = var.fleet_name })}\n"
   }))
 
   tags = merge({

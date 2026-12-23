@@ -41,10 +41,12 @@ resource "aws_launch_template" "pool_host" {
     enabled = true
   }
 
-  user_data = base64gzip(templatefile("${path.module}/templates/user_data.sh.tpl", {
-    backlog_agent = var.ecs_backlog_namespace == null ? "" : templatefile("${path.module}/../brainstore-ec2/templates/ecs-backlog.sh.tpl", { namespace = var.ecs_backlog_namespace })
-    cache_dir     = local.cache_dir
-    cluster_name  = aws_ecs_cluster.pools.name
+  # Same host setup as the fleet; pools have their own cluster, so no instance attribute.
+  user_data = base64gzip(templatefile("${path.module}/../brainstore-ecs/templates/user_data.sh.tpl", {
+    backlog_agent            = var.ecs_backlog_namespace == null ? "" : templatefile("${path.module}/../brainstore-ec2/templates/ecs-backlog.sh.tpl", { namespace = var.ecs_backlog_namespace })
+    cache_dir                = local.cache_dir
+    cluster_name             = aws_ecs_cluster.pools.name
+    instance_attributes_line = ""
   }))
 
   tags = merge({
