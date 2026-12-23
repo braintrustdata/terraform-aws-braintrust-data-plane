@@ -5,6 +5,8 @@
       "Sid": "AllowWorkloadServicePermissions",
       "Effect": "Allow",
       "Action": [
+        "autoscaling:Describe*",
+        "cloudwatch:GetMetricData",
         "cloudwatch:PutMetricData",
         "ec2:AssignPrivateIpAddresses",
         "ec2:UnassignPrivateIpAddresses",
@@ -15,20 +17,18 @@
         "ec2:ModifyNetworkInterfaceAttribute",
         "ec2:CreateTags",
         "ec2:Describe*",
-        "ec2messages:AcknowledgeMessage",
-        "ec2messages:DeleteMessage",
-        "ec2messages:FailMessage",
-        "ec2messages:GetEndpoint",
-        "ec2messages:GetMessages",
-        "ec2messages:SendReply",
+        "ec2messages:*",
         "ecr:GetAuthorizationToken",
         "ecr:BatchCheckLayerAvailability",
         "ecr:GetDownloadUrlForLayer",
         "ecr:BatchGetImage",
+        "ecs:Describe*",
+        "ecs:DiscoverPollEndpoint",
         "ecs:ListTagsForResource",
         "eks:DescribeCluster",
         "eks-auth:AssumeRoleForPodIdentity",
         "elasticache:DescribeCacheClusters",
+        "elasticloadbalancing:Describe*",
         "kms:Encrypt",
         "kms:Decrypt",
         "kms:ReEncrypt*",
@@ -74,10 +74,7 @@
         "ssm:UpdateAssociationStatus",
         "ssm:UpdateInstanceAssociationStatus",
         "ssm:UpdateInstanceInformation",
-        "ssmmessages:CreateControlChannel",
-        "ssmmessages:CreateDataChannel",
-        "ssmmessages:OpenControlChannel",
-        "ssmmessages:OpenDataChannel",
+        "ssmmessages:*",
         "sts:TagSession"
       ],
       "Resource": "*"
@@ -116,13 +113,16 @@
       "Resource": "*"
     },
     {
-      "Sid": "AllowRuntimePassRoleForLambda",
+      "Sid": "AllowRuntimePassRole",
       "Effect": "Allow",
       "Action": "iam:PassRole",
       "Resource": "arn:<AWS_PARTITION>:iam::<AWS_ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*",
       "Condition": {
         "StringEquals": {
-          "iam:PassedToService": "lambda.amazonaws.com"
+          "iam:PassedToService": [
+            "ecs-tasks.amazonaws.com",
+            "lambda.amazonaws.com"
+          ]
         }
       }
     },
@@ -152,21 +152,6 @@
       }
     },
     {
-      "Sid": "AllowBrainstoreRolloutReadiness",
-      "Effect": "Allow",
-      "Action": [
-        "autoscaling:DescribeAutoScalingGroups",
-        "autoscaling:DescribeInstanceRefreshes",
-        "elasticloadbalancing:DescribeTargetHealth"
-      ],
-      "Resource": "*",
-      "Condition": {
-        "ArnLike": {
-          "aws:PrincipalArn": "arn:<AWS_PARTITION>:iam::<AWS_ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*-brainstore-deployment"
-        }
-      }
-    },
-    {
       "Sid": "AllowBrainstoreRolloutRefresh",
       "Effect": "Allow",
       "Action": "autoscaling:StartInstanceRefresh",
@@ -179,6 +164,29 @@
           "autoscaling:ResourceTag/BraintrustDeploymentName": "<MANAGED_RESOURCE_PREFIX>*"
         }
       }
+    },
+    {
+      "Sid": "AllowBrainstorePoolManagement",
+      "Effect": "Allow",
+      "Action": [
+        "autoscaling:SetDesiredCapacity",
+        "ecs:*ContainerInstance*",
+        "ecs:*Service",
+        "ecs:Poll",
+        "ecs:RegisterTaskDefinition",
+        "ecs:StartTelemetrySession",
+        "ecs:Submit*",
+        "ecs:TagResource",
+        "elasticloadbalancing:*Rule",
+        "elasticloadbalancing:*TargetGroup*",
+        "elasticloadbalancing:AddTags"
+      ],
+      "Resource": [
+        "arn:<AWS_PARTITION>:autoscaling:<AWS_REGION>:<AWS_ACCOUNT_ID>:autoScalingGroup:*:autoScalingGroupName/<MANAGED_RESOURCE_PREFIX>*-brainstore-pool-*",
+        "arn:<AWS_PARTITION>:ecs:<AWS_REGION>:<AWS_ACCOUNT_ID>:*/<MANAGED_RESOURCE_PREFIX>*-dedicated-pools*",
+        "arn:<AWS_PARTITION>:elasticloadbalancing:<AWS_REGION>:<AWS_ACCOUNT_ID>:listener*/app/<MANAGED_RESOURCE_PREFIX>*-pools-*",
+        "arn:<AWS_PARTITION>:elasticloadbalancing:<AWS_REGION>:<AWS_ACCOUNT_ID>:targetgroup/bstr-*"
+      ]
     },
     {
       "Sid": "AllowGatewayBedrockRoleAssumption",
@@ -239,7 +247,6 @@
     },
     {
       "Action": [
-        "autoscaling:Describe*",
         "ec2:GetInstanceTypesFromInstanceRequirements",
         "ecr-public:GetAuthorizationToken",
         "eks:DescribeNodegroup",
