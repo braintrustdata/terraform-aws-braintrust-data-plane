@@ -44,6 +44,9 @@ module "braintrust-data-plane" {
   # create_loop_runtime_sandbox_ca_key = true
   # Or supply your own key instead:
   # existing_loop_runtime_sandbox_ca_kms_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/..." }
+  # When first enabling Loop, use existing_sandbox_filesystems_bucket_arn only
+  # for a bucket this module has never managed. Switching later can destroy the
+  # managed bucket. For SSE-KMS, also set existing_sandbox_filesystems_bucket_kms_key_arn.
   # Loop sandboxes default to Sandbox Service (Firecracker). Stacks still on
   # Lambda MicroVMs pin the v7 values before upgrading; see MIGRATION_V8.md.
   create_sandbox_service                     = true
