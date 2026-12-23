@@ -339,6 +339,7 @@ class ReleaseTests(unittest.TestCase):
         event = self.event("update")
         event["license_key_secret_version"] = "license-version-2"
         self.run_release(event)
+        self.assertNotIn("--wait", self.helm_calls[-1])
         self.assertEqual(self.secret_data("sandbox-telemetry"), {"license-key": "rotated-license"})
         # The chart annotates the worker pod template with tlsRevision, so a new
         # value makes the controller drain and replace workers.
