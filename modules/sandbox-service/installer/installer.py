@@ -314,9 +314,21 @@ def helm(binary, kubeconfig, *args):
     return result
 
 
+def worker_revision(config):
+    """Token for the chart's tlsRevision value, which annotates the worker pod template.
+
+    Workers read the license into an environment variable at startup, so a
+    license-only rotation must change the pod template. The worker controller
+    then drains and replaces workers, as it does for TLS and image changes.
+    Unchanged inputs give the same token, so re-runs do not roll workers.
+    """
+    parts = [config["tls_revision"], config.get("license_key_secret_version") or ""]
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
 def release_values(config):
     values = dict(config["helm_values"])
-    values["tlsRevision"] = config["tls_revision"]
+    values["tlsRevision"] = worker_revision(config)
     return values
 
 
