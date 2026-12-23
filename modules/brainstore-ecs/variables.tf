@@ -339,7 +339,7 @@ variable "internal_observability_region" {
 
 variable "network_mode" {
   type        = string
-  description = "Network mode of the reader tasks: host or awsvpc. With awsvpc, each task gets its own ENI and security group and can't reach host ports, and the target group changes to ip targets, so changing the mode on a running fleet replaces its target group. Readers then send telemetry through Pulse only, and ECS backlog reporting is not supported."
+  description = "Network mode of the reader tasks: host or awsvpc. awsvpc gives each task its own ENI and security group, and needs monitoring_telemetry to send all signals through Pulse. Changing it replaces the target group."
   default     = "host"
 
   validation {

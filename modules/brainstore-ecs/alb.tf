@@ -42,7 +42,7 @@ resource "aws_lb_target_group" "brainstore" {
   }
 
   tags = merge({
-    Name = local.lb_name
+    Name = local.target_group_name
   }, local.common_tags)
 }
 

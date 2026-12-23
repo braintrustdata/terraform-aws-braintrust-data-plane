@@ -149,9 +149,8 @@ resource "aws_ecs_task_definition" "brainstore" {
   family                   = local.name
   requires_compatibilities = ["EC2"]
   # Host networking, like the Brainstore EC2 readers: with an IMDS hop limit
-  # of 1, Brainstore still reads EC2 metadata and tags for its telemetry. With
-  # awsvpc, each task gets its own ENI and security group, and can't reach the
-  # ECS agent or other host ports.
+  # of 1, Brainstore still reads EC2 metadata and tags for its telemetry. Or
+  # awsvpc, see var.network_mode.
   network_mode       = var.network_mode
   execution_role_arn = aws_iam_role.task_execution.arn
   task_role_arn      = var.brainstore_iam_role_arn
@@ -163,7 +162,7 @@ resource "aws_ecs_task_definition" "brainstore" {
       condition = !local.awsvpc || !var.internal_observability_enabled || (
         module.datadog_agent_telemetry.otlp_env_vars["BRAINSTORE_OTLP_HTTP_ENDPOINT"] == ""
       )
-      error_message = "With network_mode = \"awsvpc\", readers can't reach the host Datadog agent. Set BRAINSTORE_CONTROL_PLANE_TELEMETRY so that Pulse sends every OTLP signal."
+      error_message = "With network_mode = \"awsvpc\", readers can't reach the host Datadog agent. Set monitoring_telemetry so that Pulse sends every OTLP signal."
     }
 
     # The CloudWatch agent that receives the backlog StatsD metrics listens on
