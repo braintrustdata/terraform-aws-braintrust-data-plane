@@ -15,11 +15,14 @@ resource "aws_lb" "brainstore" {
 }
 
 resource "aws_lb_target_group" "brainstore" {
-  name                          = local.lb_name
+  # awsvpc tasks register by IP. The target type can't change in place, so the
+  # ip target group has its own name, and the old one is replaced after the new
+  # one is attached.
+  name                          = local.target_group_name
   port                          = local.container_port
   protocol                      = "HTTP"
   protocol_version              = "HTTP1"
-  target_type                   = "instance"
+  target_type                   = local.awsvpc ? "ip" : "instance"
   vpc_id                        = var.vpc_id
   load_balancing_algorithm_type = "least_outstanding_requests"
   deregistration_delay          = var.deregistration_delay
@@ -34,8 +37,12 @@ resource "aws_lb_target_group" "brainstore" {
     unhealthy_threshold = 3
   }
 
+  lifecycle {
+    create_before_destroy = true
+  }
+
   tags = merge({
-    Name = local.lb_name
+    Name = local.target_group_name
   }, local.common_tags)
 }
 

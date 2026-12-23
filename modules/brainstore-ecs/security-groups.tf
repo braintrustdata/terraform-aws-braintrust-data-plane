@@ -19,13 +19,15 @@ resource "aws_vpc_security_group_ingress_rule" "alb_ingress_from_authorized_secu
   tags                         = local.common_tags
 }
 
+# The ALB reaches the containers through the host security group, or through the
+# task security group when the tasks use awsvpc networking.
 resource "aws_vpc_security_group_egress_rule" "alb_egress_to_hosts" {
   security_group_id            = aws_security_group.alb.id
-  referenced_security_group_id = aws_security_group.host.id
+  referenced_security_group_id = local.alb_target_security_group_id
   from_port                    = local.container_port
   to_port                      = local.container_port
   ip_protocol                  = "tcp"
-  description                  = "Allow traffic to the Brainstore ${var.fleet_name} hosts."
+  description                  = "Allow traffic to the Brainstore ${var.fleet_name} ${local.awsvpc ? "tasks" : "hosts"}."
   tags                         = local.common_tags
 }
 
@@ -41,8 +43,21 @@ resource "aws_security_group" "host" {
   }, local.common_tags)
 }
 
+# With awsvpc, each task ENI gets its own security group. It joins the shared
+# Brainstore instance security group too, and this group only adds the ALB path.
+resource "aws_security_group" "task" {
+  count = local.awsvpc ? 1 : 0
+
+  name        = "${local.name}-task"
+  description = "Security group for the Brainstore ${var.fleet_name} task ENIs"
+  vpc_id      = var.vpc_id
+  tags = merge({
+    Name = "${local.name}-task"
+  }, local.common_tags)
+}
+
 resource "aws_vpc_security_group_ingress_rule" "host_ingress_from_alb" {
-  security_group_id            = aws_security_group.host.id
+  security_group_id            = local.alb_target_security_group_id
   referenced_security_group_id = aws_security_group.alb.id
   from_port                    = local.container_port
   to_port                      = local.container_port

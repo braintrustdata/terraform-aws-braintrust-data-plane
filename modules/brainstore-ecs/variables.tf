@@ -337,6 +337,17 @@ variable "internal_observability_region" {
   default     = "us5"
 }
 
+variable "network_mode" {
+  type        = string
+  description = "Network mode of the reader tasks: host or awsvpc. awsvpc gives each task its own ENI and security group, and needs monitoring_telemetry to send all signals through Pulse. Changing it replaces the target group."
+  default     = "host"
+
+  validation {
+    condition     = contains(["host", "awsvpc"], var.network_mode)
+    error_message = "network_mode must be host or awsvpc."
+  }
+}
+
 variable "ecs_backlog_namespace" {
   type        = string
   description = "Deployment-specific CloudWatch namespace for ECS reader backlog. Null disables reporting."
