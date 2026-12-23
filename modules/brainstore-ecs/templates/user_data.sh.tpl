@@ -67,7 +67,10 @@ fi
 
 cat <<EOF >> /etc/ecs/ecs.config
 ECS_CLUSTER=${cluster_name}
-${instance_attributes_line}ECS_RESERVED_MEMORY=$ECS_RESERVED_MEMORY_MIB
+%{ if instance_attributes != "" ~}
+ECS_INSTANCE_ATTRIBUTES=${instance_attributes}
+%{ endif ~}
+ECS_RESERVED_MEMORY=$ECS_RESERVED_MEMORY_MIB
 ECS_ENABLE_TASK_IAM_ROLE_NETWORK_HOST=true
 EOF
 
