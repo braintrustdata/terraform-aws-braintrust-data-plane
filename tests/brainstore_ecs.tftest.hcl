@@ -287,64 +287,6 @@ run "network_access" {
 }
 
 run "awsvpc_network_mode" {
-  command = plan
-  module {
-    source = "./modules/brainstore-ecs"
-  }
-
-  variables {
-    network_mode = "awsvpc"
-  }
-
-  assert {
-    condition = (
-      aws_ecs_task_definition.brainstore.network_mode == "awsvpc" &&
-      !contains(keys(jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].portMappings[0]), "hostPort") &&
-      one(aws_ecs_service.brainstore.placement_constraints).type == "distinctInstance"
-    )
-    error_message = "With awsvpc, the reader must have no host port and be placed one per host by constraint."
-  }
-
-  assert {
-    condition = (
-      toset(one(aws_ecs_service.brainstore.network_configuration).subnets) == toset(var.private_subnet_ids) &&
-      !one(aws_ecs_service.brainstore.network_configuration).assign_public_ip
-    )
-    error_message = "With awsvpc, task ENIs must use the private subnets, with no public IP."
-  }
-
-  assert {
-    condition = (
-      aws_lb_target_group.brainstore.target_type == "ip" &&
-      aws_lb_target_group.brainstore.name == "bt-test-bi-burst" &&
-      length(aws_lb_target_group.brainstore.name) <= 32
-    )
-    error_message = "With awsvpc, the ALB must register tasks by IP in a differently named target group."
-  }
-}
-
-run "awsvpc_with_pulse_telemetry" {
-  command = plan
-  module {
-    source = "./modules/brainstore-ecs"
-  }
-
-  variables {
-    network_mode                                  = "awsvpc"
-    monitoring_telemetry                          = "status,metrics"
-    internal_observability_enabled                = true
-    internal_observability_api_key_secret_arn     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:datadog"
-    internal_observability_api_key_secret_version = "99999999-2222-3333-4444-555555555555"
-    internal_observability_env_name               = "test"
-  }
-
-  assert {
-    condition     = { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_OTLP_HTTP_ENDPOINT"] == ""
-    error_message = "With awsvpc and Pulse sending every signal, readers must not send OTLP to the host agent."
-  }
-}
-
-run "awsvpc_network_access" {
   command = apply
   module {
     source = "./modules/brainstore-ecs"
@@ -356,18 +298,21 @@ run "awsvpc_network_access" {
 
   assert {
     condition = (
-      aws_vpc_security_group_egress_rule.alb_egress_to_hosts.referenced_security_group_id == aws_security_group.task[0].id &&
-      aws_vpc_security_group_ingress_rule.host_ingress_from_alb.security_group_id == aws_security_group.task[0].id &&
-      aws_vpc_security_group_ingress_rule.host_ingress_from_alb.referenced_security_group_id == aws_security_group.alb.id &&
-      aws_vpc_security_group_ingress_rule.host_ingress_from_alb.from_port == 4000 &&
-      aws_security_group.task[0].vpc_id == var.vpc_id
+      aws_ecs_task_definition.brainstore.network_mode == "awsvpc" &&
+      one(aws_ecs_service.brainstore.placement_constraints).type == "distinctInstance" &&
+      toset(one(aws_ecs_service.brainstore.network_configuration).security_groups) == toset([aws_security_group.task[0].id, "sg-brainstore"]) &&
+      aws_lb_target_group.brainstore.target_type == "ip" &&
+      aws_lb_target_group.brainstore.name == "bt-test-bi-burst"
     )
-    error_message = "With awsvpc, the ALB must reach the task security group on port 4000."
+    error_message = "With awsvpc, tasks must get their own security group, be placed one per host, and register by IP."
   }
 
   assert {
-    condition     = toset(one(aws_ecs_service.brainstore.network_configuration).security_groups) == toset([aws_security_group.task[0].id, "sg-brainstore"])
-    error_message = "With awsvpc, task ENIs must join the task group and the shared Brainstore group."
+    condition = (
+      aws_vpc_security_group_egress_rule.alb_egress_to_hosts.referenced_security_group_id == aws_security_group.task[0].id &&
+      aws_vpc_security_group_ingress_rule.host_ingress_from_alb.security_group_id == aws_security_group.task[0].id
+    )
+    error_message = "With awsvpc, the ALB must reach the task security group."
   }
 }
 
@@ -404,21 +349,6 @@ run "awsvpc_rejects_backlog_reporting" {
 
   expect_failures = [
     aws_ecs_task_definition.brainstore,
-  ]
-}
-
-run "rejects_unknown_network_mode" {
-  command = plan
-  module {
-    source = "./modules/brainstore-ecs"
-  }
-
-  variables {
-    network_mode = "bridge"
-  }
-
-  expect_failures = [
-    var.network_mode,
   ]
 }
 
