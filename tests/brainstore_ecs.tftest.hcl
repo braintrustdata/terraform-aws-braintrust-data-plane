@@ -171,6 +171,7 @@ run "datadog_agent_daemon" {
   }
 
   variables {
+    ecs_backlog_namespace                         = "Braintrust/bt-test/ECSReaders"
     monitoring_telemetry                          = "status"
     internal_observability_enabled                = true
     internal_observability_api_key_secret_arn     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:datadog"
@@ -199,10 +200,12 @@ run "datadog_agent_daemon" {
 
   assert {
     condition = (
+      aws_ecs_task_definition.brainstore.network_mode == "host" &&
+      { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_STATSD_ENDPOINT"] == "127.0.0.1:8135" &&
       { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_OTLP_HTTP_ENDPOINT"] == "http://localhost:4318" &&
       { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_OTLP_TELEMETRY"] == "metrics"
     )
-    error_message = "Readers must send only metrics to the host's Datadog agent."
+    error_message = "Readers must send metrics to Datadog and backlog to the host CloudWatch agent."
   }
 
   assert {

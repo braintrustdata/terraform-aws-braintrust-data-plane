@@ -984,6 +984,17 @@ variable "enable_brainstore_dedicated_compute" {
   }
 }
 
+variable "brainstore_benchmark_runner_image" {
+  type        = string
+  default     = null
+  description = "Internal only. Digest-pinned ARM64 benchmark runner image in ECR, readable by the dedicated pool task execution role."
+
+  validation {
+    condition     = var.brainstore_benchmark_runner_image == null || (local.enable_brainstore_dedicated_compute && can(regex("^[^[:space:]@]+@sha256:[0-9a-f]{64}$", var.brainstore_benchmark_runner_image)))
+    error_message = "brainstore_benchmark_runner_image requires dedicated compute with an ECS API and an image pinned by sha256 digest."
+  }
+}
+
 variable "brainstore_dedicated_compute_max_instances_per_size" {
   type        = number
   description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Maximum hosts in each pool size ASG."
@@ -1972,7 +1983,7 @@ variable "s3_server_access_logging" {
 }
 
 variable "existing_attachment_s3_bucket_arn" {
-  description = "Opt-in. ARN of a caller-provided S3 bucket used to store attachments. This module does not create, own, or modify the bucket; it only grants the API roles access and wires the ATTACHMENT_BUCKET env var. Leave null to disable (default)."
+  description = "Optional ARN of a caller-provided S3 bucket used to store attachments. The module configures the API and Terraform-managed Brainstore to use this bucket, grants API roles access, and allows Brainstore to list and delete attachment objects. By default attachments use the code bundle bucket."
   type        = string
   default     = null
 
@@ -2202,8 +2213,22 @@ variable "brainstore_instance_count" {
 
 variable "brainstore_writer_instance_count" {
   type        = number
-  description = "The number of dedicated writer nodes to create"
+  description = "Dedicated writer count, or the minimum when backlog autoscaling is enabled."
   default     = 1
+}
+
+variable "brainstore_writer_backlog_autoscaling" {
+  description = "Opt in to dedicated writer scaling on uncompacted segments per permit. Set max_capacity above the writer count. Null keeps a fixed count."
+  type = object({
+    max_capacity        = number
+    scale_out_threshold = optional(number, 0.6)
+  })
+  default = null
+
+  validation {
+    condition     = var.brainstore_writer_backlog_autoscaling == null || !var.use_deployment_mode_external_eks
+    error_message = "Writer backlog scaling requires dedicated EC2 writers."
+  }
 }
 
 variable "brainstore_writer_instance_type" {

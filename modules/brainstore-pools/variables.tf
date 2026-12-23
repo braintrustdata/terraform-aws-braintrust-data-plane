@@ -56,6 +56,12 @@ variable "brainstore_instance_security_group_id" {
   description = "Shared Brainstore instance security group. Pool hosts join it so the database, Redis, and API accept them like Brainstore EC2 instances."
 }
 
+variable "benchmark_runner_image" {
+  type        = string
+  default     = null
+  description = "Digest-pinned ARM64 benchmark runner image. Null leaves benchmarks disabled."
+}
+
 variable "max_instances_per_size" {
   type        = number
   description = "Maximum number of hosts in each pool size ASG. All pools of a size share it, and rolling deployments briefly need up to twice a pool's hosts."
@@ -255,4 +261,49 @@ variable "custom_ca_bundle_kms_key_arn" {
   type        = string
   description = "Optional KMS key ARN for the custom CA bundle secret."
   default     = null
+}
+
+variable "ecs_backlog_namespace" {
+  type        = string
+  description = "Deployment-specific CloudWatch namespace for ECS reader backlog. Null disables reporting."
+  default     = null
+}
+
+variable "version_tag" {
+  type        = string
+  description = "Release tag of the API, used to find the BrainstorePoolDeployment Lambda artifact."
+}
+
+variable "lambda_security_group_id" {
+  type        = string
+  description = "Security group for the pool Lambdas. It must reach Postgres."
+}
+
+variable "database_migration_id" {
+  type        = string
+  description = "Completion ID of the database migration. The pool Lambdas wait for it."
+}
+
+variable "postgres_username" {
+  type      = string
+  sensitive = true
+}
+
+variable "postgres_password" {
+  type      = string
+  sensitive = true
+}
+
+variable "postgres_host" {
+  type = string
+}
+
+variable "postgres_port" {
+  type = number
+}
+
+variable "service_token_secret_key" {
+  type        = string
+  description = "SERVICE_TOKEN_SECRET_KEY for the pool cron."
+  sensitive   = true
 }

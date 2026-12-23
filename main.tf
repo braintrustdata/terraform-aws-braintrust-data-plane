@@ -130,6 +130,7 @@ locals {
   # API ECS and the private gateway are always created outside external EKS mode.
   create_ecs_api                = !var.use_deployment_mode_external_eks
   create_ai_gateway             = !var.use_deployment_mode_external_eks
+  ecs_backlog_namespace         = var.brainstore_writer_backlog_autoscaling != null && (local.enable_brainstore_burst_readers || local.enable_brainstore_dedicated_compute) ? "Braintrust/${var.deployment_name}/ECSReaders" : null
   create_brainstore_ec2         = !var.use_deployment_mode_external_eks
   enable_internal_observability = trimspace(nonsensitive(var.internal_observability_api_key)) != ""
   # Secret is shared by API ECS, gateway ECS, and Brainstore EC2 (Datadog agent).
@@ -236,6 +237,7 @@ locals {
   # Internal-only. Validation rejects external EKS, so the pools always run next
   # to the ECS API.
   enable_brainstore_dedicated_compute = local.create_ecs_api && var.enable_brainstore_dedicated_compute
+  brainstore_pools_api_env_vars       = local.enable_brainstore_dedicated_compute ? module.brainstore_pools[0].api_env_vars : {}
   brainstore_version = (
     var.brainstore_version_override != null && var.brainstore_version_override != ""
     ? var.brainstore_version_override
@@ -283,12 +285,11 @@ locals {
     local.main_vpc_private_subnet_3_id,
   ]
 
-  # Optional caller-provided attachment bucket. The module never creates, owns,
-  # or modifies the bucket; it only derives the name for the ATTACHMENT_BUCKET
-  # env var and grants the API roles access. Null when the feature is disabled.
+  # The API writes attachments here and Brainstore lists and deletes them during cleanup.
   attachment_s3_bucket_arn         = var.existing_attachment_s3_bucket_arn
   attachment_s3_bucket_kms_key_arn = var.existing_attachment_s3_bucket_kms_key_arn
   attachment_s3_bucket_name        = var.existing_attachment_s3_bucket_arn != null ? split(":::", var.existing_attachment_s3_bucket_arn)[1] : null
+  brainstore_attachment_env_vars   = local.attachment_s3_bucket_name == null ? {} : { BRAINSTORE_ATTACHMENT_URI = "s3://${local.attachment_s3_bucket_name}" }
   enable_private_ai_gateway_origin = local.create_ai_gateway && !var.enable_private_dataplane
   service_extra_env_vars = merge(
     var.service_extra_env_vars,
@@ -471,6 +472,8 @@ module "services" {
   deployment_name             = var.deployment_name
   lambda_version_tag_override = local.lambda_version_tag
   invoke_database_migrations  = var.invoke_database_migrations
+
+  brainstore_pools_env_vars = local.enable_brainstore_dedicated_compute ? module.brainstore_pools[0].billing_env_vars : {}
 
   # Telemetry
   monitoring_telemetry = var.monitoring_telemetry
@@ -958,7 +961,7 @@ module "api_ecs" {
     for svc in ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"] :
     svc => var.service_extra_env_vars[svc]
   }
-  managed_env_vars = merge(local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, var.enable_private_dataplane ? {
+  managed_env_vars = merge(local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, local.brainstore_pools_api_env_vars, var.enable_private_dataplane ? {
     QUARANTINE_API_ACCESS_ENABLED = tostring(local.create_private_quarantine_api_access)
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
@@ -1069,18 +1072,20 @@ module "iam" {
   region             = data.aws_region.current.region
   account_id         = data.aws_caller_identity.current.account_id
 
-  deployment_name                   = var.deployment_name
-  permissions_boundary_arn          = var.permissions_boundary_arn
-  custom_tags                       = local.all_custom_tags
-  use_deployment_mode_external_eks  = var.use_deployment_mode_external_eks
-  enable_quarantine_vpc             = var.enable_quarantine_vpc
-  enable_quarantine_pruner          = var.enable_quarantine_pruner
-  enable_brainstore_ec2_ssm         = var.enable_brainstore_ec2_ssm
-  enable_brainstore_ecs             = local.enable_brainstore_burst_readers || local.enable_brainstore_dedicated_compute
-  brainstore_enable_export          = var.brainstore_enable_export
-  api_ecs_enable_execute_command    = var.api_ecs_enable_execute_command
-  internal_observability_enabled    = local.create_internal_observability_secret
-  ai_gateway_enable_execute_command = var.ai_gateway_enable_execute_command
+  deployment_name                     = var.deployment_name
+  permissions_boundary_arn            = var.permissions_boundary_arn
+  custom_tags                         = local.all_custom_tags
+  use_deployment_mode_external_eks    = var.use_deployment_mode_external_eks
+  enable_quarantine_vpc               = var.enable_quarantine_vpc
+  enable_quarantine_pruner            = var.enable_quarantine_pruner
+  enable_brainstore_ec2_ssm           = var.enable_brainstore_ec2_ssm
+  ecs_backlog_namespace               = local.ecs_backlog_namespace
+  enable_brainstore_ecs               = local.enable_brainstore_burst_readers || local.enable_brainstore_dedicated_compute
+  enable_brainstore_dedicated_compute = local.enable_brainstore_dedicated_compute
+  brainstore_enable_export            = var.brainstore_enable_export
+  api_ecs_enable_execute_command      = var.api_ecs_enable_execute_command
+  internal_observability_enabled      = local.create_internal_observability_secret
+  ai_gateway_enable_execute_command   = var.ai_gateway_enable_execute_command
 
   # Trust, additional policies and export scope for the shared API and Brainstore roles.
   eks_cluster_arn                           = var.existing_eks_cluster_arn
@@ -1166,7 +1171,8 @@ module "iam" {
 # Destroy plans don't evaluate it, so a plain terraform destroy works. It lives at
 # the root, not in modules/iam, because it describes this stack and must not exist
 # in security's own state. It can't stop a manual state edit, -replace or taint on
-# the marker, a -target run that skips it, or a stale saved plan. See MIGRATION_V8.md.
+# the marker, a -target run that skips it, or a stale saved plan. See
+# docs/customer-managed-iam.md.
 resource "terraform_data" "iam_ownership_mode" {
   input = var.create_iam
 
@@ -1288,9 +1294,11 @@ module "brainstore" {
   license_key_secret_version                    = local.brainstore_license_key_secret_version
   version_override                              = var.brainstore_version_override
   skip_pg_for_brainstore_objects                = var.skip_pg_for_brainstore_objects
-  extra_env_vars                                = var.brainstore_extra_env_vars
+  extra_env_vars                                = merge(local.brainstore_attachment_env_vars, var.brainstore_extra_env_vars)
   extra_secrets                                 = var.brainstore_extra_secrets
-  extra_env_vars_writer                         = var.brainstore_extra_env_vars_writer
+  extra_env_vars_writer                         = merge(local.brainstore_attachment_env_vars, var.brainstore_extra_env_vars_writer)
+  ecs_backlog_namespace                         = local.ecs_backlog_namespace
+  writer_backlog_autoscaling                    = var.brainstore_writer_backlog_autoscaling
   writer_instance_count                         = var.brainstore_writer_instance_count
   writer_instance_type                          = var.brainstore_writer_instance_type
   automation_writer_instance_count              = var.brainstore_automation_writer_instance_count
@@ -1300,11 +1308,11 @@ module "brainstore" {
   automation_writer_target_memory_utilization   = var.brainstore_automation_writer_target_memory_utilization
   automation_writer_queue_autoscaling           = var.brainstore_automation_writer_queue_autoscaling
   automation_writer_instance_type               = var.brainstore_automation_writer_instance_type
-  extra_env_vars_automation_writer              = var.brainstore_extra_env_vars_automation_writer
+  extra_env_vars_automation_writer              = merge(local.brainstore_attachment_env_vars, var.brainstore_extra_env_vars_automation_writer)
   cache_file_size_automation_writer             = var.brainstore_cache_file_size_automation_writer
   fast_reader_instance_count                    = var.brainstore_fast_reader_instance_count
   fast_reader_instance_type                     = var.brainstore_fast_reader_instance_type
-  extra_env_vars_fast_reader                    = var.brainstore_extra_env_vars_fast_reader
+  extra_env_vars_fast_reader                    = merge(local.brainstore_attachment_env_vars, var.brainstore_extra_env_vars_fast_reader)
   cache_file_size_fast_reader                   = var.brainstore_cache_file_size_fast_reader
   braintrust_api_url                            = local.internal_api_url
   ai_proxy_url_ssm_parameter                    = local.brainstore_ai_proxy_url_ssm_parameter
@@ -1363,6 +1371,7 @@ module "brainstore_burst_readers" {
   count  = local.enable_brainstore_burst_readers ? 1 : 0
 
   deployment_name          = var.deployment_name
+  ecs_backlog_namespace    = local.ecs_backlog_namespace
   fleet_name               = "burst"
   role                     = "reader"
   kms_key_arn              = local.kms_key_arn
@@ -1393,7 +1402,7 @@ module "brainstore_burst_readers" {
   braintrust_api_url             = local.internal_api_url
   monitoring_telemetry           = var.monitoring_telemetry
   skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
-  extra_env_vars                 = var.brainstore_burst_reader_extra_env_vars
+  extra_env_vars                 = merge(local.brainstore_attachment_env_vars, var.brainstore_burst_reader_extra_env_vars)
   extra_secrets                  = var.brainstore_burst_reader_extra_secrets
 
   brainstore_s3_bucket_arn       = module.storage.brainstore_bucket_arn
@@ -1437,7 +1446,9 @@ module "brainstore_pools" {
   deployment_name          = var.deployment_name
   kms_key_arn              = local.kms_key_arn
   permissions_boundary_arn = var.permissions_boundary_arn
+  ecs_backlog_namespace    = local.ecs_backlog_namespace
   max_instances_per_size   = var.brainstore_dedicated_compute_max_instances_per_size
+  benchmark_runner_image   = var.brainstore_benchmark_runner_image
   alb_count                = var.brainstore_dedicated_compute_alb_count
   # The name comes from the ARN output so that the host instance profile waits for
   # the role's policies, including the ECS container instance attachment. The
@@ -1456,7 +1467,7 @@ module "brainstore_pools" {
   braintrust_api_url             = local.internal_api_url
   monitoring_telemetry           = var.monitoring_telemetry
   skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
-  extra_env_vars                 = var.brainstore_extra_env_vars
+  extra_env_vars                 = merge(local.brainstore_attachment_env_vars, var.brainstore_extra_env_vars)
   extra_secrets                  = var.brainstore_extra_secrets
 
   brainstore_s3_bucket_arn       = module.storage.brainstore_bucket_arn
@@ -1475,6 +1486,16 @@ module "brainstore_pools" {
   license_key_kms_key_arn        = local.brainstore_license_key_kms_key_arn
   custom_ca_bundle_secret_arn    = var.custom_ca_bundle_secret_arn
   custom_ca_bundle_kms_key_arn   = var.custom_ca_bundle_kms_key_arn
+
+  # Pool Lambdas
+  version_tag              = local.api_version_tag
+  lambda_security_group_id = module.services_common.api_security_group_id
+  database_migration_id    = module.services[0].database_migration_id
+  postgres_username        = local.postgres_username
+  postgres_password        = local.postgres_password
+  postgres_host            = local.postgres_host
+  postgres_port            = local.postgres_port
+  service_token_secret_key = local.service_token_secret_key
 
   custom_tags = local.all_custom_tags
 }

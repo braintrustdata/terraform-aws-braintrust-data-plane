@@ -281,7 +281,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("--atomic", upgrade)
         self.assertIn(("GET", self.ROLLOUT), self.kube.requests)
         self.assertEqual(upgrade[upgrade.index("--timeout") + 1], "780s")
-        self.assertEqual(self.values["tlsRevision"], self.tls["tls_revision"])
+        self.assertEqual(self.values["tlsRevision"], installer.worker_revision(self.event()))
         self.assertEqual(self.values["hostname"], "nodes.test.sandbox.internal")
         self.assertIn(("GET", "/apis/apps/v1/namespaces/braintrust-sandbox/statefulsets/sandbox-service"), self.kube.requests)
         self.assertEqual(self.suspended, [{"AutoScalingGroupName": "eks-sandbox-123-abcd", "ScalingProcesses": ["AZRebalance"]}])
@@ -328,6 +328,22 @@ class ReleaseTests(unittest.TestCase):
         self.run_release(event)
         self.assertIn("--wait", self.helm_calls[-1])
         self.assertEqual(self.kube.objects[self.ROLLOUT]["data"]["revision"], "replacement-revision")
+
+    def test_license_only_change_rolls_workers(self):
+        self.run_release(self.event())
+        first = self.values["tlsRevision"]
+        self.run_release(self.event("update"))
+        self.assertEqual(self.values["tlsRevision"], first)
+
+        self.secrets.values[("arn:license", "license-version-2")] = "rotated-license"
+        event = self.event("update")
+        event["license_key_secret_version"] = "license-version-2"
+        self.run_release(event)
+        self.assertEqual(self.secret_data("sandbox-telemetry"), {"license-key": "rotated-license"})
+        # The chart annotates the worker pod template with tlsRevision, so a new
+        # value makes the controller drain and replace workers.
+        self.assertNotEqual(self.values["tlsRevision"], first)
+        self.assertEqual({key: value for key, value in self.values.items() if key != "tlsRevision"}, event["helm_values"])
 
     def test_missing_license_value_fails(self):
         del self.secrets.values[("arn:license", "license-version")]
