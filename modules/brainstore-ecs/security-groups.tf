@@ -54,6 +54,11 @@ resource "aws_security_group" "task" {
   tags = merge({
     Name = "${local.name}-task"
   }, local.common_tags)
+
+  # Delete only after the service stops using it (awsvpc -> host).
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "host_ingress_from_alb" {

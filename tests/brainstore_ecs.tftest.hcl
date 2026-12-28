@@ -316,6 +316,26 @@ run "awsvpc_network_mode" {
   }
 }
 
+run "awsvpc_back_to_host" {
+  command = apply
+  module {
+    source = "./modules/brainstore-ecs"
+  }
+
+  # network_mode defaults to host.
+
+  assert {
+    condition = (
+      length(aws_security_group.task) == 0 &&
+      aws_ecs_task_definition.brainstore.network_mode == "host" &&
+      aws_lb_target_group.brainstore.target_type == "instance" &&
+      aws_vpc_security_group_egress_rule.alb_egress_to_hosts.referenced_security_group_id == aws_security_group.host.id &&
+      aws_vpc_security_group_ingress_rule.host_ingress_from_alb.security_group_id == aws_security_group.host.id
+    )
+    error_message = "Switching back to host must drop the task security group and point the ALB rules at the host group."
+  }
+}
+
 run "awsvpc_rejects_agent_otlp" {
   command = plan
   module {
