@@ -63,6 +63,7 @@ run "scopes_standalone_policies_by_prefix_alias_and_tag" {
         "arn:aws:s3:::bt-test-lambda-responses-*", "arn:aws:s3:::bt-test-lambda-responses-*/*",
       ]
       && jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[1].Resource == ["arn:aws:s3:::bt-test-code-bundles-*", "arn:aws:s3:::bt-test-code-bundles-*/*"]
+      && jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[1].Action == ["s3:GetObject", "s3:ListBucket", "s3:DeleteObject"]
       && alltrue([for s in jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement : s.Condition.StringEquals["s3:ResourceAccount"] == "123456789012"])
     )
     error_message = "The Brainstore role must reach the module's buckets by prefix, in the deployment account only."
@@ -171,7 +172,7 @@ run "scopes_standalone_policies_by_prefix_alias_and_tag" {
         [aws_iam_role_policy.gateway_task_execution_secrets[0].policy, ["secretsmanager:GetSecretValue", "kms:Decrypt"]],
         [aws_iam_role_policy.gateway_task_execution_redis_secret[0].policy, ["secretsmanager:GetSecretValue", "kms:Decrypt"]],
         [aws_iam_policy.api_handler[0].policy, ["elasticache:DescribeCacheClusters", "s3:AbortMultipartUpload", "s3:Get*", "s3:PutObject*", "s3:List*", "s3:DeleteObject*", "kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey", "sts:AssumeRole", "ssmmessages:CreateControlChannel", "ssmmessages:CreateDataChannel", "ssmmessages:OpenControlChannel", "ssmmessages:OpenDataChannel"]],
-        [aws_iam_role_policy.brainstore_s3_access[0].policy, ["s3:AbortMultipartUpload", "s3:Get*", "s3:PutObject*", "s3:List*", "s3:DeleteObject*", "s3:GetObject", "s3:ListBucket"]],
+        [aws_iam_role_policy.brainstore_s3_access[0].policy, ["s3:AbortMultipartUpload", "s3:Get*", "s3:PutObject*", "s3:List*", "s3:DeleteObject*", "s3:GetObject", "s3:ListBucket", "s3:DeleteObject"]],
         [aws_iam_role_policy.brainstore_secrets_access[0].policy, ["secretsmanager:GetSecretValue"]],
         [aws_iam_role_policy.brainstore_kms_policy[0].policy, ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"]],
         [aws_iam_role_policy.brainstore_redis_secret_access[0].policy, ["secretsmanager:GetSecretValue"]],
@@ -244,6 +245,18 @@ run "splits_statements_that_mix_module_created_and_caller_supplied_resources" {
       jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[0].Resource == ["arn:aws:s3:::bt-test-lambda-responses-*", "arn:aws:s3:::bt-test-lambda-responses-*/*"]
       && jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[1].Resource == ["arn:aws:s3:::existing-brainstore", "arn:aws:s3:::existing-brainstore/*"]
       && !contains(keys(jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[1]), "Condition")
+      && jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[3] == {
+        Sid      = "AllowListAttachments"
+        Effect   = "Allow"
+        Action   = "s3:ListBucket"
+        Resource = "arn:aws:s3:::existing-attachments"
+      }
+      && jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement[4] == {
+        Sid      = "AllowDeleteAttachments"
+        Effect   = "Allow"
+        Action   = "s3:DeleteObject"
+        Resource = "arn:aws:s3:::existing-attachments/*"
+      }
       && jsondecode(aws_iam_role_policy.brainstore_secrets_access[0].policy).Statement[0].Resource == [
         "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/DatabaseSecret-*",
         "arn:aws:secretsmanager:us-east-1:123456789012:secret:bt-test/FunctionToolsSecret-*",
@@ -255,7 +268,7 @@ run "splits_statements_that_mix_module_created_and_caller_supplied_resources" {
       && length(jsondecode(aws_iam_role_policy.brainstore_kms_policy[0].policy).Statement) == 2
       && jsondecode(aws_iam_role_policy.brainstore_kms_policy[0].policy).Statement[1].Resource == ["arn:aws:kms:us-east-1:123456789012:key/44444444-4444-4444-4444-444444444444"]
     )
-    error_message = "The Brainstore role must split an existing Brainstore bucket, license secret and bucket key from the module's resources."
+    error_message = "The Brainstore role must scope caller-provided buckets, the license secret and the bucket key separately from module-created resources."
   }
 
   # Gateway execution: only the license secret is the caller's.
@@ -428,6 +441,7 @@ run "keeps_exact_arns_in_the_managed_call" {
       && strcontains(aws_iam_role_policy.brainstore_secrets_access[0].policy, "bt-test/DatabaseSecret-AbCdEf")
       && strcontains(aws_iam_role_policy.brainstore_deployment_waiter[0].policy, "autoScalingGroupName/bt-test-brainstore-reader-123")
       && !strcontains(aws_iam_role_policy.api_ecs_task_execution_secrets[0].policy, "ResourceAliases")
+      && length(jsondecode(aws_iam_role_policy.brainstore_s3_access[0].policy).Statement) == 2
     )
     error_message = "A managed policy must keep its exact ARNs and carry no alias or account scope."
   }
@@ -440,7 +454,7 @@ run "keeps_exact_arns_in_the_managed_call" {
         [aws_iam_role_policy.gateway_task_execution_secrets[0].policy, ["secretsmanager:GetSecretValue", "kms:Decrypt"]],
         [aws_iam_role_policy.gateway_task_execution_redis_secret[0].policy, ["secretsmanager:GetSecretValue", "kms:Decrypt"]],
         [aws_iam_policy.api_handler[0].policy, ["elasticache:DescribeCacheClusters", "s3:AbortMultipartUpload", "s3:Get*", "s3:PutObject*", "s3:List*", "s3:DeleteObject*", "kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey", "sts:AssumeRole", "ssmmessages:CreateControlChannel", "ssmmessages:CreateDataChannel", "ssmmessages:OpenControlChannel", "ssmmessages:OpenDataChannel"]],
-        [aws_iam_role_policy.brainstore_s3_access[0].policy, ["s3:AbortMultipartUpload", "s3:Get*", "s3:PutObject*", "s3:List*", "s3:DeleteObject*", "s3:GetObject", "s3:ListBucket"]],
+        [aws_iam_role_policy.brainstore_s3_access[0].policy, ["s3:AbortMultipartUpload", "s3:Get*", "s3:PutObject*", "s3:List*", "s3:DeleteObject*", "s3:GetObject", "s3:ListBucket", "s3:DeleteObject"]],
         [aws_iam_role_policy.brainstore_secrets_access[0].policy, ["secretsmanager:GetSecretValue"]],
         [aws_iam_role_policy.brainstore_kms_policy[0].policy, ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"]],
         [aws_iam_role_policy.brainstore_redis_secret_access[0].policy, ["secretsmanager:GetSecretValue"]],

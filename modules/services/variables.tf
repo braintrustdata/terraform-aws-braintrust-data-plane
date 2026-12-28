@@ -200,6 +200,12 @@ variable "brainstore_default" {
 }
 
 
+variable "brainstore_pools_env_vars" {
+  type        = map(string)
+  description = "Pool cluster env vars for BillingCron. Empty unless dedicated compute is on."
+  default     = {}
+}
+
 variable "lambda_version_tag_override" {
   description = "Optional override for the lambda version tag. If not provided, will use locked versions from VERSIONS.json"
   type        = string

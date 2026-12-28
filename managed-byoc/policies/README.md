@@ -156,6 +156,12 @@ the managed prefix, in the registered account and Region. Schedule groups are
 managed under that prefix; the schedule ARN permits prefixed jobs in any group,
 including the default group. Both human roles can inspect those schedules.
 
+Deployment can also delete any schedule in a schedule group whose name starts
+with the managed prefix, whatever the schedule is named. AWS requires this
+permission to delete a schedule group, including an empty one. The grant is
+delete-only. It does not let Deployment create, read or update schedules by
+group name.
+
 Scheduler mutation and execution-role passing belong to Deployment only.
 `UpdateSchedule` can change targets, inputs and execution roles as well as timing
 and enabled state, so activated Diagnostics has Scheduler inspection only. It

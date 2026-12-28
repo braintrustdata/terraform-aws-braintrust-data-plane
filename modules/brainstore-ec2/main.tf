@@ -13,7 +13,7 @@ locals {
   has_automation_writer_nodes    = local.automation_writer_min_capacity > 0
   has_fast_reader_nodes          = var.fast_reader_instance_count > 0
   # The Datadog agent's DogStatsD listener owns 8125 when internal observability is on.
-  automation_writer_statsd_endpoint = "127.0.0.1:8135"
+  statsd_endpoint = "127.0.0.1:8135"
   # Extract bucket ID from ARN (format: arn:aws:s3:::bucket-name)
   brainstore_s3_bucket_id    = split(":::", var.brainstore_s3_bucket_arn)[1]
   lambda_responses_bucket_id = split(":::", var.lambda_responses_s3_bucket_arn)[1]
@@ -45,11 +45,21 @@ locals {
     BRAINSTORE_WRITER_LOOP_CONFIG = "include:automations"
     }, var.automation_writer_queue_autoscaling ? {
     BRAINSTORE_AUTOMATION_QUEUE_METRICS = "cloudwatch"
-    BRAINSTORE_STATSD_ENDPOINT          = local.automation_writer_statsd_endpoint
+    BRAINSTORE_STATSD_ENDPOINT          = local.statsd_endpoint
   } : {})
   brainstore_reader_writer_extra_env_vars = local.has_automation_writer_nodes && !local.has_writer_nodes ? merge(var.extra_env_vars, {
     BRAINSTORE_WRITER_LOOP_CONFIG = "exclude:automations"
   }) : var.extra_env_vars
+
+  # Strip :json-key:version-stage:version-id. An empty json key keeps the whole secret.
+  extra_secret_id_pattern = "^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+"
+  extra_secret_fetches = [for s in var.extra_secrets : {
+    name          = s.name
+    secret_id     = regex(local.extra_secret_id_pattern, s.valueFrom)
+    json_key      = try(split(":", trimprefix(s.valueFrom, regex(local.extra_secret_id_pattern, s.valueFrom)))[1], "")
+    version_stage = try(split(":", trimprefix(s.valueFrom, regex(local.extra_secret_id_pattern, s.valueFrom)))[2], "")
+    version_id    = try(split(":", trimprefix(s.valueFrom, regex(local.extra_secret_id_pattern, s.valueFrom)))[3], "")
+  }]
 }
 
 module "datadog_agent_telemetry" {
@@ -117,13 +127,14 @@ resource "aws_launch_template" "brainstore" {
     license_key_secret_version  = var.license_key_secret_version
     brainstore_version_override = var.version_override == null ? "" : var.version_override
     brainstore_release_version  = local.brainstore_release_version
-    cloudwatch_asg_metrics      = false
-    cloudwatch_statsd_address   = ""
+    cloudwatch_asg_metrics      = local.writer_scaling
+    cloudwatch_statsd_address   = local.writer_scaling ? local.statsd_endpoint : ""
     monitoring_telemetry        = var.monitoring_telemetry
     # Important note: if there are no dedicated writer nodes, this node serves as a read/writer node
     is_dedicated_reader_node                      = local.has_writer_nodes ? "true" : "false"
     is_dedicated_writer_node                      = "false"
-    extra_env_vars                                = merge(local.brainstore_default_env_vars, local.brainstore_reader_writer_extra_env_vars)
+    extra_env_vars                                = merge(local.brainstore_default_env_vars, local.brainstore_reader_writer_extra_env_vars, local.writer_metrics_env)
+    extra_secrets                                 = local.extra_secret_fetches
     internal_observability_api_key_secret_arn     = var.internal_observability_api_key_secret_arn
     internal_observability_api_key_secret_version = var.internal_observability_api_key_secret_version
     internal_observability_env_name               = var.internal_observability_env_name

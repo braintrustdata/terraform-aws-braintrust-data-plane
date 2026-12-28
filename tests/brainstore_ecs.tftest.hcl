@@ -171,6 +171,7 @@ run "datadog_agent_daemon" {
   }
 
   variables {
+    ecs_backlog_namespace                         = "Braintrust/bt-test/ECSReaders"
     monitoring_telemetry                          = "status"
     internal_observability_enabled                = true
     internal_observability_api_key_secret_arn     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:datadog"
@@ -199,10 +200,12 @@ run "datadog_agent_daemon" {
 
   assert {
     condition = (
+      aws_ecs_task_definition.brainstore.network_mode == "host" &&
+      { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_STATSD_ENDPOINT"] == "127.0.0.1:8135" &&
       { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_OTLP_HTTP_ENDPOINT"] == "http://localhost:4318" &&
       { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_OTLP_TELEMETRY"] == "metrics"
     )
-    error_message = "Readers must send only metrics to the host's Datadog agent."
+    error_message = "Readers must send metrics to Datadog and backlog to the host CloudWatch agent."
   }
 
   assert {
@@ -281,6 +284,92 @@ run "network_access" {
     )
     error_message = "The ALB and hosts must use the supplied VPC, private subnets, and shared Brainstore security group."
   }
+}
+
+run "awsvpc_network_mode" {
+  command = apply
+  module {
+    source = "./modules/brainstore-ecs"
+  }
+
+  variables {
+    network_mode = "awsvpc"
+  }
+
+  assert {
+    condition = (
+      aws_ecs_task_definition.brainstore.network_mode == "awsvpc" &&
+      one(aws_ecs_service.brainstore.placement_constraints).type == "distinctInstance" &&
+      toset(one(aws_ecs_service.brainstore.network_configuration).security_groups) == toset([aws_security_group.task[0].id, "sg-brainstore"]) &&
+      aws_lb_target_group.brainstore.target_type == "ip" &&
+      aws_lb_target_group.brainstore.name == "bt-test-bi-burst"
+    )
+    error_message = "With awsvpc, tasks must get their own security group, be placed one per host, and register by IP."
+  }
+
+  assert {
+    condition = (
+      aws_vpc_security_group_egress_rule.alb_egress_to_hosts.referenced_security_group_id == aws_security_group.task[0].id &&
+      aws_vpc_security_group_ingress_rule.host_ingress_from_alb.security_group_id == aws_security_group.task[0].id
+    )
+    error_message = "With awsvpc, the ALB must reach the task security group."
+  }
+}
+
+run "awsvpc_back_to_host" {
+  command = apply
+  module {
+    source = "./modules/brainstore-ecs"
+  }
+
+  # network_mode defaults to host.
+
+  assert {
+    condition = (
+      length(aws_security_group.task) == 0 &&
+      aws_ecs_task_definition.brainstore.network_mode == "host" &&
+      aws_lb_target_group.brainstore.target_type == "instance" &&
+      aws_vpc_security_group_egress_rule.alb_egress_to_hosts.referenced_security_group_id == aws_security_group.host.id &&
+      aws_vpc_security_group_ingress_rule.host_ingress_from_alb.security_group_id == aws_security_group.host.id
+    )
+    error_message = "Switching back to host must drop the task security group and point the ALB rules at the host group."
+  }
+}
+
+run "awsvpc_rejects_agent_otlp" {
+  command = plan
+  module {
+    source = "./modules/brainstore-ecs"
+  }
+
+  variables {
+    network_mode                                  = "awsvpc"
+    monitoring_telemetry                          = "status"
+    internal_observability_enabled                = true
+    internal_observability_api_key_secret_arn     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:datadog"
+    internal_observability_api_key_secret_version = "99999999-2222-3333-4444-555555555555"
+    internal_observability_env_name               = "test"
+  }
+
+  expect_failures = [
+    aws_ecs_task_definition.brainstore,
+  ]
+}
+
+run "awsvpc_rejects_backlog_reporting" {
+  command = plan
+  module {
+    source = "./modules/brainstore-ecs"
+  }
+
+  variables {
+    network_mode          = "awsvpc"
+    ecs_backlog_namespace = "Braintrust/bt-test/ECSReaders"
+  }
+
+  expect_failures = [
+    aws_ecs_task_definition.brainstore,
+  ]
 }
 
 run "rejects_secret_in_extra_env_vars" {

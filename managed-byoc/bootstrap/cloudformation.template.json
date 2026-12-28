@@ -984,6 +984,11 @@
               "Resource": "arn:aws:scheduler:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:schedule/*/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
             },
             {
+              "Action": "scheduler:DeleteSchedule",
+              "Effect": "Allow",
+              "Resource": "arn:aws:scheduler:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:schedule/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*"
+            },
+            {
               "Action": [
                 "scheduler:CreateScheduleGroup",
                 "scheduler:GetScheduleGroup",

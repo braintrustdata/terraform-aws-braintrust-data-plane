@@ -26,6 +26,13 @@ if [[ "$package_dir" == "$source_dir" ]]; then
     .diagnostics_activation_mode == "temporary-trust" and
     .default_deprovision_mode == "retain-data" and
     .allowed_deprovision_modes == ["retain-data"]' "$source_dir/contract.json" >/dev/null
+  # The consumable CloudFormation package must carry the group-delete fix too.
+  jq -e '
+    [.Resources.BraintrustDeploymentServicesPolicy.Properties.PolicyDocument.Statement[] |
+      select(.Action == "scheduler:DeleteSchedule")] == [{
+        "Action":"scheduler:DeleteSchedule", "Effect":"Allow",
+        "Resource":"arn:aws:scheduler:<REGION>:<ACCOUNT_ID>:schedule/<MANAGED_RESOURCE_PREFIX>*/*"
+      }]' "$source_dir/bootstrap/cloudformation.template.json" >/dev/null
   # Every exported file must be present, and every policy JSON must be pinned.
   diff -u <(jq -r '.export_files[]' "$source_dir/contract.json" | sort) \
     <(cd "$source_dir" && find . -type f | sed 's|^./||' | sort)
@@ -560,6 +567,13 @@ if [[ "$package_dir" == "$source_dir" ]]; then
       [.Statement[] | select(.Sid == "ManageManagedScheduleGroups" or .Sid == "InspectManagedScheduleGroups") |
         .Resource == "arn:aws:scheduler:us-east-1:111122223333:schedule-group/bt-a-*"] == [true]'
   done
+  # Deleting even an empty group authorizes DeleteSchedule against group/*.
+  # Keep that grant delete-only and bounded by the managed group prefix.
+  assert_policy deployment-services-policy.json '
+    [.Statement[] | select(.Sid == "DeleteManagedGroupSchedules") |
+      .Effect == "Allow" and .Action == "scheduler:DeleteSchedule" and
+      .Resource == "arn:aws:scheduler:us-east-1:111122223333:schedule/bt-a-*/*" and
+      (has("Condition") | not)] == [true]'
   assert_policy inspection-services-policy.json '
     [.Statement[].Action | if type == "array" then .[] else . end] |
     all(test("^(iam:List|scheduler:(Get|List)|oam:(Get|List))"))'
