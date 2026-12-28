@@ -514,7 +514,7 @@ variable "brainstore_extra_secrets" {
 }
 
 variable "ai_gateway_usage_signing_key" {
-  description = "Optional KMS key the gateway task role may sign usage credentials with."
+  description = "Legacy Gateway signing key retained for existing deployments."
   type = object({
     arn = string
   })

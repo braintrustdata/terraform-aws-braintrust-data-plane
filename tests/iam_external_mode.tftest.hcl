@@ -48,7 +48,7 @@ mock_provider "aws" {
     defaults = { arn = "arn:aws:iam::123456789012:role/mock" }
   }
   mock_resource "aws_kms_key" {
-    defaults = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-0000-0000-000000000000" }
+    defaults = { arn = "arn:aws:kms:us-east-1:123456789012:key/12345678-1234-4abc-8def-123456789012" }
   }
   mock_resource "aws_lambda_function" {
     defaults = {

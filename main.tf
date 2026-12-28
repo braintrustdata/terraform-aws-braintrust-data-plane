@@ -256,6 +256,13 @@ locals {
     "Loop Runtime" = module.loop_runtime_ecs[0].task_security_group_id
   } : {}
 
+  loop_runtime_uses_kms = local.create_loop_runtime && (local.loop_runtime_sandbox_ca_kms_key != null || var.loop_runtime_enable_execute_command)
+  main_vpc_kms_authorized_security_groups = var.create_vpc ? merge(
+    local.create_ai_gateway ? { Gateway = module.gateway_ecs[0].task_security_group_id } : {},
+    local.create_ecs_api && var.api_ecs_enable_execute_command ? { API = module.services_common.api_security_group_id } : {},
+    local.loop_runtime_uses_kms ? local.loop_runtime_authorized_security_groups : {},
+  ) : {}
+
   loop_runtime_version = (
     var.loop_runtime_version_override != null
     ? var.loop_runtime_version_override
@@ -322,6 +329,7 @@ module "main_vpc" {
   endpoint_authorized_security_groups = local.create_ecs_api ? {
     API = module.services_common.api_security_group_id
   } : {}
+  kms_endpoint_authorized_security_groups = local.main_vpc_kms_authorized_security_groups
 
   public_subnet_1_cidr                 = cidrsubnet(var.vpc_cidr, 3, 0)
   public_subnet_1_az                   = local.public_subnet_1_az
@@ -593,6 +601,41 @@ module "gateway_alb" {
   custom_tags                    = local.all_custom_tags
 }
 
+module "gateway_usage_signing" {
+  source = "./modules/gateway-usage-signing"
+  count  = local.create_ai_gateway ? 1 : 0
+
+  deployment_name  = var.deployment_name
+  gateway_role_arn = module.iam.gateway_task_role_arn
+  custom_tags      = local.all_custom_tags
+}
+
+data "aws_kms_public_key" "existing_gateway_usage" {
+  count  = local.create_ai_gateway && var.ai_gateway_usage_signing_key != null ? 1 : 0
+  key_id = var.ai_gateway_usage_signing_key.arn
+  region = split(":", var.ai_gateway_usage_signing_key.arn)[3]
+}
+
+locals {
+  gateway_usage_signer_names = toset([
+    "GATEWAY_USAGE_SIGNING_KEY_ARN",
+    "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN",
+    "GATEWAY_USAGE_SIGNING_GCP_KEY_VERSION",
+    "GATEWAY_USAGE_SIGNING_AZURE_KEY_ID",
+  ])
+  gateway_usage_has_env_signer = length(setintersection(local.gateway_usage_signer_names, concat(
+    [for name, value in var.ai_gateway_extra_env_vars : name if try(trimspace(value) != "", false)],
+    [for secret in var.ai_gateway_extra_secrets : secret.name],
+  ))) > 0
+  gateway_usage_signing_key = !local.create_ai_gateway || local.gateway_usage_has_env_signer ? null : coalesce(
+    var.ai_gateway_usage_signing_key, { arn = module.gateway_usage_signing[0].key_arn }
+  )
+  gateway_usage_public_keys = concat(
+    data.aws_kms_public_key.existing_gateway_usage[*].public_key,
+    module.gateway_usage_signing[*].public_key,
+  )
+}
+
 module "gateway_ecs" {
   source = "./modules/gateway-ecs"
   count  = local.create_ai_gateway ? 1 : 0
@@ -602,7 +645,7 @@ module "gateway_ecs" {
   task_execution_role_arn = module.iam.gateway_task_execution_role_arn
   task_role_arn           = module.iam.gateway_task_role_arn
   vpc_id                  = local.main_vpc_id
-  private_subnet_ids      = local.main_vpc_private_subnet_ids
+  private_subnet_ids      = var.create_vpc ? module.main_vpc[0].kms_client_private_subnet_ids : local.main_vpc_private_subnet_ids
   ecs_cluster_arn         = module.ecs[0].cluster_arn
   ecs_cluster_name        = module.ecs[0].cluster_name
   container_image = format(
@@ -644,7 +687,7 @@ module "gateway_ecs" {
   enable_execute_command                = var.ai_gateway_enable_execute_command
   org_name                              = var.braintrust_org_name
   allowed_org_ids                       = var.allowed_org_ids
-  usage_signing_key                     = var.ai_gateway_usage_signing_key
+  usage_signing_key                     = local.gateway_usage_signing_key
   braintrust_app_url                    = var.ai_gateway_braintrust_app_url
   braintrust_api_url                    = local.internal_api_url
   unsafe_url_request_mode               = var.unsafe_url_request_mode
@@ -760,7 +803,7 @@ module "loop_runtime_ecs" {
   diagnostics_transcript_log_group_name = var.diagnostics_transcript_log_group_name
   kms_key_arn                           = local.kms_key_arn
   vpc_id                                = local.main_vpc_id
-  private_subnet_ids                    = local.main_vpc_private_subnet_ids
+  private_subnet_ids                    = var.create_vpc && local.loop_runtime_uses_kms ? module.main_vpc[0].kms_client_private_subnet_ids : local.main_vpc_private_subnet_ids
   ecs_cluster_arn                       = module.ecs[0].cluster_arn
   ecs_cluster_name                      = module.ecs[0].cluster_name
 
@@ -966,7 +1009,8 @@ module "api_ecs" {
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
   } : {})
-  extra_secrets = var.braintrust_api_extra_secrets
+  extra_secrets             = var.braintrust_api_extra_secrets
+  gateway_usage_public_keys = local.gateway_usage_public_keys
 
   # Quarantine VPC
   use_quarantine_vpc = var.enable_quarantine_vpc

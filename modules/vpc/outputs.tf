@@ -28,6 +28,16 @@ output "private_subnet_3_id" {
   value       = aws_subnet.private_subnet_3.id
 }
 
+output "kms_client_private_subnet_ids" {
+  description = "Private subnet IDs for KMS clients, available after the KMS interface endpoint and its HTTPS ingress are ready."
+  value = [
+    aws_subnet.private_subnet_1.id,
+    aws_subnet.private_subnet_2.id,
+    aws_subnet.private_subnet_3.id,
+  ]
+  depends_on = [aws_vpc_endpoint.kms]
+}
+
 output "api_task_private_subnet_ids" {
   description = "Dedicated private subnet IDs for the ECS API task pools."
   value       = [for subnet in aws_subnet.api_task : subnet.id]

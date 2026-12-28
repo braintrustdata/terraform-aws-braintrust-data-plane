@@ -128,6 +128,7 @@ PROFILE_FILES = [
         "kms.tftest.hcl",
         [
             Profile("kms_key_policy", "kms"),
+            Profile("gateway_usage_signing_key_policy", "gateway-usage-signing"),
             Profile("loop_runtime_sandbox_ca_key_policy", "loop-runtime-sandbox-ca-key"),
         ],
     ),
@@ -155,6 +156,10 @@ PROFILE_FILES = [
     GenerationFile(
         "sandbox_service.tftest.hcl",
         [Profile("sandbox_service_cluster_and_installer", "sandbox-service")],
+    ),
+    GenerationFile(
+        "eks_gateway_signing.tftest.hcl",
+        [Profile("eks_gateway_usage_signing", "eks-gateway-signing")],
     ),
     GenerationFile(
         "brainstore_ecs.tftest.hcl",
@@ -245,6 +250,9 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "permissions_boundary_arn": BOUNDARY,
         "vpc_cidr": NO_POLICY,
     },
+    "gateway-usage-signing": {
+        "custom_tags": TAGS,
+    },
     "loop-runtime-sandbox-ca-key": {
         "custom_tags": TAGS,
     },
@@ -287,6 +295,7 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "custom_tags": TAGS,
         "enable_brainstore_ec2_ssm": "With create_ssm_vpc_endpoints, adds the SSM endpoints, which have no endpoint policy.",
         "endpoint_authorized_security_groups": NO_POLICY,
+        "kms_endpoint_authorized_security_groups": "Controls network access to the KMS endpoint and has no endpoint policy.",
         "manage_s3_public_access_block": NO_POLICY,
         "permissions_boundary_arn": BOUNDARY,
     },
@@ -411,6 +420,13 @@ SENTINELS = [
 # Sentinels that only one generation file uses. In the other files the same literal
 # would hide a value that shouldn't be there, instead of failing as a leftover.
 FILE_SENTINELS = {
+    "eks_gateway_signing.tftest.hcl": [
+        ("gateway-signing-sa", "${input:gateway_service_account_name}"),
+        (
+            f"{KEY}00000000-0000-4000-8000-000000000009",
+            "${binding:eks_gateway_signing.aws_kms_key.gateway_usage.arn}",
+        ),
+    ],
     "vpc.tftest.hcl": [
         ("210987654321", "${input:s3_vpc_endpoint_resource_account_id}"),
     ],
@@ -430,6 +446,9 @@ FILE_SENTINELS = {
         ("subnet-0123456789abcdef0", "${input:sandbox_service_private_subnet_1_id}"),
         ("subnet-0123456789abcdef1", "${input:sandbox_service_private_subnet_2_id}"),
         ("subnet-0123456789abcdef2", "${input:sandbox_service_private_subnet_3_id}"),
+    ],
+    "kms.tftest.hcl": [
+        ("manifest-iam.gateway_task", "${role:gateway_task}"),
     ],
     # Brainstore's ECS tasks and hosts use the shared Brainstore role, and the
     # Datadog key is staff-only observability.

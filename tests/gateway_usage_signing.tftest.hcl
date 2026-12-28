@@ -25,19 +25,15 @@ variables {
   brainstore_license_key_secret_version = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 }
 
-run "private_ingestion_does_not_enable_workload_signing" {
+run "gateway_requires_usage_signing" {
   command = plan
   module { source = "./modules/gateway-ecs" }
 
-  assert {
-    condition = alltrue([
-      for container in jsondecode(aws_ecs_task_definition.gateway.container_definitions) :
-      alltrue([for env in container.environment : !contains([
-        "GATEWAY_USAGE_SIGNING_KEY_ARN", "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN", "GATEWAY_USAGE_HOSTED_API_URLS"
-      ], env.name)]) if container.name == "gateway"
-    ])
-    error_message = "Private ingestion must not enable workload credentials by default."
+  variables {
+    usage_signing_key = { arn = "" }
   }
+
+  expect_failures = [var.usage_signing_key]
 }
 
 run "signed_usage_uses_the_private_callback_and_scoped_key" {
@@ -65,6 +61,51 @@ run "signed_usage_uses_the_private_callback_and_scoped_key" {
       ]) == value
     ])
     error_message = "Signed usage must target the same private API as Gateway callbacks."
+  }
+
+}
+
+run "empty_overrides_do_not_disable_signing" {
+  command = plan
+  module { source = "./modules/gateway-ecs" }
+
+  variables {
+    usage_signing_key = { arn = "managed" }
+    extra_env_vars = {
+      GATEWAY_USAGE_SIGNING_KEY_ARN       = ""
+      GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN = " "
+    }
+  }
+
+  assert {
+    condition = (
+      local.merged_env_vars.GATEWAY_USAGE_SIGNING_KEY_ARN == "managed" &&
+      local.merged_env_vars.GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN == "managed"
+    )
+    error_message = "Empty values must not shadow the automatic key."
+  }
+}
+
+run "keeps_signing_configuration_from_environment_and_secrets" {
+  command = plan
+  module { source = "./modules/gateway-ecs" }
+
+  variables {
+    extra_env_vars = { GATEWAY_USAGE_SIGNING_KEY_ARN = "existing-aws-key" }
+    extra_secrets = [{
+      name      = "GATEWAY_USAGE_LOCAL_SIGNING_KEY_ARN"
+      valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:existing-signer"
+    }]
+  }
+
+  assert {
+    condition = alltrue([
+      for container in jsondecode(aws_ecs_task_definition.gateway.container_definitions) : (
+        one([for env in container.environment : env.value if env.name == "GATEWAY_USAGE_SIGNING_KEY_ARN"]) == "existing-aws-key"
+        && contains(container.secrets, var.extra_secrets[0])
+      ) if container.name == "gateway"
+    ])
+    error_message = "Legacy runtime signer settings must continue to reach the Gateway."
   }
 }
 

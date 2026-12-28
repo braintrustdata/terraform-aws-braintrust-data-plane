@@ -872,6 +872,12 @@ variable "extra_secrets" {
   }
 }
 
+variable "gateway_usage_public_keys" {
+  description = "Public keys to trust alongside the configured verifier in every API pool."
+  type        = list(string)
+  default     = []
+}
+
 variable "brainstore_license_key_secret_arn" {
   type        = string
   description = "Secrets Manager secret ARN for the Brainstore license."

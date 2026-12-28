@@ -115,18 +115,25 @@ run "api_ecs_extra_env_and_secrets" {
 
   variables {
     extra_env_vars = {
-      GATEWAY_URL = "http://shared.example.com"
-      TEST_SHARED = "shared"
-      TEST_ROLE   = "shared"
+      GATEWAY_URL                      = "http://shared.example.com"
+      TEST_SHARED                      = "shared"
+      TEST_ROLE                        = "shared"
+      GATEWAY_USAGE_SIGNING_PUBLIC_KEY = "shared-public-key"
     }
     extra_env_vars_by_service = {
-      "braintrust-api"            = { TEST_ROLE = "foreground" }
-      "braintrust-api-ingest"     = { TEST_ROLE = "ingest", TEST_INGEST_ONLY = "ingest", GATEWAY_URL = "http://ingest.example.com" }
-      "braintrust-api-background" = { TEST_ROLE = "background" }
+      "braintrust-api" = { TEST_ROLE = "foreground" }
+      "braintrust-api-ingest" = {
+        TEST_ROLE                        = "ingest"
+        TEST_INGEST_ONLY                 = "ingest"
+        GATEWAY_URL                      = "http://ingest.example.com"
+        GATEWAY_USAGE_SIGNING_PUBLIC_KEY = "ingest-public-key"
+      }
+      "braintrust-api-background" = { TEST_ROLE = "background", GATEWAY_USAGE_SIGNING_PUBLIC_KEY = "" }
     }
     managed_env_vars = {
       GATEWAY_URL = "http://gateway.example.com"
     }
+    gateway_usage_public_keys = ["managed-public-key"]
     extra_secrets = [
       {
         name      = "LAUNCHDARKLY_SDK_KEY"
@@ -159,6 +166,43 @@ run "api_ecs_extra_env_and_secrets" {
       ))
     ])
     error_message = "Each API container must keep shared variables, apply its own overrides, preserve the managed GATEWAY_URL, and only set TEST_INGEST_ONLY on ingest."
+  }
+
+  assert {
+    condition = alltrue([
+      for expected, task in {
+        "shared-public-key,managed-public-key" = aws_ecs_task_definition.braintrust_api
+        "ingest-public-key,managed-public-key" = aws_ecs_task_definition.braintrust_api_ingest
+        "managed-public-key"                   = aws_ecs_task_definition.braintrust_api_background
+        } : one(flatten([
+          for container in jsondecode(task.container_definitions) : [
+            for env in container.environment : env.value if env.name == "GATEWAY_USAGE_SIGNING_PUBLIC_KEY"
+          ] if container.name == "api"
+      ])) == expected
+    ])
+    error_message = "Each API container must add the managed public key to its effective verifier list."
+  }
+}
+
+run "api_ecs_preserves_a_secret_backed_gateway_verifier" {
+  command = plan
+  module { source = "./modules/api-ecs" }
+
+  variables {
+    gateway_usage_public_keys = ["managed-public-key"]
+    extra_secrets = [{
+      name      = "GATEWAY_USAGE_SIGNING_PUBLIC_KEY"
+      valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:hosted-gateway-public-key:verifier::"
+    }]
+  }
+
+  assert {
+    condition = alltrue([
+      for task in [aws_ecs_task_definition.braintrust_api, aws_ecs_task_definition.braintrust_api_ingest, aws_ecs_task_definition.braintrust_api_background] :
+      contains(one([for c in jsondecode(task.container_definitions) : c.secrets if c.name == "api"]), var.extra_secrets[0]) &&
+      contains(one([for c in jsondecode(task.container_definitions) : c.entryPoint if c.name == "api"]), one(var.gateway_usage_public_keys))
+    ])
+    error_message = "Each API pool must load the existing verifier from its original secret and combine it with the managed key at startup."
   }
 }
 

@@ -378,9 +378,14 @@ variable "authorized_security_groups" {
 }
 
 variable "usage_signing_key" {
-  description = "Optional KMS key for signing Gateway usage credentials accepted by the receiving API."
+  description = "KMS key selected by the data plane for Gateway usage signing."
   type = object({
     arn = string
   })
   default = null
+
+  validation {
+    condition     = var.usage_signing_key == null || try(trimspace(var.usage_signing_key.arn) != "", false)
+    error_message = "Gateway usage signing requires a nonempty signing key ARN."
+  }
 }

@@ -17,6 +17,38 @@ variables {
   private_subnet_3_az   = "us-east-1c"
 }
 
+run "kms_endpoint_allows_only_gateway_https" {
+  command = plan
+
+  module {
+    source = "./modules/vpc"
+  }
+
+  variables {
+    kms_endpoint_authorized_security_groups = { Gateway = "sg-0123456789abcdef0" }
+  }
+
+  assert {
+    condition = (
+      aws_vpc_endpoint.kms[0].vpc_endpoint_type == "Interface" &&
+      aws_vpc_endpoint.kms[0].private_dns_enabled &&
+      aws_vpc_endpoint.kms[0].service_name == "com.amazonaws.us-east-1.kms" &&
+      toset(keys(aws_vpc_security_group_ingress_rule.kms_endpoint_https)) == toset(["Gateway"])
+    )
+    error_message = "The managed VPC must provide private KMS access scoped to the Gateway."
+  }
+
+  assert {
+    condition = (
+      aws_vpc_security_group_ingress_rule.kms_endpoint_https["Gateway"].referenced_security_group_id == "sg-0123456789abcdef0" &&
+      aws_vpc_security_group_ingress_rule.kms_endpoint_https["Gateway"].ip_protocol == "tcp" &&
+      aws_vpc_security_group_ingress_rule.kms_endpoint_https["Gateway"].from_port == 443 &&
+      aws_vpc_security_group_ingress_rule.kms_endpoint_https["Gateway"].to_port == 443
+    )
+    error_message = "The KMS endpoint must admit TCP port 443 from the Gateway task security group."
+  }
+}
+
 run "ssm_default_keeps_all_endpoints" {
   command = plan
 
@@ -32,6 +64,11 @@ run "ssm_default_keeps_all_endpoints" {
   assert {
     condition     = length(aws_vpc_endpoint.ec2_ssm_endpoint) == 3
     error_message = "SSM endpoints must respect both SSM enablement and endpoint opt-out."
+  }
+
+  assert {
+    condition     = length(aws_vpc_endpoint.kms) == 0 && length(aws_security_group.kms_endpoint) == 0
+    error_message = "A VPC without a Gateway caller must omit the KMS endpoint and its security group."
   }
 
   assert {

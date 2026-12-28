@@ -5,6 +5,9 @@ mock_provider "aws" {
   mock_data "aws_partition" {
     defaults = { partition = "aws" }
   }
+  mock_resource "aws_kms_key" {
+    defaults = { arn = "arn:aws:kms:us-east-1:123456789012:key/00000000-0000-4000-8000-000000000001" }
+  }
   mock_resource "aws_lb" {
     defaults = { arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/mock/1111111111111111" }
   }
@@ -71,6 +74,11 @@ override_module {
     private_subnet_2_id = "subnet-22222222222222222"
     private_subnet_3_id = "subnet-33333333333333333"
     public_subnet_1_id  = "subnet-77777777777777777"
+    kms_client_private_subnet_ids = [
+      "subnet-11111111111111111",
+      "subnet-22222222222222222",
+      "subnet-33333333333333333",
+    ]
   }
 }
 override_module {

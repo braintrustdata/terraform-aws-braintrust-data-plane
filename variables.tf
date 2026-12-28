@@ -872,7 +872,7 @@ variable "ai_gateway_alb_drop_invalid_header_fields" {
 }
 
 variable "ai_gateway_usage_signing_key" {
-  description = "Optional KMS signing key for Gateway usage credentials. The receiving API must trust its public key; null keeps organization-scoped private ingestion."
+  description = "Legacy deployments only. Terraform automatically provisions the Gateway usage signing key."
   type = object({
     arn = string
   })

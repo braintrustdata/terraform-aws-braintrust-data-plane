@@ -26,7 +26,7 @@ run "external_eks_plans" {
   command = plan
 
   assert {
-    condition     = length(module.gateway_ecs) == 0 && length(module.gateway_alb) == 0
+    condition     = length(module.gateway_ecs) == 0 && length(module.gateway_alb) == 0 && length(module.gateway_usage_signing) == 0
     error_message = "External EKS must leave gateway resources to Helm by default."
   }
 

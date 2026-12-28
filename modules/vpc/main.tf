@@ -338,6 +338,52 @@ resource "aws_vpc_endpoint" "secrets_manager" {
   }, local.common_tags)
 }
 
+resource "aws_security_group" "kms_endpoint" {
+  count = length(var.kms_endpoint_authorized_security_groups) == 0 ? 0 : 1
+
+  name        = "${var.deployment_name}-${var.vpc_name}-kms-endpoint"
+  description = "Allow HTTPS to the KMS interface endpoint"
+  vpc_id      = aws_vpc.vpc.id
+
+  tags = merge({
+    Name = "${var.deployment_name}-${var.vpc_name}-kms-endpoint"
+  }, local.common_tags)
+}
+
+resource "aws_vpc_security_group_ingress_rule" "kms_endpoint_https" {
+  for_each = var.kms_endpoint_authorized_security_groups
+
+  security_group_id            = aws_security_group.kms_endpoint[0].id
+  referenced_security_group_id = each.value
+  description                  = "HTTPS from ${each.key} to KMS"
+  ip_protocol                  = "tcp"
+  from_port                    = 443
+  to_port                      = 443
+  tags                         = local.common_tags
+}
+
+resource "aws_vpc_endpoint" "kms" {
+  count = length(aws_security_group.kms_endpoint)
+
+  vpc_id              = aws_vpc.vpc.id
+  service_name        = "com.amazonaws.${data.aws_region.current.region}.kms"
+  vpc_endpoint_type   = "Interface"
+  private_dns_enabled = true
+  security_group_ids  = [aws_security_group.kms_endpoint[0].id]
+  subnet_ids = [
+    aws_subnet.private_subnet_1.id,
+    aws_subnet.private_subnet_2.id,
+    aws_subnet.private_subnet_3.id,
+  ]
+
+  tags = merge({
+    Name = "${var.deployment_name}-${var.vpc_name}-kms-endpoint"
+  }, local.common_tags)
+
+  # Private DNS redirects regional KMS traffic as soon as the endpoint is ready.
+  depends_on = [aws_vpc_security_group_ingress_rule.kms_endpoint_https]
+}
+
 resource "aws_subnet" "sandbox_private_subnet_1" {
   count             = var.create_sandbox_subnets ? 1 : 0
   vpc_id            = aws_vpc.vpc.id

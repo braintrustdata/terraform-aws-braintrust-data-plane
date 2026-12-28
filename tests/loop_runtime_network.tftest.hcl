@@ -48,6 +48,13 @@ run "loop_private_endpoint" {
     condition     = module.loop_runtime_sandbox_ca_key.key != null
     error_message = "The opt-in must provision a dedicated wrapping key for Loop."
   }
+  assert {
+    condition = (
+      toset(keys(local.main_vpc_kms_authorized_security_groups)) == toset(["Gateway", "Loop Runtime"]) &&
+      local.main_vpc_kms_authorized_security_groups["Loop Runtime"] == "sg-0abcdef0123456789"
+    )
+    error_message = "A managed CA key must give Loop task security group access to the managed KMS endpoint alongside Gateway."
+  }
 }
 
 run "loop_with_existing_sandbox_vpc_dns_firewall" {
@@ -70,6 +77,33 @@ run "loop_with_private_gateway" {
   assert {
     condition     = length(module.loop_runtime_ecs) == 1 && module.loop_runtime_sandbox_ca_key.key == null
     error_message = "Enabling Loop by itself must leave managed CA key ownership unchanged."
+  }
+  assert {
+    condition     = toset(keys(local.main_vpc_kms_authorized_security_groups)) == toset(["Gateway"])
+    error_message = "The KMS endpoint must admit only Gateway when Loop has no CA key and ECS Exec is disabled."
+  }
+}
+
+run "loop_exec_uses_the_private_kms_endpoint_without_a_ca_key" {
+  command = plan
+
+  variables {
+    loop_runtime_enable_execute_command = true
+  }
+
+  override_resource {
+    target          = module.loop_runtime_ecs[0].aws_security_group.task
+    override_during = plan
+    values          = { id = "sg-0abcdef0123456789" }
+  }
+
+  assert {
+    condition = (
+      local.loop_runtime_sandbox_ca_kms_key == null &&
+      toset(keys(local.main_vpc_kms_authorized_security_groups)) == toset(["Gateway", "Loop Runtime"]) &&
+      local.main_vpc_kms_authorized_security_groups["Loop Runtime"] == "sg-0abcdef0123456789"
+    )
+    error_message = "Loop tasks with ECS Exec enabled must have a network path to decrypt their sessions even without a sandbox CA key."
   }
 }
 
@@ -103,6 +137,10 @@ run "retain_the_sandbox_ca_key_with_loop_disabled" {
     condition     = length(module.loop_runtime_ecs) == 0 && module.loop_runtime_sandbox_ca_key.key != null
     error_message = "A retained sandbox CA key must outlive the Loop service."
   }
+  assert {
+    condition     = toset(keys(local.main_vpc_kms_authorized_security_groups)) == toset(["Gateway"])
+    error_message = "The KMS endpoint must retain Gateway access when Loop is disabled."
+  }
 }
 
 run "use_a_caller_owned_sandbox_ca_key" {
@@ -117,6 +155,28 @@ run "use_a_caller_owned_sandbox_ca_key" {
   assert {
     condition     = local.loop_runtime_sandbox_ca_kms_key.arn == var.existing_loop_runtime_sandbox_ca_kms_key.arn
     error_message = "Loop must receive the caller-owned CA key."
+  }
+  assert {
+    condition     = toset(keys(local.main_vpc_kms_authorized_security_groups)) == toset(["Gateway", "Loop Runtime"])
+    error_message = "Loop must also have endpoint access with a caller-owned CA key in the managed VPC."
+  }
+}
+
+run "keep_kms_networking_caller_owned_in_an_existing_main_vpc" {
+  command = plan
+  variables {
+    create_vpc                               = false
+    existing_vpc_id                          = "vpc-0123456789abcdef0"
+    existing_private_subnet_1_id             = "subnet-11111111111111111"
+    existing_private_subnet_2_id             = "subnet-22222222222222222"
+    existing_private_subnet_3_id             = "subnet-33333333333333333"
+    existing_public_subnet_1_id              = "subnet-44444444444444444"
+    existing_loop_runtime_sandbox_ca_kms_key = { arn = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222" }
+  }
+
+  assert {
+    condition     = length(module.main_vpc) == 0 && length(local.main_vpc_kms_authorized_security_groups) == 0 && length(module.loop_runtime_ecs) == 1
+    error_message = "Loop with a caller-owned VPC and CA key must plan without a module-managed KMS endpoint."
   }
 }
 
