@@ -1,5 +1,19 @@
 mock_provider "aws" {
   source = "./tests/mocks/aws"
+
+  mock_data "aws_partition" {
+    defaults = {
+      partition = "aws"
+    }
+  }
+}
+mock_provider "http" {
+  mock_data "http" {
+    defaults = {
+      status_code   = 200
+      response_body = "lambda/BrainstorePoolDeployment/versions/a1b2c3d4e5f6.zip"
+    }
+  }
 }
 
 variables {
@@ -26,6 +40,14 @@ variables {
   service_token_secret_arn              = "arn:aws:secretsmanager:us-east-1:123456789012:secret:service-token-keyring"
   license_key_secret_arn                = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
   license_key_secret_version            = "11111111-2222-3333-4444-555555555555"
+  version_tag                           = "v2.24.0"
+  lambda_security_group_id              = "sg-api"
+  database_migration_id                 = "migration-1"
+  postgres_username                     = "postgres"
+  postgres_password                     = "secret"
+  postgres_host                         = "db.internal"
+  postgres_port                         = 5432
+  service_token_secret_key              = "service-token"
 }
 
 run "names_match_the_api_ts_contract" {
@@ -70,10 +92,15 @@ run "task_definitions_use_container_port_4000_and_no_plaintext_secrets" {
     source = "./modules/brainstore-pools"
   }
 
+  variables {
+    ecs_backlog_namespace = "Braintrust/bt-test/ECSReaders"
+  }
+
   assert {
     condition = alltrue([
       for task_definition in aws_ecs_task_definition.brainstore_reader :
       task_definition.network_mode == "host"
+      && { for e in jsondecode(task_definition.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_STATSD_ENDPOINT"] == "127.0.0.1:8135"
       && jsondecode(task_definition.container_definitions)[0].name == "brainstore"
       && jsondecode(task_definition.container_definitions)[0].portMappings == [{ containerPort = 4000, hostPort = 4000, protocol = "tcp" }]
     ])
@@ -194,6 +221,41 @@ run "pools_alb_defaults_to_no_pool_route" {
       && aws_vpc_security_group_ingress_rule.pools_alb_ingress_from_authorized_security_groups["API"].from_port == 4000
     )
     error_message = "Only the authorized security groups may reach the pools ALB on port 4000."
+  }
+}
+
+run "pool_lambdas_use_the_published_artifact_and_handlers" {
+  command = plan
+  module {
+    source = "./modules/brainstore-pools"
+  }
+
+  assert {
+    condition = (
+      aws_lambda_function.pool_sync.handler == "index.syncHandler"
+      && aws_lambda_function.pool_sync.timeout == 900
+      && aws_lambda_function.pool_sync.s3_key == "lambda/BrainstorePoolDeployment/versions/a1b2c3d4e5f6.zip"
+    )
+    error_message = "The pool sync must run index.syncHandler from the published artifact with a 900-second timeout, above the handler's 840-second wait."
+  }
+
+  assert {
+    condition = (
+      aws_lambda_function.pool_cron.handler == "index.cronHandler"
+      && aws_lambda_function.pool_cron.reserved_concurrent_executions == 1
+      && aws_cloudwatch_event_rule.pool_cron.schedule_expression == "rate(5 minutes)"
+    )
+    error_message = "The pool cron must run index.cronHandler every 5 minutes, one at a time."
+  }
+
+  assert {
+    condition = alltrue([
+      for variables in [aws_lambda_function.pool_sync.environment[0].variables, aws_lambda_function.pool_cron.environment[0].variables] :
+      variables["BRAINSTORE_ECS_CLUSTER_NAME"] == "bt-test-dedicated-pools"
+      && variables["BRAINSTORE_MANAGED_POOL_ECS_CLUSTERS"] == "bt-test-dedicated-pools"
+      && variables["BRAINSTORE_NEW_POOL_ECS_CLUSTER"] == "bt-test-dedicated-pools"
+    ])
+    error_message = "Pool Lambdas must name the pools cluster for all three cluster variables."
   }
 }
 

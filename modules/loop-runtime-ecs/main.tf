@@ -53,6 +53,7 @@ locals {
   # from var.sandbox_env_vars so this module stays sandbox-agnostic.
   core_env = merge(
     {
+      BRAINTRUST_LOOP_TRACKED_WAL_WRITES = "true"
       BRAINTRUST_LEGACY_IDS              = "true"
       LOOP_RUNTIME_HOST                  = "0.0.0.0"
       LOOP_RUNTIME_PORT                  = tostring(local.container_port)
@@ -527,6 +528,7 @@ resource "aws_ecs_service" "loop_runtime" {
   }
 
   depends_on = [
+    aws_iam_role_policy.brainstore_s3_access,
     terraform_data.loop_runtime_http_listener,
     aws_vpc_security_group_ingress_rule.task_ingress_from_authorized_security_groups,
   ]

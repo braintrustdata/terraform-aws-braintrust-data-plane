@@ -25,6 +25,12 @@ The parent ref is resolved in this order:
 2. The merge base of HEAD and --base-branch, or UPGRADE_BASE_BRANCH
    (default origin/main).
 
+The parent fixture takes each modules/*/VERSIONS.json from the working tree, so
+a service version bump isn't part of the parent comparison. The Braintrust bot
+pushes those bumps straight to main without touching the allow-list. The release
+fixture keeps its own versions, so tests/upgrade-allow-list.release.json still
+covers the image changes since the pinned release.
+
 Needs a full clone: shallow checkouts don't have the base commit or the tags.
 """
 
@@ -94,7 +100,7 @@ def pinned_release() -> str:
     return release
 
 
-def write_fixture(label: str, base_ref: str, directory: Path) -> None:
+def write_fixture(label: str, base_ref: str, directory: Path, working_tree_versions: bool = False) -> None:
     commit = git("rev-parse", "--verify", f"{base_ref}^{{commit}}").decode().strip()
     shutil.rmtree(directory, ignore_errors=True)
     directory.mkdir(parents=True)
@@ -103,6 +109,11 @@ def write_fixture(label: str, base_ref: str, directory: Path) -> None:
     )
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(directory, filter="data")
+    if working_tree_versions:
+        for versions in REPOSITORY_ROOT.glob("modules/*/VERSIONS.json"):
+            target = directory / versions.relative_to(REPOSITORY_ROOT)
+            if target.parent.is_dir():
+                shutil.copy2(versions, target)
     (directory / ".base-commit").write_text(f"{commit}\n")
     print(f"Upgrade {label} fixture: {base_ref} ({commit[:12]}) -> {directory.relative_to(REPOSITORY_ROOT)}")
 
@@ -115,7 +126,7 @@ def main() -> None:
     )
     arguments = parser.parse_args()
 
-    write_fixture("parent", resolve_base_ref(arguments.base_ref, arguments.base_branch), PARENT_FIXTURE_DIRECTORY)
+    write_fixture("parent", resolve_base_ref(arguments.base_ref, arguments.base_branch), PARENT_FIXTURE_DIRECTORY, working_tree_versions=True)
     write_fixture("release", pinned_release(), RELEASE_FIXTURE_DIRECTORY)
 
 

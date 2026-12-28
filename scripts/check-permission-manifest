@@ -177,6 +177,9 @@ NO_POLICY = "Shapes a resource that carries no policy: sizing, scaling, environm
 NOT_SET_BY_ROOT = "The root module never sets it, so customers can't change it."
 
 COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
+    "brainstore-ecs": {
+        "network_mode": NO_POLICY,
+    },
     "iam": {
         "create_iam": "False creates no policies. External mode has its own plan check.",
         "custom_tags": TAGS,
@@ -442,9 +445,11 @@ FILE_SENTINELS = {
         (f"{SECRET}burst-extra-AbCdEf", "${input:brainstore_burst_reader_extra_secret_arn}"),
         (f"{SECRET}datadog-api-key-AbCdEf", "${input:internal_observability_api_key_secret_arn}"),
     ],
-    # The pool hosts and reader tasks use the shared Brainstore role.
+    # The pool hosts and reader tasks use the shared Brainstore role, and the
+    # pool management policy goes on the shared API role.
     "brainstore_pools.tftest.hcl": [
         ("manifest-iam.brainstore", "${role:brainstore}"),
+        ("manifest-iam.api_handler", "${role:api_handler}"),
     ],
 }
 GENERIC_SENTINELS = [

@@ -354,18 +354,19 @@ locals {
         Resource = local.existing_brainstore_bucket_arns
       }],
       local.code_bundle_bucket_is_module_created ? [{
-        Sid       = "AllowReadCodeBundles"
+        Sid       = "AllowReadAndDeleteCodeBundles"
         Effect    = "Allow"
-        Action    = ["s3:GetObject", "s3:ListBucket"]
+        Action    = ["s3:GetObject", "s3:ListBucket", "s3:DeleteObject"]
         Resource  = local.code_bundle_bucket_arns
         Condition = local.bucket_account_condition
       }] : [],
       local.code_bundle_bucket_is_module_created ? [] : [{
-        Sid      = "AllowReadCallerCodeBundle"
+        Sid      = "AllowReadAndDeleteCallerCodeBundle"
         Effect   = "Allow"
-        Action   = ["s3:GetObject", "s3:ListBucket"]
+        Action   = ["s3:GetObject", "s3:ListBucket", "s3:DeleteObject"]
         Resource = local.existing_code_bundle_bucket_arns
       }],
+      local.brainstore_attachment_access_statements,
     )
   })
 
