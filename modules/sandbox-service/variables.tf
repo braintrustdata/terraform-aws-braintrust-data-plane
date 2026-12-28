@@ -41,12 +41,12 @@ variable "instance_types" {
 
 variable "checkpoint_bucket_id" {
   type        = string
-  description = "Deployment-owned bucket for filesystem checkpoints, kept when the fleet is disabled."
+  description = "Name of the module-created or caller-provided filesystem checkpoint bucket."
 }
 
 variable "checkpoint_bucket_arn" {
   type        = string
-  description = "ARN of the deployment-owned filesystem checkpoint bucket."
+  description = "ARN of the filesystem checkpoint bucket."
 }
 
 variable "checkpoint_bucket_kms_key_arn" {

@@ -71,9 +71,11 @@ run "private_cluster_and_safe_worker_release" {
       jsondecode(aws_lambda_invocation.release.input).chart_version == trimprefix(jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"], "v") &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.image == "public.ecr.aws/braintrust/sandbox-service:${jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"]}" &&
       output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime@${jsondecode(file("modules/sandbox-service/VERSIONS.json"))["codex-runtime"]}" &&
-      can(regex("@sha256:[0-9a-f]{64}$", jsondecode(aws_lambda_invocation.release.input).helm_values.prewarmTemplates[0].image))
+      can(regex("@sha256:[0-9a-f]{64}$", jsondecode(aws_lambda_invocation.release.input).helm_values.prewarmTemplates[0].image)) &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.checkpointStore == "s3://${var.checkpoint_bucket_id}/sandbox-filesystems" &&
+      !strcontains(aws_iam_role_policy.filesystems.policy, "kms:")
     )
-    error_message = "The chart, worker image and digest-pinned guest must all come from VERSIONS.json, and the chart from ECR Public."
+    error_message = "The chart, worker image and digest-pinned guest must all come from VERSIONS.json, and the chart from ECR Public. Checkpoints use s3://<bucket>/sandbox-filesystems, and an SSE-S3 bucket adds no KMS grant."
   }
   assert {
     condition = (
@@ -320,6 +322,25 @@ run "accepts_m8id_and_r8id_workers" {
   assert {
     condition     = aws_eks_node_group.workers.instance_types == tolist(["m8id.2xlarge", "m8id.4xlarge", "r8id.2xlarge"])
     error_message = "m8id and r8id sizes have local NVMe and nested virtualization, so the workers accept them."
+  }
+}
+
+run "checkpoint_kms_grant_uses_the_supplied_key" {
+  command = plan
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    checkpoint_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/checkpoint-key"
+  }
+  assert {
+    condition = (
+      strcontains(aws_iam_role_policy.filesystems.policy, "kms:Decrypt") &&
+      strcontains(aws_iam_role_policy.filesystems.policy, "kms:GenerateDataKey") &&
+      strcontains(aws_iam_role_policy.filesystems.policy, var.checkpoint_bucket_kms_key_arn) &&
+      strcontains(aws_iam_role_policy.filesystems.policy, "${var.checkpoint_bucket_arn}/sandbox-filesystems/*")
+    )
+    error_message = "A customer-managed checkpoint key must be the only KMS resource the worker role can use, and only for that bucket."
   }
 }
 

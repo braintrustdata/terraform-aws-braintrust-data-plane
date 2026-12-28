@@ -29,8 +29,24 @@ variable "create_brainstore_s3_bucket" {
 
 variable "create_sandbox_filesystems_bucket" {
   type        = bool
-  description = "Create the Sandbox Service checkpoint bucket. Only Sandbox Service uses it."
+  description = "Create the Sandbox Service checkpoint bucket. Only Sandbox Service uses it. Must be false when existing_sandbox_filesystems_bucket_arn is set."
   default     = false
+}
+
+variable "existing_sandbox_filesystems_bucket_arn" {
+  type        = string
+  description = "ARN of a checkpoint bucket this module has never managed. When set, create_sandbox_filesystems_bucket must be false. The module does not manage that bucket's encryption, ownership, policy, or lifecycle. The checkpoint URI stays s3://<bucket>/sandbox-filesystems."
+  default     = null
+
+  validation {
+    condition     = var.create_sandbox_filesystems_bucket ? var.existing_sandbox_filesystems_bucket_arn == null : true
+    error_message = "existing_sandbox_filesystems_bucket_arn must be null when this module creates the checkpoint bucket."
+  }
+
+  validation {
+    condition     = var.existing_sandbox_filesystems_bucket_arn == null ? true : can(regex("^arn:aws[a-zA-Z-]*:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.existing_sandbox_filesystems_bucket_arn))
+    error_message = "existing_sandbox_filesystems_bucket_arn must be a valid S3 bucket ARN of the form arn:aws:s3:::<bucket-name>."
+  }
 }
 
 variable "sandbox_checkpoint_retention_days" {
