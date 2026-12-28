@@ -8,6 +8,12 @@ variable "vpc_id" {
   description = "Main data-plane VPC, managed by the root module or supplied by the caller."
 }
 
+variable "manage_existing_subnet_network_acl" {
+  type        = bool
+  description = "Create and associate an ACL only for caller-supplied subnets delegated to this module."
+  default     = false
+}
+
 variable "private_subnet_ids" {
   type        = list(string)
   description = "Three distinct dedicated private subnets in the data-plane VPC."

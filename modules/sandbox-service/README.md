@@ -4,8 +4,10 @@ This module deploys a dedicated private EKS cluster for Firecracker workers in
 the main data-plane VPC. It requires three dedicated private subnets in distinct
 availability zones. The root VPC module creates these subnets for a managed VPC;
 callers using an existing VPC supply their own dedicated subnets. Application
-subnets are rejected. Existing subnet routes, ACLs and VPC DNS settings are left
-under the caller's control.
+subnets are rejected. The caller manages routes and VPC DNS settings in an existing VPC.
+The root enables ACL management for supplied subnets by default. Set
+`sandbox_service_manage_existing_subnet_network_acl = false` at the root to
+keep an external ACL. See [ACL ownership and teardown](../../README.md#sandbox-service-network-acls).
 
 Terraform owns the cluster, system node group, launch templates, security groups,
 IAM roles, Pod Identity associations, private DNS zone, installer Lambdas, TLS

@@ -23,9 +23,11 @@ module "braintrust-data-plane" {
   sandbox_service_operator_role_arn          = null
   sandbox_service_authorized_security_groups = {}
   # With create_vpc = false, supply three dedicated worker subnets.
-  sandbox_service_existing_private_subnet_1_id = null
-  sandbox_service_existing_private_subnet_2_id = null
-  sandbox_service_existing_private_subnet_3_id = null
+  # Set false when another stack manages their ACL associations.
+  sandbox_service_manage_existing_subnet_network_acl = true
+  sandbox_service_existing_private_subnet_1_id       = null
+  sandbox_service_existing_private_subnet_2_id       = null
+  sandbox_service_existing_private_subnet_3_id       = null
 
 
   # Optional Secrets Manager secrets containing the JSON keyrings for

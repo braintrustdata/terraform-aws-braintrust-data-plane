@@ -493,6 +493,7 @@ effect while `enable_loop_runtime` is false:
 | Input | Default | Job |
 | --- | --- | --- |
 | `create_sandbox_service` | `true` | Deploy the Firecracker fleet (EKS cluster, workers and installers) |
+| `sandbox_service_manage_existing_subnet_network_acl` | `true` | Manage the dedicated ACL on all three supplied sandbox subnets |
 | `enable_sandbox_service` | `true` | Run Loop's sandboxes on the fleet; requires `create_sandbox_service` |
 | `create_loop_runtime_microvm` | `false` | Create the Lambda MicroVM sandbox infrastructure; `false` requires `enable_sandbox_service` |
 
@@ -541,10 +542,30 @@ sandbox_service_existing_private_subnet_2_id = "subnet-0123456789abcdef1"
 sandbox_service_existing_private_subnet_3_id = "subnet-0123456789abcdef2"
 ```
 
-These must differ from the application subnets. The caller owns subnet routes,
-ACLs and DNS support, including private runtime connectivity and outbound HTTPS
-for images, AWS APIs and release artifacts. The module leaves these controls
-unchanged in existing VPCs.
+Use dedicated subnets separate from the application subnets. You manage routes,
+NAT or equivalent outbound connectivity, and VPC DNS support. Allow private
+runtime connectivity and outbound HTTPS for images, AWS APIs and release artifacts.
+
+<a id="sandbox-service-network-acls"></a>
+
+**Existing VPC upgrade.** The module now manages one dedicated network ACL
+for all three subnets by default, including when staging the fleet before cutover.
+The module replaces the default ACL association on each subnet after creating the
+rules. Review the traffic restrictions above before applying, even if you customized
+the VPC default ACL. Other subnets retain their existing associations.
+
+If any subnet already uses an external custom ACL, the module blocks attachment.
+To keep your own ACLs or associations managed by another Terraform stack, set
+`sandbox_service_manage_existing_subnet_network_acl = false` before upgrading.
+Your ACLs must permit the traffic described above. Security groups remain
+module-managed in either mode.
+
+To transfer ownership, first release all three associations to the VPC default ACL
+in the owning stack. Keep the subnets and routes intact. Review the default policy
+for the transition and run a fresh plan. After adoption, opting out or destroying
+the fleet returns the subnets to the VPC default ACL. Terraform does not restore
+a previous custom ACL. Switching only the active Loop backend retains the ACL
+while the fleet exists.
 
 The default workers use `c8id` instances with nested virtualization and local
 NVMe storage. EKS tries the configured types in order, and the default starts

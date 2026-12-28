@@ -128,7 +128,7 @@ resource "aws_eks_cluster" "sandbox" {
     }
   }
 
-  depends_on = [aws_iam_role_policy_attachment.cluster, aws_cloudwatch_log_group.cluster]
+  depends_on = [aws_iam_role_policy_attachment.cluster, aws_cloudwatch_log_group.cluster, aws_network_acl_association.sandbox]
 }
 
 resource "aws_route53_zone" "sandbox" {

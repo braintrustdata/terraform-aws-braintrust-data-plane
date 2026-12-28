@@ -715,7 +715,8 @@ module "sandbox_service" {
     var.sandbox_service_existing_private_subnet_2_id,
     var.sandbox_service_existing_private_subnet_3_id,
   ]
-  data_plane_subnet_ids = local.main_vpc_private_subnet_ids
+  manage_existing_subnet_network_acl = !var.create_vpc && var.sandbox_service_manage_existing_subnet_network_acl
+  data_plane_subnet_ids              = local.main_vpc_private_subnet_ids
   authorized_security_groups = merge(var.sandbox_service_authorized_security_groups, {
     "Loop Runtime" = module.loop_runtime_ecs[0].task_security_group_id
   })
