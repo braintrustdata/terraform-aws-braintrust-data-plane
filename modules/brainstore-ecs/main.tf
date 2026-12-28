@@ -8,6 +8,12 @@ locals {
   name = "${var.deployment_name}-brainstore-${var.fleet_name}"
   # ALB and target group names allow 32 characters.
   lb_name = "${var.deployment_name}-bs-${var.fleet_name}"
+  awsvpc  = var.network_mode == "awsvpc"
+  # Same length as lb_name, so it fits the 32 character limit as well.
+  target_group_name = local.awsvpc ? "${var.deployment_name}-bi-${var.fleet_name}" : local.lb_name
+  # The security group the ALB sends traffic to: the task ENIs with awsvpc, the
+  # hosts otherwise.
+  alb_target_security_group_id = local.awsvpc ? aws_security_group.task[0].id : aws_security_group.host.id
   # Not brainstore-reader-<pool>: Brainstore reads that service name as a pool.
   service_name = "brainstore-${var.fleet_name}-${var.role}"
   # e.g. BurstReader, as the EC2 fleets tag Reader, FastReader, and Writer.
@@ -143,10 +149,29 @@ resource "aws_ecs_task_definition" "brainstore" {
   family                   = local.name
   requires_compatibilities = ["EC2"]
   # Host networking, like the Brainstore EC2 readers: with an IMDS hop limit
-  # of 1, Brainstore still reads EC2 metadata and tags for its telemetry.
-  network_mode       = "host"
+  # of 1, Brainstore still reads EC2 metadata and tags for its telemetry. Or
+  # awsvpc, see var.network_mode.
+  network_mode       = var.network_mode
   execution_role_arn = aws_iam_role.task_execution.arn
   task_role_arn      = var.brainstore_iam_role_arn
+
+  lifecycle {
+    # The Datadog agent stays on host networking, so localhost in an awsvpc task
+    # is the task, not the agent. Pulse must carry every signal.
+    precondition {
+      condition = !local.awsvpc || !var.internal_observability_enabled || (
+        module.datadog_agent_telemetry.otlp_env_vars["BRAINSTORE_OTLP_HTTP_ENDPOINT"] == ""
+      )
+      error_message = "With network_mode = \"awsvpc\", readers can't reach the host Datadog agent. Set monitoring_telemetry so that Pulse sends every OTLP signal."
+    }
+
+    # The CloudWatch agent that receives the backlog StatsD metrics listens on
+    # the host loopback.
+    precondition {
+      condition     = !local.awsvpc || var.ecs_backlog_namespace == null
+      error_message = "With network_mode = \"awsvpc\", readers can't reach the host CloudWatch agent that reports ECS backlog. Use network_mode = \"host\" or turn off ECS backlog reporting."
+    }
+  }
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -166,11 +191,10 @@ resource "aws_ecs_task_definition" "brainstore" {
     command           = ["web", "--reader-only-mode"]
     memoryReservation = local.memory_reservation
 
-    portMappings = [{
+    portMappings = [merge({
       containerPort = local.container_port
-      hostPort      = local.container_port
       protocol      = "tcp"
-    }]
+    }, local.awsvpc ? {} : { hostPort = local.container_port })]
 
     mountPoints = [{
       sourceVolume  = "brainstore-cache"
@@ -211,8 +235,9 @@ resource "aws_ecs_task_definition" "brainstore" {
   }, local.common_tags)
 }
 
-# The static host port places one task per host. A deployment starts the new
-# tasks on new hosts before it stops the old ones.
+# The static host port places one task per host; with awsvpc, distinctInstance
+# does. A deployment starts the new tasks on new hosts before it stops the old
+# ones.
 resource "aws_ecs_service" "brainstore" {
   name                               = local.service_name
   cluster                            = var.ecs_cluster_arn
@@ -237,6 +262,25 @@ resource "aws_ecs_service" "brainstore" {
   capacity_provider_strategy {
     capacity_provider = aws_ecs_capacity_provider.host.name
     weight            = 1
+  }
+
+  dynamic "placement_constraints" {
+    for_each = local.awsvpc ? [1] : []
+    content {
+      type = "distinctInstance"
+    }
+  }
+
+  dynamic "network_configuration" {
+    for_each = local.awsvpc ? [1] : []
+    content {
+      subnets = var.private_subnet_ids
+      security_groups = [
+        aws_security_group.task[0].id,
+        var.brainstore_instance_security_group_id,
+      ]
+      assign_public_ip = false
+    }
   }
 
   load_balancer {
