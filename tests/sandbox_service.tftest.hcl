@@ -430,7 +430,8 @@ run "default_acl_allows_sandbox_associations" {
     condition = (
       length(aws_network_acl_association.sandbox) == 3 &&
       alltrue([for a in aws_network_acl_association.sandbox : a.network_acl_id == aws_network_acl.sandbox[0].id]) &&
-      aws_network_acl.sandbox[0].tags.BraintrustSandboxACL == var.deployment_name &&
+      length(terraform_data.initial_custom_acls[0].input) == 0 &&
+      aws_network_acl.sandbox[0].tags == tomap(merge(local.common_tags, { Name = "${var.deployment_name}-sandbox" })) &&
       length(aws_network_acl_rule.sandbox) == 35 &&
       aws_network_acl_rule.sandbox["in-101"].cidr_block == "10.0.31.0/26" &&
       aws_network_acl_rule.sandbox["in-201"].cidr_block == "10.0.1.0/24" &&
@@ -459,13 +460,13 @@ run "accepts_own_acl_on_replan" {
     target = data.aws_network_acls.custom[0]
     values = { ids = ["acl-0123456789abcdef0"] }
   }
-  override_data {
-    target = data.aws_network_acls.sandbox[0]
-    values = { ids = ["acl-0123456789abcdef0"] }
+  assert {
+    condition     = length(terraform_data.initial_custom_acls[0].input) == 0 && aws_network_acl.sandbox[0].id == "acl-0123456789abcdef0"
+    error_message = "A replan must retain the original snapshot and recognize the managed ACL by ID."
   }
 }
 
-run "matching_tag_cannot_authorize_another_acl" {
+run "reject_external_acl_after_adoption" {
   command = plan
   module {
     source = "./modules/sandbox-service"
@@ -477,11 +478,22 @@ run "matching_tag_cannot_authorize_another_acl" {
     target = data.aws_network_acls.custom[0]
     values = { ids = ["acl-external"] }
   }
+  expect_failures = [aws_network_acl.sandbox[0]]
+}
+
+run "reject_mixed_acl_ownership" {
+  command = plan
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    manage_existing_subnet_network_acl = true
+  }
   override_data {
-    target = data.aws_network_acls.sandbox[0]
+    target = data.aws_network_acls.custom[0]
     values = { ids = ["acl-external", "acl-0123456789abcdef0"] }
   }
-  expect_failures = [aws_network_acl_association.sandbox]
+  expect_failures = [aws_network_acl.sandbox[0]]
 }
 
 run "opt_out_releases_all_associations" {
@@ -495,6 +507,7 @@ run "opt_out_releases_all_associations" {
   assert {
     condition = (
       length(data.aws_network_acls.custom) == 0 &&
+      length(terraform_data.initial_custom_acls) == 0 &&
       length(aws_network_acl.sandbox) == 0 &&
       length(aws_network_acl_rule.sandbox) == 0 &&
       length(aws_network_acl_association.sandbox) == 0

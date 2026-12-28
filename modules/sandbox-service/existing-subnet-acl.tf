@@ -18,17 +18,22 @@ data "aws_network_acls" "custom" {
   }
 }
 
-# The new ACL ID is unknown on the first plan. A deployment-specific tag
-# permits an early conflict check. Only the exact resource ID authorizes reuse.
-data "aws_network_acls" "sandbox" {
-  count  = var.manage_existing_subnet_network_acl ? 1 : 0
-  vpc_id = var.vpc_id
-  tags   = { BraintrustSandboxACL = var.deployment_name }
+# The ACL ID is unknown on the first plan. Remember which custom ACLs
+# predate adoption, so subsequent plans can distinguish our own association.
+resource "terraform_data" "initial_custom_acls" {
+  count = var.manage_existing_subnet_network_acl ? 1 : 0
+  input = sort(data.aws_network_acls.custom[0].ids)
+
+  lifecycle {
+    ignore_changes = [input]
+  }
 }
 
 locals {
-  unrecognized_acl_ids = var.manage_existing_subnet_network_acl ? setsubtract(
-    data.aws_network_acls.custom[0].ids, data.aws_network_acls.sandbox[0].ids
+  # A deferred subnet lookup can leave the snapshot in state after a failed
+  # apply. Allow a retry once the original associations have been released.
+  preexisting_acl_ids = var.manage_existing_subnet_network_acl ? setintersection(
+    terraform_data.initial_custom_acls[0].input, data.aws_network_acls.custom[0].ids
   ) : toset([])
 
   acl_resolution = <<-EOT
@@ -41,23 +46,32 @@ locals {
 resource "aws_network_acl" "sandbox" {
   count  = var.manage_existing_subnet_network_acl ? 1 : 0
   vpc_id = var.vpc_id
-  tags = merge(local.common_tags, {
-    Name                 = "${var.deployment_name}-sandbox"
-    BraintrustSandboxACL = var.deployment_name
-  })
+  tags   = merge(local.common_tags, { Name = "${var.deployment_name}-sandbox" })
 
   lifecycle {
     precondition {
-      condition     = length(local.unrecognized_acl_ids) == 0
+      condition     = length(local.preexisting_acl_ids) == 0
       error_message = <<-EOT
-        Sandbox Service manages the network ACL for all three supplied subnets by default. At least one subnet uses a custom ACL that this deployment does not recognize (${join(", ", sort(tolist(local.unrecognized_acl_ids)))}). The module has blocked all three associations to avoid replacing your network policy.
+        Sandbox Service cannot take over the three supplied subnets. One or more already use a custom network ACL (${join(", ", sort(tolist(local.preexisting_acl_ids)))}). All three must use the VPC default ACL before initial adoption.
 
         ${local.acl_resolution}
       EOT
     }
+
     precondition {
       condition     = local.sandbox_subnets_in_distinct_azs
       error_message = "Sandbox Service requires three private subnets in distinct availability zones."
+    }
+
+    # Recheck live associations against the resource ID on every plan, before
+    # any dependent rules or associations can change.
+    postcondition {
+      condition     = alltrue([for id in data.aws_network_acls.custom[0].ids : id == self.id])
+      error_message = <<-EOT
+        Sandbox Service blocked subnet association changes. The following custom network ACLs differ from this deployment's ACL (${self.id}): ${join(", ", sort([for id in data.aws_network_acls.custom[0].ids : id if id != self.id]))}.
+
+        ${local.acl_resolution}
+      EOT
     }
   }
 }
@@ -109,27 +123,10 @@ resource "aws_network_acl_rule" "sandbox" {
   to_port        = each.value.ports == null ? null : each.value.ports[1]
 }
 
-locals {
-  conflicting_acl_ids = var.manage_existing_subnet_network_acl ? [
-    for id in data.aws_network_acls.custom[0].ids : id if id != aws_network_acl.sandbox[0].id
-  ] : []
-}
-
 resource "aws_network_acl_association" "sandbox" {
   for_each       = var.manage_existing_subnet_network_acl ? data.aws_subnet.private : {}
   network_acl_id = aws_network_acl.sandbox[0].id
   subnet_id      = each.value.id
-
-  lifecycle {
-    precondition {
-      condition     = length(local.conflicting_acl_ids) == 0
-      error_message = <<-EOT
-        Sandbox Service blocked all three subnet associations. At least one subnet uses a custom network ACL (${join(", ", sort(local.conflicting_acl_ids))}) whose ID differs from this deployment's ACL (${aws_network_acl.sandbox[0].id}). Matching tags alone do not establish ownership.
-
-        ${local.acl_resolution}
-      EOT
-    }
-  }
 
   # Populate the deny-by-default ACL before switching any live subnet.
   depends_on = [aws_network_acl_rule.sandbox]
