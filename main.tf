@@ -269,6 +269,21 @@ locals {
   ) : ""
 
   loop_runtime_ai_proxy_url = local.create_ai_gateway ? "${module.gateway_ecs[0].gateway_url}/v1/proxy" : null
+  loop_runtime_env_vars = merge(
+    var.enable_private_dataplane && local.api_url != null ? {
+      BRAINTRUST_PUBLIC_API_URL = local.api_url
+    } : {},
+    # Existing registrations can use the CloudFront distribution URL.
+    local.create_ingress && var.custom_domain != null && !contains(keys(var.loop_runtime_extra_env_vars), "BRAINTRUST_PUBLIC_API_URL") ? {
+      BRAINTRUST_PUBLIC_API_URL           = "https://${var.custom_domain}"
+      LOOP_RUNTIME_ADDITIONAL_ORG_API_URL = local.api_url
+    } : {},
+    var.loop_runtime_extra_env_vars,
+    var.enable_private_dataplane ? {
+      BRAINTRUST_API_URL        = local.internal_api_url
+      LOOP_RUNTIME_AI_PROXY_URL = local.loop_runtime_ai_proxy_url
+    } : {},
+  )
 
   # Only wire per-deployment backend URLs into Lambdas that call them. Do not
   # merge GATEWAY_URL into MigrateDatabaseFunction or crons — that changes their
@@ -846,11 +861,8 @@ module "loop_runtime_ecs" {
 
   org_name        = var.braintrust_org_name
   allowed_org_ids = var.allowed_org_ids
-  extra_env_vars = merge(var.loop_runtime_extra_env_vars, var.enable_private_dataplane ? {
-    BRAINTRUST_API_URL        = local.internal_api_url
-    LOOP_RUNTIME_AI_PROXY_URL = local.loop_runtime_ai_proxy_url
-  } : {})
-  extra_secrets = var.loop_runtime_extra_secrets
+  extra_env_vars  = local.loop_runtime_env_vars
+  extra_secrets   = var.loop_runtime_extra_secrets
 
   internal_observability_enabled                = local.create_internal_observability_secret
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn

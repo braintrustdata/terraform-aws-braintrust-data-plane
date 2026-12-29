@@ -50,6 +50,49 @@ run "loop_private_endpoint" {
   }
 }
 
+run "loop_uses_the_custom_domain_and_accepts_the_distribution_url" {
+  command = plan
+
+  variables {
+    custom_domain          = "api.example.com"
+    custom_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/12345678-abcd-4321-abcd-1234567890ab"
+  }
+
+  override_resource {
+    target          = module.ingress[0].aws_cloudfront_distribution.dataplane
+    override_during = plan
+    values          = { domain_name = "d1234.cloudfront.net" }
+  }
+
+  assert {
+    condition = (
+      local.loop_runtime_env_vars.BRAINTRUST_PUBLIC_API_URL == "https://api.example.com" &&
+      local.loop_runtime_env_vars.LOOP_RUNTIME_ADDITIONAL_ORG_API_URL == "https://d1234.cloudfront.net"
+    )
+    error_message = "Loop must use the custom API domain while accepting the original distribution URL."
+  }
+}
+
+run "loop_keeps_an_explicit_public_api_url" {
+  command = plan
+
+  variables {
+    custom_domain          = "api.example.com"
+    custom_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/12345678-abcd-4321-abcd-1234567890ab"
+    loop_runtime_extra_env_vars = {
+      BRAINTRUST_PUBLIC_API_URL = "https://api-override.example.com"
+    }
+  }
+
+  assert {
+    condition = (
+      local.loop_runtime_env_vars.BRAINTRUST_PUBLIC_API_URL == "https://api-override.example.com" &&
+      !contains(keys(local.loop_runtime_env_vars), "LOOP_RUNTIME_ADDITIONAL_ORG_API_URL")
+    )
+    error_message = "An explicit public URL must retain the caller's control over which URLs Loop serves."
+  }
+}
+
 run "loop_with_existing_sandbox_vpc_dns_firewall" {
   command = plan
   variables {

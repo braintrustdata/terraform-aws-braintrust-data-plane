@@ -126,6 +126,14 @@ run "private_callbacks_use_internal_api_and_gateway_urls" {
   }
 
   assert {
+    condition = (
+      local.loop_runtime_env_vars.BRAINTRUST_API_URL == "http://internal-api.us-east-1.elb.amazonaws.com:8000" &&
+      local.loop_runtime_env_vars.BRAINTRUST_PUBLIC_API_URL == "https://api.example.internal"
+    )
+    error_message = "Loop must keep the internal callback URL and use the client hostname for the public API URL."
+  }
+
+  assert {
     condition     = local.loop_runtime_ai_proxy_url == "http://internal-gateway.us-east-1.elb.amazonaws.com/v1/proxy"
     error_message = "Loop must use the private gateway instead of CloudFront."
   }
