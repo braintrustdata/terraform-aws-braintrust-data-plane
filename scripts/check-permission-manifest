@@ -263,6 +263,7 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "internal_observability_enabled": OBSERVABILITY,
         "internal_observability_env_name": OBSERVABILITY,
         "log_retention_days": NO_POLICY,
+        "manage_existing_subnet_network_acl": NO_POLICY,
         "monitoring_telemetry": NO_POLICY,
         "permissions_boundary_arn": BOUNDARY,
     },
