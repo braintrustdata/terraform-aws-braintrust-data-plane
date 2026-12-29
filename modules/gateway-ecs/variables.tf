@@ -194,6 +194,12 @@ variable "internal_observability_trace_disabled_plugins" {
   default     = ""
 }
 
+variable "monitoring_telemetry" {
+  type        = string
+  description = "Telemetry to send to Braintrust's control plane. With internal observability on, logs go to Pulse instead of the Datadog agent when this includes logs."
+  default     = ""
+}
+
 variable "extra_env_vars" {
   type        = map(string)
   description = "Extra non-secret environment variables to inject into the gateway container. Use extra_secrets for Secrets Manager ARNs."

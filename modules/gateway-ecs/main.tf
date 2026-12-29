@@ -12,6 +12,9 @@ locals {
   container_name        = "gateway"
   container_port        = 8080
   observability_enabled = var.internal_observability_enabled
+  # With the Datadog agent, metrics stay on the agent and logs go to Pulse when
+  # monitoring_telemetry includes them.
+  pulse_logs = contains([for signal in split(",", lower(var.monitoring_telemetry)) : trimspace(signal)], "logs")
   # Pin the secret version in valueFrom so rotating the key revises the task definition and rolls the service.
   # Format: arn:...:secret:name:json-key:version-stage:version-id
   # Empty json-key = full secret string; empty stage pins by version-id only.
@@ -62,6 +65,9 @@ locals {
     local.observability_enabled ? {
       DD_ENV     = var.internal_observability_env_name
       DD_VERSION = local.gateway_version_tag
+    } : {},
+    local.observability_enabled && local.pulse_logs ? {
+      OTLP_HTTP_LOGS_TRACES_ENDPOINT = "https://pulse.braintrust.dev/otel"
     } : {},
     local.observability_enabled && trimspace(var.internal_observability_trace_disabled_plugins) != "" ? {
       DD_TRACE_DISABLED_PLUGINS = var.internal_observability_trace_disabled_plugins

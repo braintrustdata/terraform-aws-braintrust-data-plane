@@ -664,6 +664,7 @@ module "gateway_ecs" {
   internal_observability_env_name               = var.internal_observability_env_name
   internal_observability_region                 = var.internal_observability_region
   internal_observability_trace_disabled_plugins = var.internal_observability_trace_disabled_plugins
+  monitoring_telemetry                          = var.monitoring_telemetry
 }
 
 module "loop_runtime_alb" {
