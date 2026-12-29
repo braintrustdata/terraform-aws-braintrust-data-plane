@@ -719,6 +719,13 @@ variable "internal_observability_enabled" {
   default     = false
 }
 
+variable "internal_observability_agent_enabled" {
+  type        = bool
+  description = "Whether to include the Datadog Agent sidecar when internal observability is enabled."
+  default     = true
+  nullable    = false
+}
+
 variable "internal_observability_region" {
   type        = string
   description = "Datadog region suffix (e.g. us5) used to build DD_SITE."

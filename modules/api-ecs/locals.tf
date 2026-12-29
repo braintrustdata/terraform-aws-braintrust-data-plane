@@ -166,19 +166,6 @@ locals {
     } : {})
   }
 
-  api_container_depends_on = [
-    for dep in [
-      {
-        containerName = "log-router"
-        condition     = "START"
-      },
-      {
-        containerName = "datadog-agent"
-        condition     = "START"
-      }
-    ] : dep if local.observability_enabled
-  ]
-
   api_container_base = {
     name      = "api"
     image     = "${var.container_image_repository}:${local.api_version_tag}"
@@ -365,7 +352,7 @@ locals {
             timeout     = 5
           }
         }
-      ] : sidecar if local.observability_enabled
+      ] : sidecar if local.observability_enabled && (sidecar.name != "datadog-agent" || var.internal_observability_agent_enabled)
     ]
   }
 
@@ -373,7 +360,12 @@ locals {
     for service_name in local.api_service_names :
     service_name => jsonencode(concat([
       merge(local.api_container_base, {
-        dependsOn        = local.api_container_depends_on
+        dependsOn = [
+          for sidecar in local.observability_sidecars[service_name] : {
+            containerName = sidecar.name
+            condition     = "START"
+          }
+        ]
         logConfiguration = local.api_log_configurations[service_name]
         environment = [
           for key in sort(keys(local.api_service_env_vars[service_name])) : {
