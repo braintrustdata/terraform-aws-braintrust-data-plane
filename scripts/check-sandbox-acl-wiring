@@ -1,0 +1,74 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
+"""Inspect mocked root plans because Terraform assertions cannot read child resources."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+TEST_FILE = "tests/sandbox_service_network.tftest.hcl"
+EXPECTED_SUBNETS = {
+    "service_in_existing_vpc": ["subnet-worker-one", "subnet-worker-two", "subnet-worker-three"],
+    "existing_vpc_can_retain_external_acl": [],
+}
+
+
+def check_plan(run, plan):
+    resources = [
+        resource for resource in plan["resource_changes"]
+        if resource.get("module_address") == "module.sandbox_service[0]"
+        and resource["change"]["actions"] == ["create"]
+    ]
+    if not any(resource["type"] == "aws_eks_cluster" for resource in resources):
+        yield f"{run}: expected a Sandbox Service cluster even when ACL management is disabled."
+
+    expected = EXPECTED_SUBNETS[run]
+    acl_count = sum(resource["type"] == "aws_network_acl" for resource in resources)
+    expected_count = 1 if expected else 0
+    if acl_count != expected_count:
+        yield f"{run}: expected {expected_count} sandbox ACLs, got {acl_count}. Check the root ACL flag in main.tf."
+
+    subnets = [
+        resource["change"]["after"].get("subnet_id")
+        for resource in resources if resource["type"] == "aws_network_acl_association"
+    ]
+    if len(subnets) != len(expected) or set(subnets) != set(expected):
+        yield f"{run}: expected sandbox ACL associations for {expected}, got {subnets}."
+
+
+def main():
+    errors = []
+    diagnostics = []
+    seen = set()
+    # Stream the verbose output so we keep only one plan in memory at a time.
+    with subprocess.Popen(
+        ["terraform", "test", f"-filter={TEST_FILE}", "-json", "-verbose"],
+        cwd=Path(__file__).resolve().parent.parent,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as process:
+        for line in process.stdout:
+            message = json.loads(line)
+            run = message.get("@testrun")
+            if message.get("@level") == "error":
+                diagnostics.append(message["@message"])
+            if message["type"] == "test_plan" and run in EXPECTED_SUBNETS:
+                seen.add(run)
+                errors.extend(check_plan(run, message["test_plan"]))
+    if process.returncode:
+        # Negative tests also emit diagnostics for expected validation failures.
+        errors.extend(diagnostics)
+        errors.append(f"terraform test exited with {process.returncode}.")
+    for run in EXPECTED_SUBNETS.keys() - seen:
+        errors.append(f"Missing root plan for {run}.")
+    if errors:
+        sys.exit("\n".join(errors))
+    print("Sandbox Service root plans passed the default and opt-out ACL checks.")
+
+
+if __name__ == "__main__":
+    main()
