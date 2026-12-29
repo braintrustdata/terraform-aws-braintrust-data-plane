@@ -2819,6 +2819,13 @@ variable "internal_observability_api_key" {
   sensitive   = true
 }
 
+variable "internal_observability_api_ecs_agent_enabled" {
+  type        = bool
+  description = "Whether API ECS tasks with internal observability run the Datadog Agent sidecar."
+  default     = true
+  nullable    = false
+}
+
 variable "internal_observability_env_name" {
   type        = string
   description = "Support for internal observability agent. Do not set this unless instructed by support."

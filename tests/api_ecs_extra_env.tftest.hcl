@@ -162,6 +162,92 @@ run "api_ecs_extra_env_and_secrets" {
   }
 }
 
+run "api_ecs_without_internal_observability_uses_awslogs" {
+  command = plan
+
+  module {
+    source = "./modules/api-ecs"
+  }
+
+  assert {
+    condition = alltrue([
+      for task in [aws_ecs_task_definition.braintrust_api, aws_ecs_task_definition.braintrust_api_ingest, aws_ecs_task_definition.braintrust_api_background] :
+      length(jsondecode(task.container_definitions)) == 1 &&
+      alltrue([
+        for container in jsondecode(task.container_definitions) :
+        container.name == "api" && container.logConfiguration.logDriver == "awslogs" && length(container.dependsOn) == 0
+      ])
+    ])
+    error_message = "With internal observability off, each API task must use awslogs and run only the API container without startup dependencies."
+  }
+}
+
+run "api_ecs_internal_observability_starts_both_sidecars_by_default" {
+  command = plan
+
+  module {
+    source = "./modules/api-ecs"
+  }
+
+  variables {
+    internal_observability_enabled                = true
+    internal_observability_api_key_secret_arn     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:observability"
+    internal_observability_api_key_secret_version = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+  }
+
+  assert {
+    condition = alltrue([
+      for task in [aws_ecs_task_definition.braintrust_api, aws_ecs_task_definition.braintrust_api_ingest, aws_ecs_task_definition.braintrust_api_background] :
+      toset([for container in jsondecode(task.container_definitions) : container.name]) == toset(["api", "log-router", "datadog-agent"]) &&
+      alltrue([
+        for container in jsondecode(task.container_definitions) :
+        container.logConfiguration.logDriver == "awsfirelens" &&
+        tomap({ for dependency in container.dependsOn : dependency.containerName => dependency.condition }) == tomap({
+          log-router    = "START"
+          datadog-agent = "START"
+        })
+        if container.name == "api"
+      ])
+    ])
+    error_message = "With internal observability enabled, API tasks must use FireLens and wait for both sidecars to start by default."
+  }
+}
+
+run "api_ecs_retains_firelens_without_datadog_agent" {
+  command = plan
+
+  module {
+    source = "./modules/api-ecs"
+  }
+
+  variables {
+    internal_observability_enabled                = true
+    internal_observability_agent_enabled          = false
+    internal_observability_api_key_secret_arn     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:observability"
+    internal_observability_api_key_secret_version = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+  }
+
+  assert {
+    condition = alltrue([
+      for task in [aws_ecs_task_definition.braintrust_api, aws_ecs_task_definition.braintrust_api_ingest, aws_ecs_task_definition.braintrust_api_background] :
+      toset([for container in jsondecode(task.container_definitions) : container.name]) == toset(["api", "log-router"])
+    ])
+    error_message = "Each API task must omit the Agent and retain its log router."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for task in [aws_ecs_task_definition.braintrust_api, aws_ecs_task_definition.braintrust_api_ingest, aws_ecs_task_definition.braintrust_api_background] : [
+        for container in jsondecode(task.container_definitions) :
+        container.logConfiguration.logDriver == "awsfirelens" &&
+        toset([for dependency in container.dependsOn : dependency.containerName]) == toset(["log-router"])
+        if container.name == "api"
+      ]
+    ]))
+    error_message = "API containers must forward logs through FireLens and wait only for the log router."
+  }
+}
+
 run "api_ecs_rejects_secret_in_service_env" {
   command = plan
 
