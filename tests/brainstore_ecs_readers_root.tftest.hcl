@@ -48,9 +48,30 @@ run "ecs_readers_on_with_burst_readers" {
     error_message = "The enable flags must create the ECS reader and fast reader fleets."
   }
 
+  # The reader URLs come from the ALB DNS names, which a plan can't know yet.
+  override_resource {
+    target          = module.brainstore_ecs_readers[0].aws_lb.brainstore
+    override_during = plan
+    values = {
+      dns_name = "reader.internal"
+      arn      = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/bt-test-bs-reader/1111111111111111"
+    }
+  }
+  override_resource {
+    target          = module.brainstore_ecs_fast_readers[0].aws_lb.brainstore
+    override_during = plan
+    values = {
+      dns_name = "fast.internal"
+      arn      = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/bt-test-bs-fast/2222222222222222"
+    }
+  }
+
   assert {
-    condition     = keys(local.brainstore_ecs_reader_api_env_vars) == tolist(["BRAINSTORE_ECS_FAST_READER_URL", "BRAINSTORE_ECS_READER_URL"])
-    error_message = "The ECS API must get both ECS reader URLs and no reader listener ARN."
+    condition = tomap(local.brainstore_ecs_reader_api_env_vars) == tomap({
+      BRAINSTORE_ECS_READER_URL      = "http://reader.internal:4000"
+      BRAINSTORE_ECS_FAST_READER_URL = "http://fast.internal:4000"
+    })
+    error_message = "The ECS API must get each fleet's own ALB URL and nothing else."
   }
 
   assert {
