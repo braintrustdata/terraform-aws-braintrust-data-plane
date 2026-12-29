@@ -36,13 +36,13 @@ output "sandbox_image" {
 }
 
 output "sandbox_env_vars" {
-  description = "Loop runtime environment for releases that include the Compose guest."
-  value = local.compose_digest == null ? {} : {
-    EXO_COMPOSE_SANDBOX_IMAGE = "public.ecr.aws/braintrust/service-runtime@${local.compose_digest}"
+  description = "Loop runtime environment for releases that include the service-runtime image."
+  value = local.service_runtime_digest == null ? {} : {
+    EXO_SERVICE_RUNTIME_IMAGE = "public.ecr.aws/braintrust/service-runtime@${local.service_runtime_digest}"
   }
 
   precondition {
-    condition     = !contains(keys(local.versions), "service-runtime") || can(regex("^sha256:[0-9a-f]{64}$", local.compose_digest))
+    condition     = !contains(keys(local.versions), "service-runtime") || can(regex("^sha256:[0-9a-f]{64}$", local.service_runtime_digest))
     error_message = "Run ./lock_versions for the release to pin service-runtime to a sha256 digest."
   }
 }

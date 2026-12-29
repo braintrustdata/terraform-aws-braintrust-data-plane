@@ -5,11 +5,11 @@ locals {
   })
   # One Braintrust release pins the worker, guests, and chart, like the other
   # modules' VERSIONS.json. The chart is published as X.Y.Z for release vX.Y.Z.
-  versions       = jsondecode(file("${path.module}/VERSIONS.json"))
-  version_tag    = local.versions["sandbox-service"]
-  chart_version  = trimprefix(local.version_tag, "v")
-  sandbox_image  = "public.ecr.aws/braintrust/codex-runtime@${local.versions["codex-runtime"]}"
-  compose_digest = lookup(local.versions, "service-runtime", null)
+  versions               = jsondecode(file("${path.module}/VERSIONS.json"))
+  version_tag            = local.versions["sandbox-service"]
+  chart_version          = trimprefix(local.version_tag, "v")
+  sandbox_image          = "public.ecr.aws/braintrust/codex-runtime@${local.versions["codex-runtime"]}"
+  service_runtime_digest = lookup(local.versions, "service-runtime", null)
   # Installer tooling pins, matching the GKE module's VERSIONS.json convention.
   installer_versions = jsondecode(file("${path.module}/installer/VERSIONS.json"))
   # The release installer runs only during applies, so it and its Secrets
