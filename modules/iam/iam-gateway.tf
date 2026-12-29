@@ -16,7 +16,7 @@ resource "aws_iam_role" "gateway_task_execution" {
           local.kms_key_arn,
           var.created_resources.redis_url_secret_arn,
           local.brainstore_license_key_secret_arn,
-          var.internal_observability_enabled ? var.created_resources.internal_observability_api_key_secret_arn : "",
+          var.internal_observability_enabled ? local.internal_observability_api_key_secret_arn : "",
         ] : arn != null
       ])
       error_message = "The gateway execution role needs the KMS key, Redis URL and Brainstore license secret ARNs, and the observability secret ARN when internal_observability_enabled is true. Pass them in created_resources, kms_key_arn or existing_brainstore_license_key_secret."
@@ -94,7 +94,7 @@ resource "aws_iam_role_policy" "gateway_task_execution_secrets" {
         ]
         Resource = compact(concat(
           [
-            var.internal_observability_enabled ? var.created_resources.internal_observability_api_key_secret_arn : "",
+            var.internal_observability_enabled ? local.internal_observability_api_key_secret_arn : "",
             local.brainstore_license_key_secret_arn,
           ],
           local.ai_gateway_extra_secret_arns,
