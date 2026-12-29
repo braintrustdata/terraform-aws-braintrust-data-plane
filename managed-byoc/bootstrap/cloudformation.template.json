@@ -1662,10 +1662,7 @@
                 "cloudwatch:PutMetricData",
                 "ec2:AssignPrivateIpAddresses",
                 "ec2:UnassignPrivateIpAddresses",
-                "ec2:CreateNetworkInterface",
-                "ec2:DeleteNetworkInterface",
-                "ec2:DetachNetworkInterface",
-                "ec2:AttachNetworkInterface",
+                "ec2:*NetworkInterface",
                 "ec2:ModifyNetworkInterfaceAttribute",
                 "ec2:CreateTags",
                 "ec2:Describe*",
@@ -1727,7 +1724,13 @@
                 "ssm:UpdateInstanceAssociationStatus",
                 "ssm:UpdateInstanceInformation",
                 "ssmmessages:*",
-                "sts:TagSession"
+                "sts:TagSession",
+                "iam:GetRole",
+                "iam:GetRolePolicy",
+                "iam:GetPolicy",
+                "iam:GetPolicyVersion",
+                "iam:ListRolePolicies",
+                "iam:ListAttachedRolePolicies"
               ],
               "Effect": "Allow",
               "Resource": "*"
@@ -1750,18 +1753,6 @@
                 "arn:aws:logs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:log-group:/braintrust-byoc/\u003cBOOTSTRAP_IDENTIFIER\u003e/diagnostics",
                 "arn:aws:logs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:log-group:/braintrust-byoc/\u003cBOOTSTRAP_IDENTIFIER\u003e/diagnostics:*"
               ]
-            },
-            {
-              "Action": [
-                "iam:GetRole",
-                "iam:GetRolePolicy",
-                "iam:GetPolicy",
-                "iam:GetPolicyVersion",
-                "iam:ListRolePolicies",
-                "iam:ListAttachedRolePolicies"
-              ],
-              "Effect": "Allow",
-              "Resource": "*"
             },
             {
               "Action": "iam:PassRole",
@@ -1824,14 +1815,17 @@
                 "ecs:TagResource",
                 "elasticloadbalancing:*Rule",
                 "elasticloadbalancing:*TargetGroup*",
-                "elasticloadbalancing:AddTags"
+                "elasticloadbalancing:AddTags",
+                "s3express:CreateSession"
               ],
               "Effect": "Allow",
               "Resource": [
                 "arn:aws:autoscaling:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:autoScalingGroup:*:autoScalingGroupName/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore-pool-*",
                 "arn:aws:ecs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:*/\u003cMANAGED_RESOURCE_PREFIX\u003e*-dedicated-pools*",
                 "arn:aws:elasticloadbalancing:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:listener*/app/\u003cMANAGED_RESOURCE_PREFIX\u003e*-pools-*",
-                "arn:aws:elasticloadbalancing:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:targetgroup/bstr-*"
+                "arn:aws:elasticloadbalancing:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:targetgroup/bstr-*",
+                "arn:aws:s3express:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:bucket/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore-\u003cACCOUNT_ID\u003e--*--x-s3",
+                "arn:aws:s3express:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:accesspoint/\u003cMANAGED_RESOURCE_PREFIX\u003e*-usage--*--xa-s3"
               ]
             },
             {
@@ -1897,19 +1891,11 @@
               ],
               "Condition": {
                 "ArnLike": {
-                  "aws:PrincipalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-*"
+                  "aws:PrincipalArn": "arn:aws:iam::<ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*-sandbox-*"
                 }
               },
               "Effect": "Allow",
               "Resource": "*"
-            },
-            {
-              "Action": "s3express:CreateSession",
-              "Effect": "Allow",
-              "Resource": [
-                "arn:aws:s3express:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:bucket/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore-\u003cACCOUNT_ID\u003e--*--x-s3",
-                "arn:aws:s3express:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:accesspoint/\u003cMANAGED_RESOURCE_PREFIX\u003e*-usage--*--xa-s3"
-              ]
             }
           ],
           "Version": "2012-10-17"

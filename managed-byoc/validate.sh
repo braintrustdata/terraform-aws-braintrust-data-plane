@@ -540,10 +540,11 @@ if [[ "$package_dir" == "$source_dir" ]]; then
       .Resource == "arn:aws:autoscaling:us-east-1:111122223333:autoScalingGroup:*:autoScalingGroupName/*" and
       .Condition.StringLike."autoscaling:ResourceTag/eks:cluster-name" == "bt-a-*-sandbox"] == [true]'
   assert_policy runtime-permissions-boundary.json '
-    [.Statement[] | select(.Sid == "AllowBrainstoreExpressSessions") |
-      .Action == "s3express:CreateSession" and .Resource == [
+    [.Statement[] | select([.Action] | flatten | index("s3express:CreateSession")) |
+      .Sid == "AllowPrefixedBrainstoreResources" and (has("Condition") | not) and
+      ([.Resource[] | select(startswith("arn:aws:s3express:"))] == [
         "arn:aws:s3express:us-east-1:111122223333:bucket/bt-a-*-brainstore-111122223333--*--x-s3",
-        "arn:aws:s3express:us-east-1:111122223333:accesspoint/bt-a-*-usage--*--xa-s3"]] == [true]'
+        "arn:aws:s3express:us-east-1:111122223333:accesspoint/bt-a-*-usage--*--xa-s3"])] == [true]'
   assert_policy customer-service-control-policy.json '
     [.Statement[] | select(.Sid == "ProtectRetainedBrainstoreExpressBucket") |
       .Action == "s3express:DeleteBucket" and
@@ -585,21 +586,26 @@ if [[ "$package_dir" == "$source_dir" ]]; then
       (has("Condition") | not)] == [true]'
   # Dedicated compute: runtime pool management stays on the pools cluster, its
   # task definition families, bstr-* target groups, pool load balancers and pool
-  # host groups. ECS tasks may receive only prefixed roles.
+  # host groups. ECS tasks may receive only prefixed roles. S3 Express sessions
+  # share this statement to save policy size; each resource ARN names its own
+  # service, so neither set of actions applies to the other's resources.
   assert_policy runtime-permissions-boundary.json '
-    [.Statement[] | select(.Sid == "AllowBrainstorePoolManagement") |
+    [.Statement[] | select(.Sid == "AllowPrefixedBrainstoreResources") |
       (has("Condition") | not) and
       (.Action | sort) == ([
         "autoscaling:SetDesiredCapacity", "ecs:*ContainerInstance*", "ecs:*Service",
         "ecs:Poll", "ecs:RegisterTaskDefinition", "ecs:StartTelemetrySession",
         "ecs:Submit*", "ecs:TagResource", "elasticloadbalancing:*Rule",
-        "elasticloadbalancing:*TargetGroup*", "elasticloadbalancing:AddTags"] | sort) and
+        "elasticloadbalancing:*TargetGroup*", "elasticloadbalancing:AddTags",
+        "s3express:CreateSession"] | sort) and
       (.Resource | sort) == [
         "arn:aws:autoscaling:us-east-1:111122223333:autoScalingGroup:*:autoScalingGroupName/bt-a-*-brainstore-pool-*",
         "arn:aws:ecs:us-east-1:111122223333:*/bt-a-*-dedicated-pools*",
         "arn:aws:elasticloadbalancing:us-east-1:111122223333:listener*/app/bt-a-*-pools-*",
-        "arn:aws:elasticloadbalancing:us-east-1:111122223333:targetgroup/bstr-*"]] == [true] and
-    ([.Statement[] | select(.Sid != "AllowBrainstorePoolManagement") |
+        "arn:aws:elasticloadbalancing:us-east-1:111122223333:targetgroup/bstr-*",
+        "arn:aws:s3express:us-east-1:111122223333:accesspoint/bt-a-*-usage--*--xa-s3",
+        "arn:aws:s3express:us-east-1:111122223333:bucket/bt-a-*-brainstore-111122223333--*--x-s3"]] == [true] and
+    ([.Statement[] | select(.Sid != "AllowPrefixedBrainstoreResources") |
       [.Action] | flatten | .[] | select(test("^(ecs|elasticloadbalancing):"))] | sort) ==
       ["ecs:Describe*", "ecs:DiscoverPollEndpoint", "ecs:ListTagsForResource", "elasticloadbalancing:Describe*"]'
   assert_policy runtime-permissions-boundary.json '

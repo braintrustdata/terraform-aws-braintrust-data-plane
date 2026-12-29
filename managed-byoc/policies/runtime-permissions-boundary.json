@@ -10,10 +10,7 @@
         "cloudwatch:PutMetricData",
         "ec2:AssignPrivateIpAddresses",
         "ec2:UnassignPrivateIpAddresses",
-        "ec2:CreateNetworkInterface",
-        "ec2:DeleteNetworkInterface",
-        "ec2:DetachNetworkInterface",
-        "ec2:AttachNetworkInterface",
+        "ec2:*NetworkInterface",
         "ec2:ModifyNetworkInterfaceAttribute",
         "ec2:CreateTags",
         "ec2:Describe*",
@@ -75,7 +72,13 @@
         "ssm:UpdateInstanceAssociationStatus",
         "ssm:UpdateInstanceInformation",
         "ssmmessages:*",
-        "sts:TagSession"
+        "sts:TagSession",
+        "iam:GetRole",
+        "iam:GetRolePolicy",
+        "iam:GetPolicy",
+        "iam:GetPolicyVersion",
+        "iam:ListRolePolicies",
+        "iam:ListAttachedRolePolicies"
       ],
       "Resource": "*"
     },
@@ -98,19 +101,6 @@
         "arn:aws:logs:<AWS_REGION>:<AWS_ACCOUNT_ID>:log-group:/braintrust-byoc/<BOOTSTRAP_NAME>/diagnostics",
         "arn:aws:logs:<AWS_REGION>:<AWS_ACCOUNT_ID>:log-group:/braintrust-byoc/<BOOTSTRAP_NAME>/diagnostics:*"
       ]
-    },
-    {
-      "Sid": "AllowRuntimeRoleMetadata",
-      "Effect": "Allow",
-      "Action": [
-        "iam:GetRole",
-        "iam:GetRolePolicy",
-        "iam:GetPolicy",
-        "iam:GetPolicyVersion",
-        "iam:ListRolePolicies",
-        "iam:ListAttachedRolePolicies"
-      ],
-      "Resource": "*"
     },
     {
       "Sid": "AllowRuntimePassRole",
@@ -166,7 +156,7 @@
       }
     },
     {
-      "Sid": "AllowBrainstorePoolManagement",
+      "Sid": "AllowPrefixedBrainstoreResources",
       "Effect": "Allow",
       "Action": [
         "autoscaling:SetDesiredCapacity",
@@ -179,13 +169,16 @@
         "ecs:TagResource",
         "elasticloadbalancing:*Rule",
         "elasticloadbalancing:*TargetGroup*",
-        "elasticloadbalancing:AddTags"
+        "elasticloadbalancing:AddTags",
+        "s3express:CreateSession"
       ],
       "Resource": [
         "arn:<AWS_PARTITION>:autoscaling:<AWS_REGION>:<AWS_ACCOUNT_ID>:autoScalingGroup:*:autoScalingGroupName/<MANAGED_RESOURCE_PREFIX>*-brainstore-pool-*",
         "arn:<AWS_PARTITION>:ecs:<AWS_REGION>:<AWS_ACCOUNT_ID>:*/<MANAGED_RESOURCE_PREFIX>*-dedicated-pools*",
         "arn:<AWS_PARTITION>:elasticloadbalancing:<AWS_REGION>:<AWS_ACCOUNT_ID>:listener*/app/<MANAGED_RESOURCE_PREFIX>*-pools-*",
-        "arn:<AWS_PARTITION>:elasticloadbalancing:<AWS_REGION>:<AWS_ACCOUNT_ID>:targetgroup/bstr-*"
+        "arn:<AWS_PARTITION>:elasticloadbalancing:<AWS_REGION>:<AWS_ACCOUNT_ID>:targetgroup/bstr-*",
+        "arn:<AWS_PARTITION>:s3express:<AWS_REGION>:<AWS_ACCOUNT_ID>:bucket/<MANAGED_RESOURCE_PREFIX>*-brainstore-<AWS_ACCOUNT_ID>--*--x-s3",
+        "arn:<AWS_PARTITION>:s3express:<AWS_REGION>:<AWS_ACCOUNT_ID>:accesspoint/<MANAGED_RESOURCE_PREFIX>*-usage--*--xa-s3"
       ]
     },
     {
@@ -261,15 +254,6 @@
       "Effect": "Allow",
       "Resource": "*",
       "Sid": "SandboxReads"
-    },
-    {
-      "Action": "s3express:CreateSession",
-      "Effect": "Allow",
-      "Resource": [
-        "arn:<AWS_PARTITION>:s3express:<AWS_REGION>:<AWS_ACCOUNT_ID>:bucket/<MANAGED_RESOURCE_PREFIX>*-brainstore-<AWS_ACCOUNT_ID>--*--x-s3",
-        "arn:<AWS_PARTITION>:s3express:<AWS_REGION>:<AWS_ACCOUNT_ID>:accesspoint/<MANAGED_RESOURCE_PREFIX>*-usage--*--xa-s3"
-      ],
-      "Sid": "AllowBrainstoreExpressSessions"
     }
   ]
 }
