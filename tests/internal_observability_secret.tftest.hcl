@@ -124,3 +124,21 @@ run "standalone_iam_empty_existing_arn_matches_unset" {
     error_message = "An empty existing ARN must grant and hash the same as an unset one."
   }
 }
+
+run "standalone_iam_existing_arn_without_observability_hashes_like_unset" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    region                                             = "us-east-1"
+    account_id                                         = "123456789012"
+    iam_owner                                          = "customer"
+    internal_observability_enabled                     = false
+    existing_internal_observability_api_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:existing-observability-AbCdEf"
+  }
+
+  assert {
+    condition     = !contains(keys(output.policy_inputs), "existing_internal_observability_api_key_secret_arn")
+    error_message = "With observability off, the existing ARN shapes no policy, so it must not change the hash."
+  }
+}
