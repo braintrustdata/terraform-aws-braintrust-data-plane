@@ -269,6 +269,21 @@ locals {
   ) : ""
 
   loop_runtime_ai_proxy_url = local.create_ai_gateway ? "${module.gateway_ecs[0].gateway_url}/v1/proxy" : null
+  loop_runtime_env_vars = merge(
+    var.enable_private_dataplane && local.api_url != null ? {
+      BRAINTRUST_PUBLIC_API_URL = local.api_url
+    } : {},
+    # Existing registrations can use the CloudFront distribution URL.
+    local.create_ingress && var.custom_domain != null && !contains(keys(var.loop_runtime_extra_env_vars), "BRAINTRUST_PUBLIC_API_URL") ? {
+      BRAINTRUST_PUBLIC_API_URL           = "https://${var.custom_domain}"
+      LOOP_RUNTIME_ADDITIONAL_ORG_API_URL = local.api_url
+    } : {},
+    var.loop_runtime_extra_env_vars,
+    var.enable_private_dataplane ? {
+      BRAINTRUST_API_URL        = local.internal_api_url
+      LOOP_RUNTIME_AI_PROXY_URL = local.loop_runtime_ai_proxy_url
+    } : {},
+  )
 
   # Only wire per-deployment backend URLs into Lambdas that call them. Do not
   # merge GATEWAY_URL into MigrateDatabaseFunction or crons — that changes their
@@ -723,7 +738,8 @@ module "sandbox_service" {
     var.sandbox_service_existing_private_subnet_2_id,
     var.sandbox_service_existing_private_subnet_3_id,
   ]
-  data_plane_subnet_ids = local.main_vpc_private_subnet_ids
+  manage_existing_subnet_network_acl = !var.create_vpc && var.sandbox_service_manage_existing_subnet_network_acl
+  data_plane_subnet_ids              = local.main_vpc_private_subnet_ids
   authorized_security_groups = merge(var.sandbox_service_authorized_security_groups, {
     "Loop Runtime" = module.loop_runtime_ecs[0].task_security_group_id
   })
@@ -849,11 +865,8 @@ module "loop_runtime_ecs" {
 
   org_name        = var.braintrust_org_name
   allowed_org_ids = var.allowed_org_ids
-  extra_env_vars = merge(var.loop_runtime_extra_env_vars, var.enable_private_dataplane ? {
-    BRAINTRUST_API_URL        = local.internal_api_url
-    LOOP_RUNTIME_AI_PROXY_URL = local.loop_runtime_ai_proxy_url
-  } : {})
-  extra_secrets = var.loop_runtime_extra_secrets
+  extra_env_vars  = local.loop_runtime_env_vars
+  extra_secrets   = var.loop_runtime_extra_secrets
 
   internal_observability_enabled                = local.create_internal_observability_secret
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
@@ -893,6 +906,7 @@ module "api_ecs" {
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
   internal_observability_enabled                = local.create_internal_observability_secret
+  internal_observability_agent_enabled          = var.internal_observability_api_ecs_agent_enabled
   internal_observability_env_name               = var.internal_observability_env_name
   internal_observability_region                 = var.internal_observability_region
   internal_observability_trace_disabled_plugins = var.internal_observability_trace_disabled_plugins
