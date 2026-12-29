@@ -612,3 +612,41 @@ run "gateway_without_agent_sends_all_otlp_to_pulse" {
     error_message = "Without the agent, the Gateway must run alone and send all OTLP to Pulse."
   }
 }
+
+run "gateway_logs_without_traces_keeps_agent_endpoint" {
+  command = plan
+
+  module {
+    source = "./modules/gateway-ecs"
+  }
+
+  variables {
+    brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+
+    deployment_name                           = "bt-test"
+    kms_key_arn                               = "arn:aws:kms:us-east-1:123456789012:key/test"
+    task_execution_role_arn                   = "arn:aws:iam::123456789012:role/bt-test-gateway-task-exec"
+    task_role_arn                             = "arn:aws:iam::123456789012:role/bt-test-gateway-task"
+    vpc_id                                    = "vpc-0123456789abcdef0"
+    private_subnet_ids                        = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+    ecs_cluster_arn                           = "arn:aws:ecs:us-east-1:123456789012:cluster/bt-test"
+    ecs_cluster_name                          = "bt-test"
+    container_image                           = "123456789012.dkr.ecr.us-east-1.amazonaws.com/gateway:test"
+    target_group_arn                          = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/gateway/1234567890123456"
+    alb_security_group_id                     = "sg-0123456789abcdef2"
+    gateway_http_listener_arn                 = "arn:aws:elasticloadbalancing:us-east-1:123456789012:listener/app/gateway/1234567890123456/1234567890123456"
+    gateway_url                               = "http://gateway.internal"
+    redis_url_secret_arn                      = "arn:aws:secretsmanager:us-east-1:123456789012:secret:redis"
+    redis_url_secret_version_id               = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    redis_port                                = 6379
+    redis_security_group_id                   = "sg-0123456789abcdef1"
+    internal_observability_enabled            = true
+    internal_observability_api_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:datadog"
+    monitoring_telemetry                      = "status,metrics,usage,logs"
+  }
+
+  assert {
+    condition     = [for env in jsondecode(aws_ecs_task_definition.gateway.container_definitions)[0].environment : env.name if startswith(env.name, "OTLP_HTTP_")] == ["OTLP_HTTP_ENDPOINT"]
+    error_message = "The logs/traces endpoint moves traces too, so logs alone must not move it to Pulse."
+  }
+}

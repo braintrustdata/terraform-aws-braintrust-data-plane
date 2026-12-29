@@ -203,7 +203,7 @@ variable "internal_observability_trace_disabled_plugins" {
 
 variable "monitoring_telemetry" {
   type        = string
-  description = "Telemetry to send to Braintrust's control plane. With internal observability on, logs go to Pulse instead of the Datadog agent when this includes logs."
+  description = "Telemetry to send to Braintrust's control plane. With the Datadog agent on, logs and traces go to Pulse instead of the agent when this includes both."
   default     = ""
 }
 
