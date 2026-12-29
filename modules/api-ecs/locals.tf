@@ -166,6 +166,16 @@ locals {
     } : {})
   }
 
+  # Pulse gets the logs when CONTROL_PLANE_TELEMETRY includes them, so the
+  # Datadog log router only runs for services whose logs Pulse doesn't get.
+  api_datadog_firelens_logs = {
+    for service_name in local.api_service_names :
+    service_name => local.observability_enabled && length(setintersection(
+      ["logs", "all"],
+      [for signal in split(",", lower(lookup(local.api_service_env_vars[service_name], "CONTROL_PLANE_TELEMETRY", ""))) : trimspace(signal)],
+    )) == 0
+  }
+
   api_container_base = {
     name      = "api"
     image     = "${var.container_image_repository}:${local.api_version_tag}"
@@ -229,7 +239,7 @@ locals {
 
   api_log_configurations = {
     for service_name in local.api_service_names :
-    service_name => jsondecode(local.observability_enabled ? jsonencode({
+    service_name => jsondecode(local.api_datadog_firelens_logs[service_name] ? jsonencode({
       logDriver = "awsfirelens"
       options = {
         Name           = "datadog"
@@ -352,7 +362,7 @@ locals {
             timeout     = 5
           }
         }
-      ] : sidecar if local.observability_enabled && (sidecar.name != "datadog-agent" || var.internal_observability_agent_enabled)
+      ] : sidecar if local.observability_enabled && (sidecar.name != "datadog-agent" || var.internal_observability_agent_enabled) && (sidecar.name != "log-router" || local.api_datadog_firelens_logs[service_name])
     ]
   }
 

@@ -684,9 +684,11 @@ module "gateway_ecs" {
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
   internal_observability_enabled                = local.use_internal_observability_secret
+  internal_observability_agent_enabled          = var.internal_observability_gateway_agent_enabled
   internal_observability_env_name               = var.internal_observability_env_name
   internal_observability_region                 = var.internal_observability_region
   internal_observability_trace_disabled_plugins = var.internal_observability_trace_disabled_plugins
+  monitoring_telemetry                          = var.monitoring_telemetry
 }
 
 module "loop_runtime_alb" {
@@ -874,6 +876,7 @@ module "loop_runtime_ecs" {
   extra_secrets   = var.loop_runtime_extra_secrets
 
   internal_observability_enabled                = local.use_internal_observability_secret
+  internal_observability_agent_enabled          = var.internal_observability_loop_runtime_agent_enabled
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
   internal_observability_env_name               = var.internal_observability_env_name

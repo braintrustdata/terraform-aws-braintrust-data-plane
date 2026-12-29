@@ -2833,6 +2833,20 @@ variable "internal_observability_api_ecs_agent_enabled" {
   nullable    = false
 }
 
+variable "internal_observability_gateway_agent_enabled" {
+  type        = bool
+  description = "Whether Gateway tasks with internal observability run the Datadog Agent sidecar. Without it, the Gateway sends all OTLP to Pulse."
+  default     = true
+  nullable    = false
+}
+
+variable "internal_observability_loop_runtime_agent_enabled" {
+  type        = bool
+  description = "Whether Loop Runtime tasks with internal observability run the Datadog Agent sidecar."
+  default     = true
+  nullable    = false
+}
+
 variable "internal_observability_env_name" {
   type        = string
   description = "Support for internal observability agent. Do not set this unless instructed by support."

@@ -210,6 +210,7 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "extra_env_vars": NO_POLICY,
         "internal_observability_api_key_secret_arn": OBSERVABILITY,
         "internal_observability_api_key_secret_version": OBSERVABILITY,
+        "internal_observability_agent_enabled": OBSERVABILITY,
         "internal_observability_enabled": OBSERVABILITY,
         "internal_observability_env_name": OBSERVABILITY,
         "internal_observability_region": OBSERVABILITY,
