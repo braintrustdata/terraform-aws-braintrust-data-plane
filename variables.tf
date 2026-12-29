@@ -1142,10 +1142,17 @@ variable "sandbox_service_authorized_security_groups" {
   description = "Additional named security groups allowed to reach sandbox workers on TCP 9400 and the private Kubernetes API on TCP 443."
 }
 
+variable "sandbox_service_manage_existing_subnet_network_acl" {
+  type        = bool
+  default     = true
+  nullable    = false
+  description = "Manage the dedicated Sandbox Service network ACL and all three subnet associations in a supplied main VPC. Requires the VPC default ACL at first attachment. Set false when another stack owns the ACLs. Module-created VPCs always use the sandbox ACL."
+}
+
 variable "sandbox_service_existing_private_subnet_1_id" {
   type        = string
   default     = null
-  description = "Dedicated sandbox private subnet 1 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes and subnet network ACLs."
+  description = "Dedicated sandbox private subnet 1 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes. See sandbox_service_manage_existing_subnet_network_acl for ACL ownership."
   validation {
     condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_1_id) != "", false)
     error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
@@ -1159,7 +1166,7 @@ variable "sandbox_service_existing_private_subnet_1_id" {
 variable "sandbox_service_existing_private_subnet_2_id" {
   type        = string
   default     = null
-  description = "Dedicated sandbox private subnet 2 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes and subnet network ACLs."
+  description = "Dedicated sandbox private subnet 2 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes. See sandbox_service_manage_existing_subnet_network_acl for ACL ownership."
   validation {
     condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_2_id) != "", false)
     error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
@@ -1173,7 +1180,7 @@ variable "sandbox_service_existing_private_subnet_2_id" {
 variable "sandbox_service_existing_private_subnet_3_id" {
   type        = string
   default     = null
-  description = "Dedicated sandbox private subnet 3 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes and subnet network ACLs."
+  description = "Dedicated sandbox private subnet 3 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes. See sandbox_service_manage_existing_subnet_network_acl for ACL ownership."
   validation {
     condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_3_id) != "", false)
     error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
