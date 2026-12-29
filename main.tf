@@ -132,11 +132,15 @@ locals {
   create_ai_gateway             = !var.use_deployment_mode_external_eks
   ecs_backlog_namespace         = var.brainstore_writer_backlog_autoscaling != null && (local.enable_brainstore_burst_readers || local.enable_brainstore_dedicated_compute) ? "Braintrust/${var.deployment_name}/ECSReaders" : null
   create_brainstore_ec2         = !var.use_deployment_mode_external_eks
-  enable_internal_observability = trimspace(nonsensitive(var.internal_observability_api_key)) != ""
+  enable_internal_observability = local.use_existing_internal_observability_secret || trimspace(nonsensitive(var.internal_observability_api_key)) != ""
+
+  use_existing_internal_observability_secret = var.existing_internal_observability_api_key_secret != null
   # Secret is shared by API ECS, gateway ECS, and Brainstore EC2 (Datadog agent).
-  create_internal_observability_secret = local.enable_internal_observability && (
+  # The module creates it only when the caller doesn't supply one.
+  use_internal_observability_secret = local.enable_internal_observability && (
     local.create_ecs_api || local.create_ai_gateway || local.create_brainstore_ec2
   )
+  create_internal_observability_secret   = local.use_internal_observability_secret && !local.use_existing_internal_observability_secret
   use_existing_brainstore_license_secret = var.existing_brainstore_license_key_secret != null
   brainstore_license_key_kms_key_arn     = !var.use_deployment_mode_external_eks && local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.kms_key_arn : null
   create_brainstore_license_secret       = !var.use_deployment_mode_external_eks && !local.use_existing_brainstore_license_secret
@@ -157,8 +161,12 @@ locals {
       if contains(version.version_stages, "AWSCURRENT")
     ]) : aws_secretsmanager_secret_version.brainstore_license_key[0].version_id
   ) : ""
-  internal_observability_api_key_secret_arn     = local.create_internal_observability_secret ? aws_secretsmanager_secret.internal_observability_api_key[0].arn : ""
-  internal_observability_api_key_secret_version = local.create_internal_observability_secret ? aws_secretsmanager_secret_version.internal_observability_api_key[0].version_id : ""
+  internal_observability_api_key_secret_arn = !local.use_internal_observability_secret ? "" : (
+    local.use_existing_internal_observability_secret ? var.existing_internal_observability_api_key_secret.arn : aws_secretsmanager_secret.internal_observability_api_key[0].arn
+  )
+  internal_observability_api_key_secret_version = !local.use_internal_observability_secret ? "" : (
+    local.use_existing_internal_observability_secret ? data.aws_secretsmanager_secret_version.internal_observability_api_key[0].version_id : aws_secretsmanager_secret_version.internal_observability_api_key[0].version_id
+  )
 
   create_ingress = !var.use_deployment_mode_external_eks && !var.enable_private_dataplane
   api_url        = var.enable_private_dataplane ? (var.braintrust_api_alb_custom_domain == null ? null : "https://${var.braintrust_api_alb_custom_domain}") : (local.create_ingress ? module.ingress[0].api_url : null)
@@ -573,7 +581,7 @@ module "services" {
   custom_tags                         = local.all_custom_tags
 
   # Observability
-  internal_observability_api_key                = var.internal_observability_api_key
+  internal_observability_api_key                = length(data.aws_secretsmanager_secret_version.internal_observability_api_key) > 0 ? data.aws_secretsmanager_secret_version.internal_observability_api_key[0].secret_string : var.internal_observability_api_key
   internal_observability_env_name               = var.internal_observability_env_name
   internal_observability_region                 = var.internal_observability_region
   internal_observability_trace_disabled_plugins = var.internal_observability_trace_disabled_plugins
@@ -675,7 +683,7 @@ module "gateway_ecs" {
   # Observability
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
-  internal_observability_enabled                = local.create_internal_observability_secret
+  internal_observability_enabled                = local.use_internal_observability_secret
   internal_observability_agent_enabled          = var.internal_observability_gateway_agent_enabled
   internal_observability_env_name               = var.internal_observability_env_name
   internal_observability_region                 = var.internal_observability_region
@@ -867,7 +875,7 @@ module "loop_runtime_ecs" {
   extra_env_vars  = local.loop_runtime_env_vars
   extra_secrets   = var.loop_runtime_extra_secrets
 
-  internal_observability_enabled                = local.create_internal_observability_secret
+  internal_observability_enabled                = local.use_internal_observability_secret
   internal_observability_agent_enabled          = var.internal_observability_loop_runtime_agent_enabled
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
@@ -905,7 +913,7 @@ module "api_ecs" {
   monitoring_telemetry                          = var.monitoring_telemetry
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
-  internal_observability_enabled                = local.create_internal_observability_secret
+  internal_observability_enabled                = local.use_internal_observability_secret
   internal_observability_agent_enabled          = var.internal_observability_api_ecs_agent_enabled
   internal_observability_env_name               = var.internal_observability_env_name
   internal_observability_region                 = var.internal_observability_region
@@ -1111,7 +1119,7 @@ module "iam" {
   enable_brainstore_dedicated_compute = local.enable_brainstore_dedicated_compute
   brainstore_enable_export            = var.brainstore_enable_export
   api_ecs_enable_execute_command      = var.api_ecs_enable_execute_command
-  internal_observability_enabled      = local.create_internal_observability_secret
+  internal_observability_enabled      = local.use_internal_observability_secret
   ai_gateway_enable_execute_command   = var.ai_gateway_enable_execute_command
 
   # Trust, additional policies and export scope for the shared API and Brainstore roles.
@@ -1148,6 +1156,8 @@ module "iam" {
   service_token_secret_keys                  = var.service_token_secret_keys
   ai_gateway_usage_signing_key               = var.ai_gateway_usage_signing_key
 
+  existing_internal_observability_api_key_secret_arn = local.use_existing_internal_observability_secret && local.use_internal_observability_secret ? var.existing_internal_observability_api_key_secret.arn : null
+
   # A standalone run has no created_resources, so the child needs to know when the
   # URL secret is the assembled one and which caller credentials secret to read.
   # That is postgres_connection_override, and also an existing database.
@@ -1170,7 +1180,7 @@ module "iam" {
     function_tools_secret_arn                 = module.services_common.function_tools_secret_arn
     redis_url_secret_arn                      = module.redis.redis_url_secret_arn
     brainstore_license_key_secret_arn         = local.create_brainstore_license_secret ? aws_secretsmanager_secret.brainstore_license_key[0].arn : null
-    internal_observability_api_key_secret_arn = local.internal_observability_api_key_secret_arn
+    internal_observability_api_key_secret_arn = local.create_internal_observability_secret ? local.internal_observability_api_key_secret_arn : ""
     brainstore_s3_bucket_arn                  = var.create_brainstore_s3_bucket ? module.storage.brainstore_bucket_arn : null
     code_bundle_s3_bucket_arn                 = module.storage.code_bundle_bucket_arn
     lambda_responses_s3_bucket_arn            = module.storage.lambda_responses_bucket_arn
@@ -1355,7 +1365,7 @@ module "brainstore" {
   code_bundle_s3_bucket_arn                     = module.storage.code_bundle_bucket_arn
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
-  internal_observability_enabled                = local.create_internal_observability_secret
+  internal_observability_enabled                = local.use_internal_observability_secret
   internal_observability_env_name               = var.internal_observability_env_name
   internal_observability_region                 = var.internal_observability_region
   brainstore_instance_security_group_id         = module.services_common.brainstore_instance_security_group_id
@@ -1450,7 +1460,7 @@ module "brainstore_burst_readers" {
   custom_ca_bundle_secret_arn    = var.custom_ca_bundle_secret_arn
   custom_ca_bundle_kms_key_arn   = var.custom_ca_bundle_kms_key_arn
 
-  internal_observability_enabled                = local.create_internal_observability_secret
+  internal_observability_enabled                = local.use_internal_observability_secret
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
   internal_observability_env_name               = var.internal_observability_env_name
