@@ -2864,7 +2864,7 @@ variable "service_extra_env_vars" {
 
 variable "internal_observability_api_key" {
   type        = string
-  description = "Support for internal observability agent. Do not set this unless instructed by support."
+  description = "Support for internal observability agent. Do not set this unless instructed by support. existing_internal_observability_api_key_secret takes precedence when set."
   default     = ""
   sensitive   = true
 }
@@ -2872,6 +2872,20 @@ variable "internal_observability_api_key" {
 variable "internal_observability_api_ecs_agent_enabled" {
   type        = bool
   description = "Whether API ECS tasks with internal observability run the Datadog Agent sidecar."
+  default     = true
+  nullable    = false
+}
+
+variable "internal_observability_gateway_agent_enabled" {
+  type        = bool
+  description = "Whether Gateway tasks with internal observability run the Datadog Agent sidecar. Without it, the Gateway sends all OTLP to Pulse."
+  default     = true
+  nullable    = false
+}
+
+variable "internal_observability_loop_runtime_agent_enabled" {
+  type        = bool
+  description = "Whether Loop Runtime tasks with internal observability run the Datadog Agent sidecar."
   default     = true
   nullable    = false
 }
@@ -2892,6 +2906,19 @@ variable "internal_observability_trace_disabled_plugins" {
   type        = string
   description = "Support for internal observability agent. Do not set this unless instructed by support."
   default     = ""
+}
+
+variable "existing_internal_observability_api_key_secret" {
+  description = "Support for internal observability agent. Do not set this unless instructed by support. Existing Secrets Manager secret that holds the internal observability API key. Takes precedence over internal_observability_api_key. The module reads the secret but does not change or delete it. The secret must use the deployment KMS key or the default Secrets Manager key."
+  type = object({
+    arn = string
+  })
+  default = null
+
+  validation {
+    condition     = var.existing_internal_observability_api_key_secret == null ? true : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$", var.existing_internal_observability_api_key_secret.arn))
+    error_message = "existing_internal_observability_api_key_secret.arn must be a Secrets Manager secret ARN."
+  }
 }
 
 variable "permissions_boundary_arn" {

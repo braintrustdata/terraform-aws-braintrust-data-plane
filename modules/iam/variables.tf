@@ -365,6 +365,12 @@ variable "existing_brainstore_license_key_secret" {
   default = null
 }
 
+variable "existing_internal_observability_api_key_secret_arn" {
+  type        = string
+  description = "ARN of an existing internal observability API key secret. Leave null when the root module created the secret and passes it in created_resources."
+  default     = null
+}
+
 variable "existing_brainstore_s3_bucket_arn" {
   type        = string
   description = "ARN of an existing Brainstore S3 bucket. Leave null when the root module created the bucket and passes it in created_resources."
