@@ -35,6 +35,18 @@ output "sandbox_image" {
   value       = local.sandbox_image
 }
 
+output "sandbox_env_vars" {
+  description = "Loop runtime environment for releases that include the Compose guest."
+  value = local.compose_digest == null ? {} : {
+    EXO_COMPOSE_SANDBOX_IMAGE = "public.ecr.aws/braintrust/service-runtime@${local.compose_digest}"
+  }
+
+  precondition {
+    condition     = !contains(keys(local.versions), "service-runtime") || can(regex("^sha256:[0-9a-f]{64}$", local.compose_digest))
+    error_message = "Run ./lock_versions for the release to pin service-runtime to a sha256 digest."
+  }
+}
+
 output "private_subnet_ids" {
   description = "Dedicated Sandbox Service subnet IDs."
   value       = var.private_subnet_ids

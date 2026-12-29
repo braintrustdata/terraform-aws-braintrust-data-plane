@@ -3,14 +3,13 @@ locals {
   common_tags = merge(var.custom_tags, {
     BraintrustDeploymentName = var.deployment_name
   })
-  # One Braintrust release pins the worker, guest and chart, like the other
+  # One Braintrust release pins the worker, guests, and chart, like the other
   # modules' VERSIONS.json. The chart is published as X.Y.Z for release vX.Y.Z.
-  # Firecracker workers refuse prewarm images that aren't digest-pinned, so
-  # lock_versions records the guest's digest for the same release.
-  versions      = jsondecode(file("${path.module}/VERSIONS.json"))
-  version_tag   = local.versions["sandbox-service"]
-  chart_version = trimprefix(local.version_tag, "v")
-  sandbox_image = "public.ecr.aws/braintrust/codex-runtime@${local.versions["codex-runtime"]}"
+  versions       = jsondecode(file("${path.module}/VERSIONS.json"))
+  version_tag    = local.versions["sandbox-service"]
+  chart_version  = trimprefix(local.version_tag, "v")
+  sandbox_image  = "public.ecr.aws/braintrust/codex-runtime@${local.versions["codex-runtime"]}"
+  compose_digest = lookup(local.versions, "service-runtime", null)
   # Installer tooling pins, matching the GKE module's VERSIONS.json convention.
   installer_versions = jsondecode(file("${path.module}/installer/VERSIONS.json"))
   # The release installer runs only during applies, so it and its Secrets

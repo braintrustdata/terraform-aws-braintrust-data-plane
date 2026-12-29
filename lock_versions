@@ -10,8 +10,8 @@ release process of the terraform module.
 
 Versions are written to a VERSIONS.json file in their respective module directories.
 The terraform module will look at these files to determine the versions to deploy.
-The Sandbox Service guest image is also pinned by digest, looked up on ECR Public;
-the script fails without writing anything if that image isn't published.
+Sandbox Service guest images are pinned by digest from ECR Public.
+The script fails before writing any files if either image is missing.
 
 Usage:
     ./lock_versions VERSION_TAG
@@ -26,8 +26,6 @@ import urllib.parse
 import urllib.request
 
 ECR_PUBLIC = "https://public.ecr.aws"
-# Sandbox Service workers only prewarm digest-pinned guest images.
-SANDBOX_GUEST_REPOSITORY = "braintrust/codex-runtime"
 MANIFEST_TYPES = ", ".join([
     "application/vnd.oci.image.index.v1+json",
     "application/vnd.docker.distribution.manifest.list.v2+json",
@@ -65,7 +63,10 @@ def main():
 
     version_tag = sys.argv[1]
     # Resolve before writing anything, so a missing image leaves every file untouched.
-    sandbox_guest_digest = ecr_public_digest(SANDBOX_GUEST_REPOSITORY, version_tag)
+    guest_digests = {
+        name: ecr_public_digest(f"braintrust/{name}", version_tag)
+        for name in ("codex-runtime", "service-runtime")
+    }
 
     script_dir = os.path.dirname(os.path.abspath(__file__))
 
@@ -109,7 +110,7 @@ def main():
     sandbox_service_versions_path = f"{script_dir}/modules/sandbox-service/VERSIONS.json"
     os.makedirs(os.path.dirname(sandbox_service_versions_path), exist_ok=True)
     with open(sandbox_service_versions_path, "w") as f:
-        json.dump({"sandbox-service": version_tag, "codex-runtime": sandbox_guest_digest}, f, indent=4)
+        json.dump({"sandbox-service": version_tag, **guest_digests}, f, indent=4)
 
 if __name__ == "__main__":
     main()

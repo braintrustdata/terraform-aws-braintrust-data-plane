@@ -66,6 +66,14 @@ run "private_cluster_and_safe_worker_release" {
   }
 
   assert {
+    condition = lookup(output.sandbox_env_vars, "EXO_COMPOSE_SANDBOX_IMAGE", null) == try(
+      "public.ecr.aws/braintrust/service-runtime@${jsondecode(file("modules/sandbox-service/VERSIONS.json"))["service-runtime"]}",
+      null,
+    )
+    error_message = "Loop must receive the pinned Compose image only when the release includes it."
+  }
+
+  assert {
     condition = (
       jsondecode(aws_lambda_invocation.release.input).chart == "oci://public.ecr.aws/braintrust/helm/sandbox-service" &&
       jsondecode(aws_lambda_invocation.release.input).chart_version == trimprefix(jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"], "v") &&
