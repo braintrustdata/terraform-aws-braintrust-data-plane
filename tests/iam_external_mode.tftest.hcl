@@ -323,6 +323,17 @@ run "rejects_brainstore_burst_readers_in_external_mode" {
   expect_failures = [terraform_data.external_iam_requirements]
 }
 
+run "rejects_brainstore_ecs_readers_in_external_mode" {
+  command = plan
+
+  variables {
+    enable_brainstore_ecs_readers       = true
+    brainstore_ecs_reader_instance_type = "m7gd.8xlarge"
+  }
+
+  expect_failures = [terraform_data.external_iam_requirements]
+}
+
 run "rejects_brainstore_dedicated_compute_in_external_mode" {
   command = plan
 

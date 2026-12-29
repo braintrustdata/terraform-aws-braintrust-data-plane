@@ -15,9 +15,13 @@ locals {
   # hosts otherwise.
   alb_target_security_group_id = local.awsvpc ? aws_security_group.task[0].id : aws_security_group.host.id
   # Not brainstore-reader-<pool>: Brainstore reads that service name as a pool.
-  service_name = "brainstore-${var.fleet_name}-${var.role}"
+  service_name = coalesce(var.service_name, "brainstore-${var.fleet_name}-${var.role}")
   # e.g. BurstReader, as the EC2 fleets tag Reader, FastReader, and Writer.
-  brainstore_role_tag = "${title(var.fleet_name)}${title(var.role)}"
+  brainstore_role_tag = coalesce(var.role_tag, replace(title("${var.fleet_name} ${replace(var.role, "_", " ")}"), " ", ""))
+  host_role_tag       = coalesce(var.host_role_tag, local.brainstore_role_tag)
+
+  # Same as the Brainstore EC2 fast readers. extra_env_vars can override it.
+  role_env_vars = var.role == "fast_reader" ? { BRAINSTORE_QUERY_LOG_THRESHOLD_SECONDS = "3" } : {}
   # ECS container instance attribute that marks this fleet's hosts in the shared
   # cluster.
   fleet_attribute = "brainstore-fleet"
@@ -82,6 +86,7 @@ locals {
       BRAINSTORE_LOG_AUTOMATIONS_OBJECTS = var.skip_pg_for_brainstore_objects
     } : {},
     local.default_otlp_env_vars,
+    local.role_env_vars,
     var.extra_env_vars,
     var.ecs_backlog_namespace != null ? { BRAINSTORE_STATSD_ENDPOINT = "127.0.0.1:8135" } : {},
     var.internal_observability_enabled ? module.datadog_agent_telemetry.otlp_env_vars : {},

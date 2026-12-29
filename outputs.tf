@@ -78,6 +78,16 @@ output "brainstore_security_group_id" {
   description = "ID of the security group for the Brainstore instances"
 }
 
+output "brainstore_ecs_reader_url" {
+  value       = local.enable_brainstore_ecs_readers ? module.brainstore_ecs_readers[0].url : null
+  description = "Internal URL of the Brainstore ECS reader ALB. Null when the ECS readers are off."
+}
+
+output "brainstore_ecs_fast_reader_url" {
+  value       = local.enable_brainstore_ecs_fast_readers ? module.brainstore_ecs_fast_readers[0].url : null
+  description = "Internal URL of the Brainstore ECS fast reader ALB. Null when the ECS fast readers are off."
+}
+
 output "brainstore_s3_bucket_name" {
   value       = module.storage.brainstore_bucket_id
   description = "Name of the Brainstore S3 bucket (module-owned or caller-provided)"

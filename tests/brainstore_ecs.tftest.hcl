@@ -70,9 +70,17 @@ run "reader_fleet" {
       aws_ecs_capacity_provider.host.name == "bt-test-brainstore-burst" &&
       aws_ecs_service.brainstore.name == "brainstore-burst-reader" &&
       aws_lb.brainstore.name == "bt-test-bs-burst" &&
-      aws_ecs_service.brainstore.tags["BrainstoreRole"] == "BurstReader"
+      aws_ecs_service.brainstore.tags["BrainstoreRole"] == "BurstReader" &&
+      aws_lb.brainstore.tags["BrainstoreRole"] == "BurstReader" &&
+      one([for t in aws_autoscaling_group.host.tag : t.value if t.key == "BrainstoreRole"]) == "BurstReader" &&
+      one([for s in aws_launch_template.host.tag_specifications : s.tags["BrainstoreRole"] if s.resource_type == "instance"]) == "BurstReader"
     )
     error_message = "The fleet must be named after the deployment and fleet, and tagged BurstReader."
+  }
+
+  assert {
+    condition     = !contains([for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name], "BRAINSTORE_QUERY_LOG_THRESHOLD_SECONDS")
+    error_message = "A reader fleet must not get the fast reader environment."
   }
 
   assert {
@@ -400,4 +408,64 @@ run "rejects_ca_bundle_in_extra_env_vars" {
   expect_failures = [
     var.extra_env_vars,
   ]
+}
+
+run "fast_reader_fleet_with_name_and_tag_overrides" {
+  command = plan
+  module {
+    source = "./modules/brainstore-ecs"
+  }
+
+  variables {
+    fleet_name    = "fast"
+    role          = "fast_reader"
+    service_name  = "brainstore-fast-reader"
+    role_tag      = "FastReaderEcs"
+    host_role_tag = "FastReader"
+  }
+
+  assert {
+    condition = (
+      aws_ecs_service.brainstore.name == "brainstore-fast-reader" &&
+      aws_appautoscaling_target.brainstore.resource_id == "service/bt-test/brainstore-fast-reader" &&
+      aws_lb.brainstore.name == "bt-test-bs-fast" &&
+      aws_ecs_service.brainstore.tags["BrainstoreRole"] == "FastReaderEcs" &&
+      aws_lb.brainstore.tags["BrainstoreRole"] == "FastReaderEcs"
+    )
+    error_message = "service_name and role_tag must name and tag the service and ALB."
+  }
+
+  assert {
+    condition = (
+      one([for t in aws_autoscaling_group.host.tag : t.value if t.key == "BrainstoreRole"]) == "FastReader" &&
+      alltrue([for s in aws_launch_template.host.tag_specifications : s.tags["BrainstoreRole"] == "FastReader"])
+    )
+    error_message = "host_role_tag must tag the hosts, which Brainstore reports as its role."
+  }
+
+  assert {
+    condition = (
+      { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_QUERY_LOG_THRESHOLD_SECONDS"] == "3" &&
+      { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_READER_ONLY_MODE"] == "true"
+    )
+    error_message = "A fast reader fleet must get the fast reader environment of the EC2 fast readers."
+  }
+}
+
+run "fast_reader_extra_env_vars_override_defaults" {
+  command = plan
+  module {
+    source = "./modules/brainstore-ecs"
+  }
+
+  variables {
+    fleet_name     = "fast"
+    role           = "fast_reader"
+    extra_env_vars = { BRAINSTORE_QUERY_LOG_THRESHOLD_SECONDS = "15" }
+  }
+
+  assert {
+    condition     = { for e in jsondecode(aws_ecs_task_definition.brainstore.container_definitions)[0].environment : e.name => e.value }["BRAINSTORE_QUERY_LOG_THRESHOLD_SECONDS"] == "15"
+    error_message = "extra_env_vars must override the fast reader defaults."
+  }
 }

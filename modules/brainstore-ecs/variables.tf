@@ -21,12 +21,30 @@ variable "fleet_name" {
 
 variable "role" {
   type        = string
-  description = "Brainstore role of the fleet. Only reader is supported."
+  description = "Brainstore role of the fleet: reader or fast_reader. fast_reader adds the fast reader environment of the Brainstore EC2 fast readers."
 
   validation {
-    condition     = contains(["reader"], var.role)
-    error_message = "role must be reader."
+    condition     = contains(["reader", "fast_reader"], var.role)
+    error_message = "role must be reader or fast_reader."
   }
+}
+
+variable "service_name" {
+  type        = string
+  description = "ECS service name. Defaults to brainstore-<fleet_name>-<role>. Don't use brainstore-reader-<name>: Brainstore reads that as a dedicated pool."
+  default     = null
+}
+
+variable "role_tag" {
+  type        = string
+  description = "BrainstoreRole tag of the ALB and ECS service. Defaults to the fleet and role in title case, e.g. BurstReader."
+  default     = null
+}
+
+variable "host_role_tag" {
+  type        = string
+  description = "BrainstoreRole tag of the hosts, which Brainstore reports as its role. Defaults to role_tag."
+  default     = null
 }
 
 variable "kms_key_arn" {
