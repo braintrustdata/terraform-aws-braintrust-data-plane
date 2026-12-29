@@ -566,7 +566,7 @@ module "services" {
   custom_tags                         = local.all_custom_tags
 
   # Observability
-  internal_observability_api_key                = local.use_existing_internal_observability_secret ? data.aws_secretsmanager_secret_version.internal_observability_api_key[0].secret_string : var.internal_observability_api_key
+  internal_observability_api_key                = length(data.aws_secretsmanager_secret_version.internal_observability_api_key) > 0 ? data.aws_secretsmanager_secret_version.internal_observability_api_key[0].secret_string : var.internal_observability_api_key
   internal_observability_env_name               = var.internal_observability_env_name
   internal_observability_region                 = var.internal_observability_region
   internal_observability_trace_disabled_plugins = var.internal_observability_trace_disabled_plugins
@@ -1139,7 +1139,7 @@ module "iam" {
   service_token_secret_keys                  = var.service_token_secret_keys
   ai_gateway_usage_signing_key               = var.ai_gateway_usage_signing_key
 
-  existing_internal_observability_api_key_secret_arn = local.use_existing_internal_observability_secret ? var.existing_internal_observability_api_key_secret.arn : null
+  existing_internal_observability_api_key_secret_arn = local.use_existing_internal_observability_secret && local.use_internal_observability_secret ? var.existing_internal_observability_api_key_secret.arn : null
 
   # A standalone run has no created_resources, so the child needs to know when the
   # URL secret is the assembled one and which caller credentials secret to read.

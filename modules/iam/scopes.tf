@@ -88,7 +88,7 @@ locals {
   kms_key_is_module_created              = local.caller_kms_key_arn == null
   brainstore_bucket_is_module_created    = local.existing_brainstore_s3_bucket_arn == null
   license_secret_is_module_created       = var.existing_brainstore_license_key_secret == null
-  observability_secret_is_module_created = var.existing_internal_observability_api_key_secret_arn == null
+  observability_secret_is_module_created = local.existing_internal_observability_api_key_secret_arn == null
   database_secret_is_module_created      = local.postgres_connection_override_credentials_secret_arn == null
 }
 
@@ -126,7 +126,7 @@ locals {
 # empty when the module creates the resource instead.
 locals {
   existing_license_secret_arns       = local.license_secret_is_module_created ? [] : [var.existing_brainstore_license_key_secret.arn]
-  existing_observability_secret_arns = var.internal_observability_enabled && !local.observability_secret_is_module_created ? [var.existing_internal_observability_api_key_secret_arn] : []
+  existing_observability_secret_arns = var.internal_observability_enabled && !local.observability_secret_is_module_created ? [local.existing_internal_observability_api_key_secret_arn] : []
   existing_brainstore_bucket_arns    = local.brainstore_bucket_is_module_created ? [] : [local.existing_brainstore_s3_bucket_arn, "${local.existing_brainstore_s3_bucket_arn}/*"]
   existing_attachment_bucket_arns    = local.existing_attachment_s3_bucket_arn == null ? [] : [local.existing_attachment_s3_bucket_arn, "${local.existing_attachment_s3_bucket_arn}/*"]
 

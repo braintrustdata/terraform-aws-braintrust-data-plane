@@ -93,3 +93,34 @@ run "standalone_iam_grants_existing_secret_exactly" {
     error_message = "With an existing secret, every role that reads the key must get its exact ARN and no module secret pattern."
   }
 }
+
+run "external_eks_skips_existing_secret" {
+  command = plan
+  variables {
+    use_deployment_mode_external_eks               = true
+    enable_eks_pod_identity                        = true
+    existing_internal_observability_api_key_secret = { arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:existing-observability" }
+  }
+  assert {
+    condition     = length(data.aws_secretsmanager_secret_version.internal_observability_api_key) == 0 && !local.use_internal_observability_secret && local.internal_observability_api_key_secret_arn == ""
+    error_message = "External EKS has no consumers, so it must neither read the existing secret nor pass it on."
+  }
+}
+
+run "standalone_iam_empty_existing_arn_matches_unset" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    region                                             = "us-east-1"
+    account_id                                         = "123456789012"
+    iam_owner                                          = "customer"
+    internal_observability_enabled                     = true
+    existing_internal_observability_api_key_secret_arn = ""
+  }
+
+  assert {
+    condition     = strcontains(aws_iam_role_policy.api_ecs_task_execution_secrets[0].policy, "internal-observability/api-key") && !contains(keys(output.policy_inputs), "existing_internal_observability_api_key_secret_arn")
+    error_message = "An empty existing ARN must grant and hash the same as an unset one."
+  }
+}

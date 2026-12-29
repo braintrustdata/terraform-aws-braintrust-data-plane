@@ -164,9 +164,11 @@ locals {
   brainstore_license_key_secret_arn  = var.existing_brainstore_license_key_secret != null ? var.existing_brainstore_license_key_secret.arn : var.created_resources.brainstore_license_key_secret_arn
   brainstore_license_key_kms_key_arn = local.existing_brainstore_license_key_kms_key_arn
 
-  internal_observability_api_key_secret_arn = var.existing_internal_observability_api_key_secret_arn != null ? var.existing_internal_observability_api_key_secret_arn : var.created_resources.internal_observability_api_key_secret_arn
-  brainstore_s3_bucket_arn                  = local.existing_brainstore_s3_bucket_arn != null ? local.existing_brainstore_s3_bucket_arn : var.created_resources.brainstore_s3_bucket_arn
-  quarantine_vpc_id                         = local.existing_quarantine_vpc_id != null ? local.existing_quarantine_vpc_id : var.created_resources.quarantine_vpc_id
+  # An empty string means unset, as for the other hashed strings.
+  existing_internal_observability_api_key_secret_arn = var.existing_internal_observability_api_key_secret_arn == "" ? null : var.existing_internal_observability_api_key_secret_arn
+  internal_observability_api_key_secret_arn          = local.existing_internal_observability_api_key_secret_arn != null ? local.existing_internal_observability_api_key_secret_arn : var.created_resources.internal_observability_api_key_secret_arn
+  brainstore_s3_bucket_arn                           = local.existing_brainstore_s3_bucket_arn != null ? local.existing_brainstore_s3_bucket_arn : var.created_resources.brainstore_s3_bucket_arn
+  quarantine_vpc_id                                  = local.existing_quarantine_vpc_id != null ? local.existing_quarantine_vpc_id : var.created_resources.quarantine_vpc_id
 
   # Strip optional :json-key:version-stage:version-id so IAM Resource is the secret ARN.
   braintrust_api_extra_secret_arns = [
@@ -243,7 +245,7 @@ locals {
     ai_gateway_usage_signing_key_arn                    = local.ai_gateway_usage_signing_key_arn
     function_secret_keys_secret_arn                     = local.function_secret_keys_secret_arn
     service_token_secret_keys_secret_arn                = local.service_token_secret_keys_secret_arn
-    existing_internal_observability_api_key_secret_arn  = var.existing_internal_observability_api_key_secret_arn
+    existing_internal_observability_api_key_secret_arn  = local.existing_internal_observability_api_key_secret_arn
   }
 
   policy_input_lists = {
