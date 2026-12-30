@@ -62,7 +62,7 @@ resource "aws_elasticache_replication_group" "main" {
   replication_group_id = "${var.deployment_name}-redis-rg"
   description          = "${var.deployment_name} redis"
 
-  engine            = "redis"
+  engine            = var.redis_engine
   engine_version    = var.redis_version
   node_type         = var.redis_instance_type
   apply_immediately = var.apply_immediately
