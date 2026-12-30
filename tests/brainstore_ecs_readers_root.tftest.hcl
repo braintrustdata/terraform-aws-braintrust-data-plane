@@ -11,6 +11,35 @@ variables {
   primary_org_name       = "test-org"
   deployment_name        = "bt-test"
   brainstore_license_key = "test-license"
+  # Set so the API env vars don't depend on the CloudFront domain, which a plan
+  # can't know yet.
+  quarantine_proxy_url = "https://proxy.example.com/v1/proxy"
+}
+
+# Which API env vars exist also depends on these NLB DNS names.
+override_resource {
+  target          = module.brainstore[0].aws_lb.brainstore_writer[0]
+  override_during = plan
+  values = {
+    dns_name = "writer.internal"
+    arn      = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/bt-test-bs-writer/4444444444444444"
+  }
+}
+override_resource {
+  target          = module.brainstore[0].aws_lb.brainstore_fast_reader[0]
+  override_during = plan
+  values = {
+    dns_name = "fast-reader.internal"
+    arn      = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/bt-test-bs-fast-reader/5555555555555555"
+  }
+}
+override_resource {
+  target          = module.brainstore[0].aws_lb.brainstore_automation_writer[0]
+  override_during = plan
+  values = {
+    dns_name = "automation-writer.internal"
+    arn      = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/bt-test-bs-automation/3333333333333333"
+  }
 }
 
 run "ecs_readers_off_by_default" {
@@ -27,6 +56,14 @@ run "ecs_readers_off_by_default" {
       output.brainstore_ecs_fast_reader_url == null
     )
     error_message = "The ECS readers must be off unless enabled."
+  }
+
+  assert {
+    condition = alltrue([
+      for env in values(module.api_ecs[0].service_env_vars) :
+      !contains(keys(env), "BRAINSTORE_ECS_READER_URL") && !contains(keys(env), "BRAINSTORE_ECS_FAST_READER_URL")
+    ])
+    error_message = "The API must not get ECS reader URLs unless the readers are enabled."
   }
 }
 
@@ -72,6 +109,15 @@ run "ecs_readers_on_with_burst_readers" {
       BRAINSTORE_ECS_FAST_READER_URL = "http://fast.internal:4000"
     })
     error_message = "The ECS API must get each fleet's own ALB URL and nothing else."
+  }
+
+  assert {
+    condition = alltrue([
+      for env in values(module.api_ecs[0].service_env_vars) :
+      lookup(env, "BRAINSTORE_ECS_READER_URL", null) == "http://reader.internal:4000" &&
+      lookup(env, "BRAINSTORE_ECS_FAST_READER_URL", null) == "http://fast.internal:4000"
+    ])
+    error_message = "Every API ECS container must get both ECS reader URLs."
   }
 
   assert {
