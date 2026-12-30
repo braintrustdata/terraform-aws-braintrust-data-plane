@@ -93,6 +93,12 @@
       "Resource": "*"
     },
     {
+      "Sid": "ReadEcsOptimizedAmiParameters",
+      "Effect": "Allow",
+      "Action": "ssm:GetParameter",
+      "Resource": "arn:<AWS_PARTITION>:ssm:<AWS_REGION>::parameter/aws/service/ecs/optimized-ami/*"
+    },
+    {
       "Sid": "ReadIamMetadata",
       "Effect": "Allow",
       "Action": [
