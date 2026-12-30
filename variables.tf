@@ -2776,6 +2776,176 @@ variable "brainstore_burst_reader_extra_secrets" {
   default     = []
 }
 
+variable "enable_brainstore_ecs_readers" {
+  type        = bool
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Runs Brainstore readers on ECS behind their own internal ALB, next to the EC2 readers, and gives the API their URL. Not supported with external EKS or create_iam = false."
+  default     = false
+
+  validation {
+    condition     = !var.enable_brainstore_ecs_readers || !var.use_deployment_mode_external_eks
+    error_message = "enable_brainstore_ecs_readers is not supported with use_deployment_mode_external_eks = true."
+  }
+
+  validation {
+    condition     = !var.enable_brainstore_ecs_readers || var.override_brainstore_iam_role_trust_policy == null
+    error_message = "enable_brainstore_ecs_readers is not supported with override_brainstore_iam_role_trust_policy: the ECS readers' tasks must be able to assume the Brainstore role."
+  }
+
+  validation {
+    condition     = !var.enable_brainstore_ecs_readers || var.brainstore_ecs_reader_instance_type != null
+    error_message = "enable_brainstore_ecs_readers requires brainstore_ecs_reader_instance_type."
+  }
+}
+
+variable "brainstore_ecs_reader_instance_type" {
+  type        = string
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Host instance type (Graviton with local NVMe). Required with enable_brainstore_ecs_readers."
+  default     = null
+}
+
+variable "brainstore_ecs_reader_min_count" {
+  type        = number
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Minimum ECS reader tasks, one per host."
+  default     = 2
+
+  validation {
+    condition     = var.brainstore_ecs_reader_min_count >= 1
+    error_message = "brainstore_ecs_reader_min_count must be at least 1."
+  }
+}
+
+variable "brainstore_ecs_reader_max_count" {
+  type        = number
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Maximum ECS reader tasks, one per host."
+  default     = 10
+
+  validation {
+    condition     = var.brainstore_ecs_reader_max_count >= var.brainstore_ecs_reader_min_count
+    error_message = "brainstore_ecs_reader_max_count must be at least brainstore_ecs_reader_min_count."
+  }
+}
+
+variable "brainstore_ecs_reader_cpu_target_utilization" {
+  type        = number
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Average CPU utilization that ECS reader autoscaling targets."
+  default     = 70
+}
+
+variable "brainstore_ecs_reader_alb_idle_timeout" {
+  type        = number
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Idle timeout in seconds for the ECS reader ALB."
+  default     = 900
+}
+
+variable "brainstore_ecs_reader_deregistration_delay" {
+  type        = number
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Seconds the ECS reader ALB drains a stopping task."
+  default     = 35
+}
+
+variable "brainstore_ecs_reader_extra_env_vars" {
+  type        = map(string)
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Extra non-secret environment variables for the ECS readers. brainstore_extra_env_vars doesn't apply to them."
+  default     = {}
+}
+
+variable "brainstore_ecs_reader_extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Extra ECS secrets for the ECS readers. valueFrom is a Secrets Manager ARN, optionally pinned as ARN:::version-id. The secret must use the deployment KMS key or the default Secrets Manager key."
+  default     = []
+}
+
+variable "enable_brainstore_ecs_fast_readers" {
+  type        = bool
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Runs Brainstore fast readers on ECS behind their own internal ALB, next to the EC2 fast readers, and gives the API their URL. Requires brainstore_fast_reader_instance_count > 0. Not supported with external EKS or create_iam = false."
+  default     = false
+
+  validation {
+    condition     = !var.enable_brainstore_ecs_fast_readers || !var.use_deployment_mode_external_eks
+    error_message = "enable_brainstore_ecs_fast_readers is not supported with use_deployment_mode_external_eks = true."
+  }
+
+  validation {
+    condition     = !var.enable_brainstore_ecs_fast_readers || var.override_brainstore_iam_role_trust_policy == null
+    error_message = "enable_brainstore_ecs_fast_readers is not supported with override_brainstore_iam_role_trust_policy: the ECS fast readers' tasks must be able to assume the Brainstore role."
+  }
+
+  validation {
+    condition     = !var.enable_brainstore_ecs_fast_readers || var.brainstore_ecs_fast_reader_instance_type != null
+    error_message = "enable_brainstore_ecs_fast_readers requires brainstore_ecs_fast_reader_instance_type."
+  }
+
+  # The API sends fast queries to the ECS fast readers only when EC2 fast readers exist.
+  validation {
+    condition     = !var.enable_brainstore_ecs_fast_readers || var.brainstore_fast_reader_instance_count > 0
+    error_message = "enable_brainstore_ecs_fast_readers requires brainstore_fast_reader_instance_count > 0."
+  }
+}
+
+variable "brainstore_ecs_fast_reader_instance_type" {
+  type        = string
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Host instance type (Graviton with local NVMe). Required with enable_brainstore_ecs_fast_readers."
+  default     = null
+}
+
+variable "brainstore_ecs_fast_reader_min_count" {
+  type        = number
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Minimum ECS fast reader tasks, one per host."
+  default     = 2
+
+  validation {
+    condition     = var.brainstore_ecs_fast_reader_min_count >= 1
+    error_message = "brainstore_ecs_fast_reader_min_count must be at least 1."
+  }
+}
+
+variable "brainstore_ecs_fast_reader_max_count" {
+  type        = number
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Maximum ECS fast reader tasks, one per host."
+  default     = 10
+
+  validation {
+    condition     = var.brainstore_ecs_fast_reader_max_count >= var.brainstore_ecs_fast_reader_min_count
+    error_message = "brainstore_ecs_fast_reader_max_count must be at least brainstore_ecs_fast_reader_min_count."
+  }
+}
+
+variable "brainstore_ecs_fast_reader_cpu_target_utilization" {
+  type        = number
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Average CPU utilization that ECS fast reader autoscaling targets."
+  default     = 70
+}
+
+variable "brainstore_ecs_fast_reader_alb_idle_timeout" {
+  type        = number
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Idle timeout in seconds for the ECS fast reader ALB."
+  default     = 900
+}
+
+variable "brainstore_ecs_fast_reader_deregistration_delay" {
+  type        = number
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Seconds the ECS fast reader ALB drains a stopping task."
+  default     = 35
+}
+
+variable "brainstore_ecs_fast_reader_extra_env_vars" {
+  type        = map(string)
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Extra non-secret environment variables for the ECS fast readers. They override the fast reader defaults. brainstore_extra_env_vars_fast_reader doesn't apply to them."
+  default     = {}
+}
+
+variable "brainstore_ecs_fast_reader_extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Extra ECS secrets for the ECS fast readers. valueFrom is a Secrets Manager ARN, optionally pinned as ARN:::version-id. The secret must use the deployment KMS key or the default Secrets Manager key."
+  default     = []
+}
+
 variable "service_extra_env_vars" {
   type = object({
     CatchupETL               = map(string)
