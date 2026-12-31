@@ -18,31 +18,6 @@ mock_provider "aws" {
   mock_data "aws_subnet" {
     defaults = { vpc_id = "vpc-0123456789abcdef0" }
   }
-  mock_resource "aws_cloudformation_stack" {
-    defaults = {
-      outputs = {
-        ImageArn            = "arn:aws:lambda:us-east-1:123456789012:microvm-image:bt-loop-bt-test"
-        ImageVersion        = "1"
-        NetworkConnectorArn = "arn:aws:lambda:us-east-1:123456789012:network-connector:bt-loop-bt-test-restricted-egress"
-      }
-    }
-  }
-  mock_resource "aws_vpc_endpoint" {
-    defaults = {
-      dns_entry = [
-        {
-          dns_name       = "vpce-0123456789abcdef0-abcdefgh.vpce-svc-0123456789abcdef0.us-east-1.vpce.amazonaws.com"
-          hosted_zone_id = "Z7HUB22UULQXV"
-        },
-      ]
-    }
-  }
-  mock_resource "aws_lb" {
-    defaults = { arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/bt-test-loop-egress/1111111111111111" }
-  }
-  mock_resource "aws_lb_target_group" {
-    defaults = { arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bt-test-loop-egress/2222222222222222" }
-  }
 }
 
 mock_provider "random" {}
@@ -295,6 +270,15 @@ run "tags_loop_runtime_ecs_roles_with_braintrust_owner" {
     brainstore_license_key_secret_version     = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     brainstore_license_key_kms_key_arn        = "arn:aws:kms:us-east-1:123456789012:key/license"
     custom_tags                               = { Environment = "test", BraintrustIAMOwner = "customer" }
+    sandbox_service = {
+      endpoint              = "https://nodes.bt-test.sandbox.internal:9400"
+      image                 = "public.ecr.aws/braintrust/codex-runtime:test"
+      egress_gateway_url    = "http://loop-egress.example.internal:4002"
+      client_tls_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
+      cluster_name          = "bt-test-sandbox"
+      kubernetes_api_url    = "https://eks.example.internal"
+      kubernetes_ca         = "test-ca"
+    }
   }
 
   assert {
@@ -315,56 +299,6 @@ run "tags_loop_runtime_ecs_roles_with_braintrust_owner" {
       ] : tags.Environment == "test"
     ])
     error_message = "The Loop runtime task roles must keep unrelated caller tags."
-  }
-}
-
-run "tags_loop_microvm_roles_with_braintrust_owner" {
-  command = plan
-  module { source = "./modules/loop-runtime-sandbox-aws-microvm" }
-
-  variables {
-    deployment_name             = "bt-test"
-    microvm_version_tag         = "test"
-    endpoint_vpc_id             = "vpc-11111111111111111"
-    endpoint_subnet_ids         = ["subnet-11111111111111111", "subnet-22222222222222222", "subnet-33333333333333333"]
-    runtime_security_group_id   = "sg-11111111111111111"
-    enable_microvm_runtime_logs = true
-    custom_tags                 = { Environment = "test", BraintrustIAMOwner = "customer" }
-  }
-
-  override_data {
-    target = data.aws_subnet.egress_gateway_nlb[0]
-    values = { availability_zone = "us-east-1a" }
-  }
-  override_data {
-    target = data.aws_subnet.egress_gateway_nlb[1]
-    values = { availability_zone = "us-east-1b" }
-  }
-  override_data {
-    target = data.aws_subnet.egress_gateway_nlb[2]
-    values = { availability_zone = "us-east-1c" }
-  }
-
-  assert {
-    condition = alltrue([
-      for tags in [
-        aws_iam_role.network_connector_operator[0].tags,
-        aws_iam_role.microvm_image_build.tags,
-        aws_iam_role.microvm_execution[0].tags,
-      ] : tags.BraintrustIAMOwner == "braintrust"
-    ])
-    error_message = "A caller tag must not override BraintrustIAMOwner on the MicroVM connector, image build and execution roles."
-  }
-
-  assert {
-    condition = alltrue([
-      for tags in [
-        aws_iam_role.network_connector_operator[0].tags,
-        aws_iam_role.microvm_image_build.tags,
-        aws_iam_role.microvm_execution[0].tags,
-      ] : tags.Environment == "test"
-    ])
-    error_message = "The MicroVM connector, image build and execution roles must keep unrelated caller tags."
   }
 }
 

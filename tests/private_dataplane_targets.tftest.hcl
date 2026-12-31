@@ -107,6 +107,15 @@ run "loop_runtime_registers_direct_customer_targets" {
     authorized_security_groups = {
       "API" = "sg-44444444444444444"
     }
+    sandbox_service = {
+      endpoint              = "https://nodes.bt-test.sandbox.internal:9400"
+      image                 = "public.ecr.aws/braintrust/codex-runtime:test"
+      egress_gateway_url    = "http://loop-egress.example.internal:4002"
+      client_tls_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
+      cluster_name          = "bt-test-sandbox"
+      kubernetes_api_url    = "https://eks.example.internal"
+      kubernetes_ca         = "test-ca"
+    }
   }
 
   assert {

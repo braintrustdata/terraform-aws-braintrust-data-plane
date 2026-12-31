@@ -27,6 +27,15 @@ variables {
   braintrust_api_url                = "https://api.example.com"
 
   sandbox_egress_gateway_target_group_arns = { "Loop Sandbox Egress Gateway" = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/bt-test-loop-egress/2222222222222222" }
+  sandbox_service = {
+    endpoint              = "https://nodes.bt-test.sandbox.internal:9400"
+    image                 = "public.ecr.aws/braintrust/codex-runtime:test"
+    egress_gateway_url    = "http://loop-egress.example.internal:4002"
+    client_tls_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
+    cluster_name          = "bt-test-sandbox"
+    kubernetes_api_url    = "https://eks.example.internal"
+    kubernetes_ca         = "test-ca"
+  }
 }
 
 run "wal_markers_with_redis_locks" {

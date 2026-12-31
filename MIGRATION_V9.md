@@ -6,6 +6,25 @@ v9 makes that bucket optional. A module-created code bundle bucket and its encry
 
 The bucket policy and the public access block were already indexed in v8. This upgrade does not move them again.
 
+v9 also removes the Lambda MicroVM sandbox backend. Loop always runs its sandboxes on Sandbox Service.
+
+## Loop on Lambda MicroVMs
+
+Skip this section if `enable_loop_runtime` is false, or if your stack already runs Loop on Sandbox Service and has no Lambda sandbox infrastructure. In the second case, delete the removed inputs below if you set them; the upgrade doesn't change your sandboxes.
+
+If your configuration sets `create_loop_runtime_microvm = true`, finish the [v8 migration](MIGRATION_V8.md) on v8 first. Its last apply sets `create_loop_runtime_microvm = false`, after the running MicroVMs have expired. Then upgrade to v9.
+
+Until then, a v9 plan fails with `An argument named "create_loop_runtime_microvm" is not expected here`. Don't delete the input to get past that error before the v8 migration is done. v9 would switch Loop and delete the Lambda infrastructure in the same apply, and AWS refuses to delete a MicroVM image while a MicroVM is running or suspended.
+
+Once the Lambda infrastructure is gone, delete these inputs from your configuration as part of the v9 upgrade. Nothing replaces them:
+
+- `create_sandbox_service`, `enable_sandbox_service` and `create_loop_runtime_microvm`
+- `loop_runtime_microvm_minimum_memory_mib`, `loop_runtime_microvm_max_idle_duration_seconds`, `loop_runtime_microvm_suspended_duration_seconds`, `loop_runtime_microvm_maximum_duration_seconds` and `loop_runtime_microvm_auth_token_expiration_minutes`
+- `enable_loop_runtime_microvm_runtime_logs`
+- `loop_runtime_sandbox_egress_mode`, `loop_runtime_sandbox_vpc_cidr`, `loop_runtime_sandbox_existing_vpc_id`, `loop_runtime_sandbox_manage_existing_vpc_dns_firewall` and `loop_runtime_sandbox_existing_private_subnet_1_id` through `_3_id`
+
+The `loop_runtime_microvm_image_arn` output is gone too, and `monitoring_contract` no longer lists the `loop-runtime-sandbox` log group.
+
 ## Existing code bundle bucket
 
 `create_code_bundle_s3_bucket = false` with `existing_code_bundle_s3_bucket_arn` uses a bucket this module does not create. Set that only on a new stack's first apply, for a bucket this module has never managed. The bucket must be in the deployment region. Terraform reads the bucket during plan and rejects one in another region. The caller owns the bucket's configuration. [Existing code bundle bucket](README.md#existing-code-bundle-bucket) has the inputs.

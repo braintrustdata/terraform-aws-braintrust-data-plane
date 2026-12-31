@@ -13,16 +13,11 @@ mock_provider "http" {
 }
 
 variables {
-  # Lambda MicroVM sandboxes, as v7 stacks pin them before upgrading. Sandbox
-  # Service behavior is covered in sandbox_service_network.tftest.hcl.
-  create_sandbox_service      = false
-  enable_sandbox_service      = false
-  create_loop_runtime_microvm = true
-  braintrust_org_name         = "test-org"
-  primary_org_name            = "test-org"
-  deployment_name             = "bt-test"
-  brainstore_license_key      = "test-license"
-  enable_loop_runtime         = true
+  braintrust_org_name    = "test-org"
+  primary_org_name       = "test-org"
+  deployment_name        = "bt-test"
+  brainstore_license_key = "test-license"
+  enable_loop_runtime    = true
 }
 
 run "loop_private_endpoint" {
@@ -41,8 +36,8 @@ run "loop_private_endpoint" {
   }
 
   assert {
-    condition     = length(module.loop_runtime_ecs) == 1 && length(module.loop_runtime_sandbox_aws_microvm) == 1
-    error_message = "Loop must create the runtime and MicroVM modules."
+    condition     = length(module.loop_runtime_ecs) == 1 && length(module.sandbox_service) == 1
+    error_message = "Loop must create the runtime and Sandbox Service modules."
   }
   assert {
     condition     = module.loop_runtime_sandbox_ca_key.key != null
@@ -90,17 +85,6 @@ run "loop_keeps_an_explicit_public_api_url" {
       !contains(keys(local.loop_runtime_env_vars), "LOOP_RUNTIME_ADDITIONAL_ORG_API_URL")
     )
     error_message = "An explicit public URL must retain the caller's control over which URLs Loop serves."
-  }
-}
-
-run "loop_with_existing_sandbox_vpc_dns_firewall" {
-  command = plan
-  variables {
-    loop_runtime_sandbox_existing_vpc_id                  = "vpc-0123456789abcdef0"
-    loop_runtime_sandbox_existing_private_subnet_1_id     = "subnet-0123456789abcdef0"
-    loop_runtime_sandbox_existing_private_subnet_2_id     = "subnet-0123456789abcdef1"
-    loop_runtime_sandbox_existing_private_subnet_3_id     = "subnet-0123456789abcdef2"
-    loop_runtime_sandbox_manage_existing_vpc_dns_firewall = true
   }
 }
 
@@ -190,55 +174,10 @@ run "rejects_sandbox_ca_key_in_extra_env_vars" {
   expect_failures = [var.loop_runtime_extra_env_vars]
 }
 
-run "rejects_empty_existing_sandbox_subnet_1_id" {
-  command = plan
-  variables {
-    loop_runtime_sandbox_existing_vpc_id              = "vpc-0123456789abcdef0"
-    loop_runtime_sandbox_existing_private_subnet_1_id = ""
-    loop_runtime_sandbox_existing_private_subnet_2_id = "subnet-0123456789abcdef1"
-    loop_runtime_sandbox_existing_private_subnet_3_id = "subnet-0123456789abcdef2"
-  }
-  expect_failures = [var.loop_runtime_sandbox_existing_private_subnet_1_id]
-}
-
-run "rejects_empty_existing_sandbox_subnet_2_id" {
-  command = plan
-  variables {
-    loop_runtime_sandbox_existing_vpc_id              = "vpc-0123456789abcdef0"
-    loop_runtime_sandbox_existing_private_subnet_1_id = "subnet-0123456789abcdef0"
-    loop_runtime_sandbox_existing_private_subnet_2_id = " "
-    loop_runtime_sandbox_existing_private_subnet_3_id = "subnet-0123456789abcdef2"
-  }
-  expect_failures = [var.loop_runtime_sandbox_existing_private_subnet_2_id]
-}
-
-run "rejects_empty_existing_sandbox_subnet_3_id" {
-  command = plan
-  variables {
-    loop_runtime_sandbox_existing_vpc_id              = "vpc-0123456789abcdef0"
-    loop_runtime_sandbox_existing_private_subnet_1_id = "subnet-0123456789abcdef0"
-    loop_runtime_sandbox_existing_private_subnet_2_id = "subnet-0123456789abcdef1"
-    loop_runtime_sandbox_existing_private_subnet_3_id = "  "
-  }
-  expect_failures = [var.loop_runtime_sandbox_existing_private_subnet_3_id]
-}
-
-run "rejects_internet_sandbox_egress" {
-  command = plan
-  variables {
-    loop_runtime_sandbox_egress_mode = "internet"
-  }
-  expect_failures = [var.loop_runtime_sandbox_egress_mode]
-}
-
 run "loop_runtime_version_override_pins_image" {
   command = plan
   variables {
     loop_runtime_version_override = "v1.2.3"
-  }
-  override_data {
-    target = module.loop_runtime_sandbox_aws_microvm[0].data.http.microvm_artifact_version
-    values = { status_code = 200, response_body = "microvm/loop-runtime/versions/v1.2.3.zip" }
   }
   assert {
     condition     = local.loop_runtime_version == "v1.2.3"

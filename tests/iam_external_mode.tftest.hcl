@@ -267,14 +267,20 @@ run "rejects_external_eks_in_external_mode" {
 run "rejects_loop_runtime_in_external_mode" {
   command = plan
 
-  # Pins Loop to its v7 Lambda sandboxes, so Sandbox Service, which needs its own
-  # subnets and lookups, stays out of this plan and only the external mode
-  # rejection fails.
+  # Valid Sandbox Service subnets, so only the external mode rejection fails.
   variables {
-    enable_loop_runtime         = true
-    create_sandbox_service      = false
-    enable_sandbox_service      = false
-    create_loop_runtime_microvm = true
+    enable_loop_runtime                          = true
+    sandbox_service_existing_private_subnet_1_id = "subnet-55555555"
+    sandbox_service_existing_private_subnet_2_id = "subnet-66666666"
+    sandbox_service_existing_private_subnet_3_id = "subnet-77777777"
+  }
+  override_data {
+    target = module.sandbox_service[0].data.aws_subnet.data_plane
+    values = { vpc_id = "vpc-12345678" }
+  }
+  override_data {
+    target = module.sandbox_service[0].data.aws_subnet.private
+    values = { vpc_id = "vpc-12345678" }
   }
 
   expect_failures = [var.create_iam]

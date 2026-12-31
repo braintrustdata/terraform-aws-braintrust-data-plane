@@ -32,6 +32,15 @@ variables {
   internal_observability_env_name               = "test"
   internal_observability_region                 = "us5"
   monitoring_telemetry                          = "status,metrics,usage,memprof,traces,logs"
+  sandbox_service = {
+    endpoint              = "https://nodes.bt-test.sandbox.internal:9400"
+    image                 = "public.ecr.aws/braintrust/codex-runtime:test"
+    egress_gateway_url    = "http://loop-egress.example.internal:4002"
+    client_tls_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
+    cluster_name          = "bt-test-sandbox"
+    kubernetes_api_url    = "https://eks.example.internal"
+    kubernetes_ca         = "test-ca"
+  }
 }
 
 run "full_pulse_skips_datadog_agent_telemetry" {
@@ -49,7 +58,7 @@ run "full_pulse_skips_datadog_agent_telemetry" {
     condition = (
       [for env in jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions)[0].environment : env if startswith(env.name, "BRAINSTORE_OTLP_")] == [{ name = "BRAINSTORE_OTLP_HTTP_ENDPOINT", value = "" }, { name = "BRAINSTORE_OTLP_TELEMETRY", value = "metrics,traces" }] &&
       jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions)[0].logConfiguration.logDriver == "awslogs" &&
-      [for container in jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions) : container.name] == ["loop-runtime", "datadog-agent"]
+      [for container in jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions) : container.name] == ["loop-runtime", "sandbox-tls-init", "datadog-agent"]
     )
     error_message = "With full Pulse, Loop must disable OTLP and FireLens but keep the Datadog agent."
   }
@@ -108,10 +117,10 @@ run "without_agent_runs_no_datadog_sidecars" {
 
   assert {
     condition = (
-      [for container in jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions) : container.name] == ["loop-runtime"] &&
+      [for container in jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions) : container.name] == ["loop-runtime", "sandbox-tls-init"] &&
       jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions)[0].logConfiguration.logDriver == "awslogs" &&
       length([for env in jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions)[0].environment : env if startswith(env.name, "BRAINSTORE_OTLP_") || env.name == "BRAINSTORE_STATSD_ENDPOINT"]) == 0
     )
-    error_message = "Without the agent and with full Pulse, Loop must run alone with no local agent endpoints."
+    error_message = "Without the agent and with full Pulse, Loop must run no Datadog sidecars and set no local agent endpoints."
   }
 }

@@ -17,7 +17,7 @@ This is a Terraform module that deploys the Braintrust hybrid data plane on AWS.
 │   ├── kms/                 # Encryption keys
 │   ├── loop-runtime-alb/    # Loop Runtime internal ALB
 │   ├── loop-runtime-ecs/    # Loop Runtime ECS service
-│   ├── loop-runtime-sandbox-aws-microvm/ # Loop sandbox MicroVM network and image
+│   ├── sandbox-service/     # Loop sandbox fleet (EKS, Firecracker workers, installers)
 │   ├── services/            # Migration, cron, CatchupETL, and quarantine Lambdas
 │   ├── services-common/     # Shared IAM, SGs, secrets (API/Brainstore/quarantine)
 │   ├── storage/             # S3 buckets

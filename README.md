@@ -411,14 +411,10 @@ enable_loop_runtime = true
 ```
 
 Restricted sandbox egress requires Loop runtime **2.16.0 or later**, which serves the proxy on port 4002.
-The module selects the runtime image and matching MicroVM guest artifact by default.
-Set `loop_runtime_version_override` to pin both to a specific release, such as `"v2.16.0"`.
+The module selects the runtime image by default.
+Set `loop_runtime_version_override` to pin it to a specific release, such as `"v2.16.0"`.
 
 Loop sends model requests to the private AI gateway.
-
-Loop connects to MicroVM endpoints through an interface VPC endpoint in the main VPC.
-The endpoint policy allows connections only to MicroVMs in the deployment account.
-The public MicroVM endpoint remains available because AWS does not support its removal.
 
 ### Sandbox CA key
 
@@ -447,51 +443,10 @@ Use the module name from your configuration in place of `braintrust-data-plane`.
 The key stays in AWS after removal from state.
 Schedule its deletion in KMS only after no checkpoint needs it.
 
-### Sandbox isolation
-
-The module creates a dedicated sandbox VPC with no outbound route.
-Sandboxes reach the Loop runtime proxy through a PrivateLink endpoint on port 4002; the proxy authorizes each request, and DNS Firewall allows only the endpoint hostname.
-`loop_runtime_sandbox_egress_mode` is deprecated and only accepts `"restricted"`.
-The original three connector subnets keep their availability zones and CIDRs during upgrades; three additional subnets place the endpoint in the main VPC's availability zones.
-The security group declares TCP/UDP port 53 egress to `169.254.169.253` and the VPC's primary IPv4 CIDR address plus two.
-[AmazonProvidedDNS traffic is not filtered by ordinary VPC security groups](https://docs.aws.amazon.com/vpc/latest/userguide/AmazonDNS-concepts.html); the managed DNS firewall restricts permitted names.
-
-For a module-managed sandbox VPC, `loop_runtime_sandbox_vpc_cidr` defaults to
-`"10.255.0.0/16"`. You can choose an IPv4 CIDR from `/16` through `/21`, for example:
-
-```hcl
-loop_runtime_sandbox_vpc_cidr = "10.255.0.0/21"
-```
-
-The module creates six `/24` subnets at offsets 1 through 6 within that CIDR:
-three connector subnets followed by three egress gateway endpoint subnets.
-The default preserves the existing VPC and subnet CIDRs. Changing the CIDR on an
-existing deployment replaces the sandbox VPC and subnets and interrupts sandbox
-connectivity. This input is ignored when supplying an existing sandbox VPC.
-
-You can supply a dedicated sandbox VPC with these inputs:
-
-```hcl
-loop_runtime_sandbox_existing_vpc_id                  = "vpc-0123456789abcdef0"
-loop_runtime_sandbox_existing_private_subnet_1_id     = "subnet-0123456789abcdef0"
-loop_runtime_sandbox_existing_private_subnet_2_id     = "subnet-0123456789abcdef1"
-loop_runtime_sandbox_existing_private_subnet_3_id     = "subnet-0123456789abcdef2"
-loop_runtime_sandbox_manage_existing_vpc_dns_firewall = true
-```
-
-The module verifies that each subnet belongs to the supplied VPC.
-It creates the sandbox security group and the egress gateway endpoint there.
-At least one supplied subnet must share an availability zone with the main VPC's private subnets.
-With `loop_runtime_sandbox_manage_existing_vpc_dns_firewall = true`, the module allows the created endpoint's hostname and blocks all other names in the supplied VPC during the same apply.
-These restrictions apply to the entire VPC; use a dedicated sandbox VPC.
-The flag defaults to `false`, leaving DNS policy to the caller; port 53 resolver allowances are declared in both cases.
-
-Do not use the sandbox VPC for access to internal services. Untrusted code can use that access.
-The caller controls routes and, when DNS Firewall management is disabled, must restrict DNS to `loop_runtime_sandbox_egress_gateway_dns_name` before using the sandboxes.
-
 ### Firecracker Sandbox Service
 
-Sandbox Service is an optional private EKS worker fleet. Loop Runtime stays on
+Loop runs its sandboxes on Sandbox Service, a private EKS worker fleet that the
+module deploys whenever `enable_loop_runtime` is true. Loop Runtime itself runs on
 ECS. This module requires AWS provider 6.37.0 or later; run `terraform init -upgrade`
 when upgrading an older provider lock.
 
@@ -502,41 +457,8 @@ change them. The installer is part of this module; its Helm and Python dependenc
 pins live in `modules/sandbox-service/installer/VERSIONS.json`.
 Use compatible API and Loop versions when overriding release versions.
 
-Three flags control the sandbox backend. Each has one job, and they have no
-effect while `enable_loop_runtime` is false:
-
-| Input | Default | Job |
-| --- | --- | --- |
-| `create_sandbox_service` | `true` | Deploy the Firecracker fleet (EKS cluster, workers and installers) |
-| `enable_sandbox_service` | `true` | Run Loop's sandboxes on the fleet; requires `create_sandbox_service` |
-| `create_loop_runtime_microvm` | `false` | Create the Lambda MicroVM sandbox infrastructure; `false` requires `enable_sandbox_service` |
-
-Every chat on Sandbox Service gets a fresh sandbox. Lambda files and running
-processes are not migrated.
-
-**Fresh start.** Enabling Loop uses the fleet by default. One apply; no Lambda
-sandbox infrastructure is created:
-
-```hcl
-enable_loop_runtime = true
-```
-
-**Migration from Loop on Lambda MicroVMs.** Pin the v7 behavior before upgrading
-to v8, then migrate in three applies so running MicroVMs are not attached when
-their network is removed. [MIGRATION_V8.md](MIGRATION_V8.md) has the exact values
-for each step:
-
-1. Pin `create_sandbox_service = false`, `enable_sandbox_service = false` and
-   `create_loop_runtime_microvm = true`, then upgrade.
-2. `create_sandbox_service = true`. The fleet runs beside the MicroVMs and Loop
-   keeps using Lambda.
-3. `enable_sandbox_service = true`. Loop switches. Setting it back to `false`
-   returns Loop to Lambda without recreating anything.
-4. After the MicroVMs expire (`loop_runtime_microvm_maximum_duration_seconds`,
-   8 hours by default), `create_loop_runtime_microvm = false`.
-
-Recreating the Lambda sandbox infrastructure later gives fresh sandboxes; it
-cannot recover earlier environments.
+Stacks that still run Loop on Lambda MicroVMs must move to Sandbox Service on v8
+before upgrading to v9. See [MIGRATION_V9.md](MIGRATION_V9.md#loop-on-lambda-microvms).
 
 With `create_vpc = true`, the module creates three dedicated worker subnets in
 the main VPC, using address blocks 4, 5 and 6 of its eight equal CIDR divisions.
@@ -563,9 +485,8 @@ and release artifacts.
 <a id="sandbox-service-network-acls"></a>
 
 **Network ACLs for existing VPCs.** By default, the module creates one dedicated
-network ACL for all three supplied subnets when it provisions the fleet, even
-before Loop switches to it. The module manages security groups regardless of
-who manages the ACL.
+network ACL for all three supplied subnets when it provisions the fleet. The
+module manages security groups regardless of who manages the ACL.
 
 - **Use the module ACL.** All three subnets must initially use the VPC default
   ACL. The module replaces those associations even if you customized the
@@ -581,8 +502,7 @@ who manages the ACL.
 
 After adoption, opting out, removing the fleet, or downgrading to a version
 without this feature returns the subnets to the VPC default ACL. Terraform
-does not restore a previous custom ACL. Switching backends alone keeps the
-ACL in place while the fleet exists.
+does not restore a previous custom ACL.
 
 The default workers use `c8id` instances with nested virtualization and local
 NVMe storage. EKS tries the configured types in order, and the default starts
@@ -591,8 +511,7 @@ with `c8id.2xlarge`; the larger sizes are capacity fallbacks. Regions without
 `r8id` sizes, which have the same features. This adds EKS, EC2 and interface endpoint costs.
 
 By default, Sandbox Service stores filesystem checkpoints in a dedicated private
-S3 bucket that the module creates when Loop and `create_sandbox_service` are on.
-Lambda MicroVMs do not use it. The default lifecycle rule expires checkpoints
+S3 bucket that the module creates when Loop is on. The default lifecycle rule expires checkpoints
 after 14 days (`sandbox_checkpoint_retention_days`) and keeps shared base-image
 chunks. Expired checkpoints start fresh sandboxes. Drain workers before removing
 the fleet. S3 refuses to delete the bucket while it contains objects.

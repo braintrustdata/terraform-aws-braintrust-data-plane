@@ -43,8 +43,7 @@ resource "aws_iam_role_policy" "task_execution_secrets" {
           ],
           compact([var.function_secret_keys_secret_arn, var.service_token_secret_arn]),
           local.observability_enabled ? [var.internal_observability_api_key_secret_arn] : [],
-          [var.brainstore_license_key_secret_arn],
-          var.sandbox_service == null ? [] : [var.sandbox_service.client_tls_secret_arn],
+          [var.brainstore_license_key_secret_arn, var.sandbox_service.client_tls_secret_arn],
           local.extra_secret_arns,
         )
       },
@@ -71,15 +70,6 @@ resource "aws_iam_role" "task" {
   tags = merge({
     Name = "${var.deployment_name}-loop-runtime-task"
   }, local.iam_tags)
-
-  lifecycle {
-    precondition {
-      # Enforce the no-secrets-in-sandbox posture: the injected sandbox policy
-      # must never grant Secrets Manager reads to the task role.
-      condition     = !strcontains(lower(var.additional_task_role_policy_json), "secretsmanager")
-      error_message = "additional_task_role_policy_json must not grant Secrets Manager access to the Loop runtime task role."
-    }
-  }
 }
 
 resource "aws_iam_role_policy" "brainstore_s3_access" {
@@ -308,15 +298,4 @@ resource "aws_iam_role_policy" "execute_command" {
       Resource = "*"
     }]
   })
-}
-
-# Sandbox-supplied IAM (MicroVM lifecycle, network connectors, optional PassRole).
-# Its lifetime follows the MicroVM infrastructure, not the selected backend: while
-# Loop switches to Sandbox Service, old tasks and a circuit-breaker rollback still
-# use this role to reach MicroVMs.
-resource "aws_iam_role_policy" "sandbox" {
-  count  = coalesce(var.create_sandbox_task_role_policy, var.sandbox_service == null) ? 1 : 0
-  name   = "LoopRuntimeSandbox"
-  role   = aws_iam_role.task.id
-  policy = var.additional_task_role_policy_json
 }

@@ -49,11 +49,6 @@ module "braintrust-data-plane" {
   enable_voice_sessions = false
   enable_loop_runtime   = false
   # Sandbox Service also requires the module-managed Loop runtime.
-  enable_sandbox_service = true
-  # Loop sandboxes default to Sandbox Service (Firecracker). Stacks still on
-  # Lambda MicroVMs pin the v7 values before upgrading; see MIGRATION_V8.md.
-  create_sandbox_service                     = true
-  create_loop_runtime_microvm                = false
   sandbox_worker_instance_types              = ["c8id.2xlarge", "c8id.4xlarge", "c8id.8xlarge", "c8id.12xlarge", "c8id.16xlarge"]
   sandbox_checkpoint_retention_days          = 14
   sandbox_service_operator_role_arn          = null
@@ -62,9 +57,6 @@ module "braintrust-data-plane" {
   sandbox_service_existing_private_subnet_1_id = null
   sandbox_service_existing_private_subnet_2_id = null
   sandbox_service_existing_private_subnet_3_id = null
-
-  # Managed sandbox VPC only; accepts /16 through /21 and creates six /24 subnets.
-  # loop_runtime_sandbox_vpc_cidr = "10.255.0.0/16"
 
   # Enable EKS Pod Identity for the Braintrust IAM roles. The API role needs a
   # trust on external EKS, so keep this on the first apply.

@@ -147,11 +147,6 @@ locals {
   # Sandbox Service reads the license itself, so it needs the key that encrypts
   # it: the caller's key for an existing secret, the deployment key otherwise.
   sandbox_service_license_kms_key_arn = local.use_existing_brainstore_license_secret ? local.brainstore_license_key_kms_key_arn : local.kms_key_arn
-  # Each sandbox flag has one job: create_* owns infrastructure lifetime and
-  # enable_sandbox_service selects Loop's backend.
-  create_sandbox_service      = local.create_loop_runtime && var.create_sandbox_service
-  create_loop_runtime_microvm = local.create_loop_runtime && var.create_loop_runtime_microvm
-  use_sandbox_service         = local.create_sandbox_service && var.enable_sandbox_service
   brainstore_license_key_secret_arn = !var.use_deployment_mode_external_eks ? (
     local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.arn : aws_secretsmanager_secret.brainstore_license_key[0].arn
   ) : ""
@@ -339,7 +334,7 @@ module "main_vpc" {
 
   deployment_name         = var.deployment_name
   vpc_name                = "main"
-  create_sandbox_subnets  = local.create_sandbox_service
+  create_sandbox_subnets  = local.create_loop_runtime
   vpc_cidr                = var.vpc_cidr
   api_task_secondary_cidr = var.vpc_api_task_secondary_cidr
   endpoint_authorized_security_groups = local.create_ecs_api ? {
@@ -476,12 +471,12 @@ module "storage" {
   existing_code_bundle_s3_bucket_arn  = var.existing_code_bundle_s3_bucket_arn
   brainstore_s3_bucket_retention_days = var.brainstore_s3_bucket_retention_days
   # Keep count known when the caller creates its bucket in the same apply.
-  create_sandbox_filesystems_bucket = local.create_sandbox_service && (
+  create_sandbox_filesystems_bucket = local.create_loop_runtime && (
     var.create_sandbox_filesystems_bucket != null
     ? var.create_sandbox_filesystems_bucket
     : var.existing_sandbox_filesystems_bucket_arn == null
   )
-  existing_sandbox_filesystems_bucket_arn        = local.create_sandbox_service ? var.existing_sandbox_filesystems_bucket_arn : null
+  existing_sandbox_filesystems_bucket_arn        = local.create_loop_runtime ? var.existing_sandbox_filesystems_bucket_arn : null
   sandbox_checkpoint_retention_days              = var.sandbox_checkpoint_retention_days
   brainstore_locks_s3_path                       = var.brainstore_locks_s3_path
   s3_additional_allowed_origins                  = var.s3_additional_allowed_origins
@@ -708,38 +703,9 @@ module "loop_runtime_alb" {
   custom_tags              = local.all_custom_tags
 }
 
-module "loop_runtime_sandbox_aws_microvm" {
-  source = "./modules/loop-runtime-sandbox-aws-microvm"
-  count  = local.create_loop_runtime_microvm ? 1 : 0
-
-  deployment_name          = var.deployment_name
-  permissions_boundary_arn = var.permissions_boundary_arn
-  microvm_version_tag      = local.loop_runtime_version
-
-  endpoint_vpc_id           = local.main_vpc_id
-  endpoint_subnet_ids       = local.main_vpc_private_subnet_ids
-  runtime_security_group_id = module.loop_runtime_ecs[0].task_security_group_id
-
-  microvm_minimum_memory_mib            = var.loop_runtime_microvm_minimum_memory_mib
-  microvm_max_idle_duration_seconds     = var.loop_runtime_microvm_max_idle_duration_seconds
-  microvm_suspended_duration_seconds    = var.loop_runtime_microvm_suspended_duration_seconds
-  microvm_maximum_duration_seconds      = var.loop_runtime_microvm_maximum_duration_seconds
-  microvm_auth_token_expiration_minutes = var.loop_runtime_microvm_auth_token_expiration_minutes
-  enable_microvm_runtime_logs           = var.enable_loop_runtime_microvm_runtime_logs
-  vpc_cidr                              = var.loop_runtime_sandbox_vpc_cidr
-  existing_vpc_id                       = var.loop_runtime_sandbox_existing_vpc_id
-  existing_private_subnet_1_id          = var.loop_runtime_sandbox_existing_private_subnet_1_id
-  existing_private_subnet_2_id          = var.loop_runtime_sandbox_existing_private_subnet_2_id
-  existing_private_subnet_3_id          = var.loop_runtime_sandbox_existing_private_subnet_3_id
-  manage_existing_vpc_dns_firewall      = var.loop_runtime_sandbox_manage_existing_vpc_dns_firewall
-
-  kms_key_arn = local.kms_key_arn
-  custom_tags = local.all_custom_tags
-}
-
 module "sandbox_service" {
   source = "./modules/sandbox-service"
-  count  = local.create_sandbox_service ? 1 : 0
+  count  = local.create_loop_runtime ? 1 : 0
 
   deployment_name = var.deployment_name
   vpc_id          = local.main_vpc_id
@@ -771,23 +737,6 @@ module "sandbox_service" {
   monitoring_telemetry                  = var.monitoring_telemetry
   internal_observability_enabled        = local.enable_internal_observability
   internal_observability_env_name       = var.internal_observability_env_name
-}
-
-locals {
-  # Any target group change redeploys Loop's ECS service. Sandbox Service is
-  # attached when Loop switches to it, so deploying the fleet beside Lambda
-  # does not restart Loop. MicroVMs stay attached while their infrastructure
-  # exists, so running MicroVMs keep outbound access after the switch.
-  # Distinct keys make removing a backend destroy its port 4002 rule before the
-  # security group it references. The MicroVM key matches existing state.
-  sandbox_egress_gateway_target_group_arns = merge(
-    local.use_sandbox_service ? { "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_target_group_arn } : {},
-    local.create_loop_runtime_microvm ? { "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_target_group_arn } : {},
-  )
-  sandbox_egress_gateway_security_groups = merge(
-    local.use_sandbox_service ? { "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_security_group_id } : {},
-    local.create_loop_runtime_microvm ? { "Loop Sandbox Egress Gateway" = module.loop_runtime_sandbox_aws_microvm[0].egress_gateway_security_group_id } : {},
-  )
 }
 
 module "loop_runtime_ecs" {
@@ -829,10 +778,15 @@ module "loop_runtime_ecs" {
     "API" = module.api_ecs[0].alb_security_group_id
   } : {}
 
-  sandbox_egress_gateway_target_group_arns          = local.sandbox_egress_gateway_target_group_arns
-  sandbox_egress_gateway_authorized_security_groups = local.sandbox_egress_gateway_security_groups
+  # These keys match existing state.
+  sandbox_egress_gateway_target_group_arns = {
+    "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_target_group_arn
+  }
+  sandbox_egress_gateway_authorized_security_groups = {
+    "Sandbox Service egress gateway" = module.sandbox_service[0].egress_gateway_security_group_id
+  }
 
-  sandbox_service = var.enable_sandbox_service ? {
+  sandbox_service = {
     endpoint              = module.sandbox_service[0].endpoint
     image                 = module.sandbox_service[0].sandbox_image
     egress_gateway_url    = "http://${module.sandbox_service[0].egress_gateway_dns_name}:4002"
@@ -840,10 +794,7 @@ module "loop_runtime_ecs" {
     cluster_name          = module.sandbox_service[0].cluster_name
     kubernetes_api_url    = module.sandbox_service[0].kubernetes_api_url
     kubernetes_ca         = module.sandbox_service[0].kubernetes_ca
-  } : null
-  sandbox_env_vars                 = var.enable_sandbox_service ? {} : module.loop_runtime_sandbox_aws_microvm[0].sandbox_env_vars
-  create_sandbox_task_role_policy  = local.create_loop_runtime_microvm
-  additional_task_role_policy_json = local.create_loop_runtime_microvm ? module.loop_runtime_sandbox_aws_microvm[0].task_role_policy_json : jsonencode({ Version = "2012-10-17", Statement = [] })
+  }
 
   database_url_secret_arn     = local.database_url_secret_arn
   redis_url_secret_arn        = module.redis.redis_url_secret_arn
@@ -889,7 +840,7 @@ module "loop_runtime_ecs" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "sandbox_egress_gateway_to_loop" {
-  count                        = local.create_sandbox_service ? 1 : 0
+  count                        = local.create_loop_runtime ? 1 : 0
   security_group_id            = module.sandbox_service[0].egress_gateway_security_group_id
   referenced_security_group_id = module.loop_runtime_ecs[0].task_security_group_id
   from_port                    = 4002

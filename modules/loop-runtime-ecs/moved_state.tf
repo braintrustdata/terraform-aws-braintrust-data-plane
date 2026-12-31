@@ -1,4 +1,4 @@
 moved {
-  from = aws_iam_role_policy.sandbox
-  to   = aws_iam_role_policy.sandbox[0]
+  from = aws_eks_access_entry.sandbox_worker_nodes[0]
+  to   = aws_eks_access_entry.sandbox_worker_nodes
 }

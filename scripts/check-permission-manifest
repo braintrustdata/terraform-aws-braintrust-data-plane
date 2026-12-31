@@ -146,11 +146,7 @@ PROFILE_FILES = [
     ),
     GenerationFile(
         "loop.tftest.hcl",
-        [
-            Profile("loop_microvm", "loop-runtime-sandbox-aws-microvm"),
-            Profile("loop_runtime_ecs", "loop-runtime-ecs"),
-            Profile("loop_runtime_ecs_sandbox_service", "loop-runtime-ecs"),
-        ],
+        [Profile("loop_runtime_ecs", "loop-runtime-ecs")],
     ),
     GenerationFile(
         "sandbox_service.tftest.hcl",
@@ -174,7 +170,6 @@ TAGS = "Sets tags, which no policy reads."
 BOUNDARY = "Attaches a permissions boundary to each role. A boundary only limits what the policies grant, and adds no statement."
 OBSERVABILITY = "Braintrust staff only, and kept out of the manifest like the rest of the internal_observability_* inputs."
 NO_POLICY = "Shapes a resource that carries no policy: sizing, scaling, environment, logging or network settings."
-NOT_SET_BY_ROOT = "The root module never sets it, so customers can't change it."
 
 COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
     "brainstore-ecs": {
@@ -223,32 +218,10 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "org_name": NO_POLICY,
         "permissions_boundary_arn": BOUNDARY,
         "sandbox_egress_gateway_authorized_security_groups": NO_POLICY,
-        "sandbox_env_vars": NO_POLICY,
         "skip_pg_for_brainstore_objects": NO_POLICY,
         "target_conversation_utilization": NO_POLICY,
         "target_cpu_utilization": NO_POLICY,
         "target_memory_utilization": NO_POLICY,
-    },
-    "loop-runtime-sandbox-aws-microvm": {
-        "artifact_bucket_name": NOT_SET_BY_ROOT,
-        "artifact_key_prefix": NOT_SET_BY_ROOT,
-        "custom_tags": TAGS,
-        "existing_private_subnet_1_id": "Places the egress gateway endpoint, which has no endpoint policy.",
-        "existing_private_subnet_2_id": "Places the egress gateway endpoint, which has no endpoint policy.",
-        "existing_private_subnet_3_id": "Places the egress gateway endpoint, which has no endpoint policy.",
-        "existing_vpc_id": "Places the egress gateway endpoint, which has no endpoint policy.",
-        "ingress_network_connector_arns": NOT_SET_BY_ROOT,
-        "kms_key_arn": "Encrypts the log group, which has no resource policy.",
-        "log_retention_days": NO_POLICY,
-        "manage_existing_vpc_dns_firewall": NO_POLICY,
-        "microvm_auth_token_expiration_minutes": NO_POLICY,
-        "microvm_max_idle_duration_seconds": NO_POLICY,
-        "microvm_maximum_duration_seconds": NO_POLICY,
-        "microvm_minimum_memory_mib": NO_POLICY,
-        "microvm_runtime_port": NO_POLICY,
-        "microvm_suspended_duration_seconds": NO_POLICY,
-        "permissions_boundary_arn": BOUNDARY,
-        "vpc_cidr": NO_POLICY,
     },
     "loop-runtime-sandbox-ca-key": {
         "custom_tags": TAGS,
@@ -318,7 +291,6 @@ SCANNED_TYPES = [resource_type for resource_type in DOCUMENT_KINDS if resource_t
 # The endpoints that carry a policy. An endpoint with `policy =` that isn't listed fails the coverage check.
 POLICY_ENDPOINTS = [
     ("vpc", "s3"),
-    ("loop-runtime-sandbox-aws-microvm", "loop_runtime_microvm"),
     ("sandbox-service", "secrets_manager"),
 ]
 # Resource types whose names look like they carry a policy but that hold no document,

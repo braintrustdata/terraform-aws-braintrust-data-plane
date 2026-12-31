@@ -495,7 +495,7 @@ For an intentional rename, schedule a maintenance window. Explicitly replace the
 
 The plan fails, with a message that names the input, for each of these:
 
-- External EKS, Loop and MicroVM, remote support and the bastion, module-managed Flow Logs, and Brainstore on ECS (`enable_brainstore_burst_readers` and `enable_brainstore_dedicated_compute`).
+- External EKS, Loop, remote support and the bastion, module-managed Flow Logs, and Brainstore on ECS (`enable_brainstore_burst_readers` and `enable_brainstore_dedicated_compute`).
 - On a new stack, a module-managed main VPC or quarantine VPC. A [migrated](#migrate-an-existing-stack) stack keeps the networks it already has. Otherwise supply `existing_vpc_id`, the existing subnets and, with quarantine, `existing_quarantine_vpc_id` and its three subnets.
 - Quarantine PrivateLink, in public mode through `use_private_gateway_quarantine_proxy` and in private mode through `create_quarantine_api_access`.
 - Inputs that put IAM content on the infrastructure side: `override_api_iam_role_trust_policy`, `override_brainstore_iam_role_trust_policy`, `permissions_boundary_arn`, `service_additional_policy_arns` and `brainstore_additional_policy_arns`. Set these inputs in the standalone IAM configuration.

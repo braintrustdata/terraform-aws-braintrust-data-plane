@@ -4,7 +4,6 @@ mock_provider "aws" {
 }
 
 variables {
-  sandbox_env_vars                              = { EXO_SANDBOX_PROVIDER = "aws-lambda-microvm", EXO_SANDBOX_IMAGE = "lambda-microvm" }
   deployment_name                               = "bt-test"
   kms_key_arn                                   = "arn:aws:kms:us-east-1:123456789012:key/11111111-1111-1111-1111-111111111111"
   vpc_id                                        = "vpc-11111111111111111"
@@ -34,16 +33,21 @@ variables {
   internal_observability_env_name               = "test"
   internal_observability_region                 = "us5"
   monitoring_telemetry                          = "status,metrics,usage,memprof,traces,logs"
+  sandbox_service = {
+    endpoint              = "https://nodes.bt-test.sandbox.internal:9400"
+    image                 = "public.ecr.aws/braintrust/codex-runtime:test"
+    egress_gateway_url    = "http://loop-egress.example.internal:4002"
+    client_tls_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
+    cluster_name          = "bt-test-sandbox"
+    kubernetes_api_url    = "https://eks.example.internal"
+    kubernetes_ca         = "test-ca"
+  }
 }
 
-run "lambda_only_has_no_service_setup" {
+run "no_ca_key_access_without_a_ca_key" {
   command = apply
   module {
     source = "./modules/loop-runtime-ecs"
-  }
-  assert {
-    condition     = length(jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions)) == 1 && length(aws_ecs_task_definition.loop_runtime.volume) == 0 && length(aws_eks_access_entry.sandbox_worker_nodes) == 0 && !contains(keys(local.merged_env_vars), "EXO_SANDBOX_SERVICE_DNS_URL")
-    error_message = "Lambda-only tasks must retain their container and omit TLS and EKS access."
   }
   assert {
     condition = length(aws_iam_role_policy.sandbox_ca_kms_access) == 0 && !contains(keys(local.merged_env_vars), "LOOP_SANDBOX_CA_KMS_KEY") && length([
@@ -63,18 +67,9 @@ run "service_uses_tls_private_egress_and_scoped_discovery" {
     sandbox_ca_kms_key = {
       arn = "arn:aws:kms:us-east-1:123456789012:key/22222222-2222-2222-2222-222222222222"
     }
-    sandbox_service = {
-      endpoint              = "https://nodes.bt-test.sandbox.internal:9400"
-      image                 = "public.ecr.aws/braintrust/codex-runtime:test"
-      egress_gateway_url    = "http://loop-egress.example.internal:4002"
-      client_tls_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
-      cluster_name          = "bt-test-sandbox"
-      kubernetes_api_url    = "https://eks.example.internal"
-      kubernetes_ca         = "test-ca"
-    }
   }
   assert {
-    condition     = local.merged_env_vars.EXO_SANDBOX_SERVICE_IMAGE == var.sandbox_service.image && local.merged_env_vars.LOOP_RUNTIME_SANDBOX_SERVICE_EGRESS_GATEWAY_URL == var.sandbox_service.egress_gateway_url && local.merged_env_vars.LOOP_RUNTIME_SANDBOX_KUBERNETES_API_URL == var.sandbox_service.kubernetes_api_url && local.merged_env_vars.LOOP_RUNTIME_SANDBOX_EKS_CLUSTER == var.sandbox_service.cluster_name && local.merged_env_vars.EXO_SANDBOX_PROVIDER == "sandbox_service" && local.merged_env_vars.LOOP_RUNTIME_SANDBOX_FORWARD_PROXY_LISTEN == "0.0.0.0:4002" && local.merged_env_vars.LOOP_RUNTIME_ENABLE_SANDBOX_ADMIN == "true" && length(aws_iam_role_policy.sandbox) == 0
+    condition     = local.merged_env_vars.EXO_SANDBOX_SERVICE_IMAGE == var.sandbox_service.image && local.merged_env_vars.LOOP_RUNTIME_SANDBOX_SERVICE_EGRESS_GATEWAY_URL == var.sandbox_service.egress_gateway_url && local.merged_env_vars.LOOP_RUNTIME_SANDBOX_KUBERNETES_API_URL == var.sandbox_service.kubernetes_api_url && local.merged_env_vars.LOOP_RUNTIME_SANDBOX_EKS_CLUSTER == var.sandbox_service.cluster_name && local.merged_env_vars.EXO_SANDBOX_PROVIDER == "sandbox_service" && local.merged_env_vars.LOOP_RUNTIME_SANDBOX_FORWARD_PROXY_LISTEN == "0.0.0.0:4002" && local.merged_env_vars.LOOP_RUNTIME_ENABLE_SANDBOX_ADMIN == "true"
     error_message = "Service connections must use private discovery and egress with explicit backend selection."
   }
   assert {
@@ -82,7 +77,7 @@ run "service_uses_tls_private_egress_and_scoped_discovery" {
     error_message = "The runtime must wait for secret-backed TLS files without storing the TLS bundle in the environment."
   }
   assert {
-    condition     = aws_eks_access_entry.sandbox_worker_nodes[0].kubernetes_groups == toset(["braintrust:sandbox-worker-node-readers"]) && aws_eks_access_entry.sandbox_worker_nodes[0].cluster_name == var.sandbox_service.cluster_name && aws_ecs_task_definition.loop_runtime.task_role_arn == aws_eks_access_entry.sandbox_worker_nodes[0].principal_arn
+    condition     = aws_eks_access_entry.sandbox_worker_nodes.kubernetes_groups == toset(["braintrust:sandbox-worker-node-readers"]) && aws_eks_access_entry.sandbox_worker_nodes.cluster_name == var.sandbox_service.cluster_name && aws_ecs_task_definition.loop_runtime.task_role_arn == aws_eks_access_entry.sandbox_worker_nodes.principal_arn
     error_message = "ECS must wait for its scoped Kubernetes node-reader identity."
   }
   assert {
@@ -107,42 +102,5 @@ run "service_uses_tls_private_egress_and_scoped_discovery" {
       if contains(statement.Action, "s3:DeleteObject")
     ] == [["${var.code_bundle_bucket_arn}/exo/sandbox-tls-authorities/*"]]
     error_message = "Loop must only be able to delete CA objects from the code-bundle bucket."
-  }
-}
-
-run "legacy_backend_can_be_selected_with_fresh_sandboxes" {
-  command = apply
-  module {
-    source = "./modules/loop-runtime-ecs"
-  }
-  assert {
-    condition     = local.merged_env_vars.EXO_SANDBOX_PROVIDER == "aws-lambda-microvm" && length(aws_iam_role_policy.sandbox) == 1 && length(aws_ecs_task_definition.loop_runtime.volume) == 0 && length(aws_eks_access_entry.sandbox_worker_nodes) == 0 && !contains(keys(local.merged_env_vars), "EXO_SANDBOX_SERVICE_DNS_URL")
-    error_message = "Selecting the legacy backend must omit service TLS and discovery configuration."
-  }
-}
-
-# Migration step 3: Loop uses Sandbox Service while the MicroVMs still exist.
-# The task role keeps the MicroVM policy so old tasks and a rollback still work.
-run "service_keeps_microvm_policy_while_microvms_exist" {
-  command = apply
-  module {
-    source = "./modules/loop-runtime-ecs"
-  }
-  variables {
-    create_sandbox_task_role_policy  = true
-    additional_task_role_policy_json = jsonencode({ Version = "2012-10-17", Statement = [{ Sid = "AllowMicroVMLifecycle", Effect = "Allow", Action = "lambda:InvokeFunction", Resource = "*" }] })
-    sandbox_service = {
-      endpoint              = "https://nodes.bt-test.sandbox.internal:9400"
-      image                 = "public.ecr.aws/braintrust/codex-runtime:test"
-      egress_gateway_url    = "http://loop-egress.example.internal:4002"
-      client_tls_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
-      cluster_name          = "bt-test-sandbox"
-      kubernetes_api_url    = "https://eks.example.internal"
-      kubernetes_ca         = "test-ca"
-    }
-  }
-  assert {
-    condition     = local.merged_env_vars.EXO_SANDBOX_PROVIDER == "sandbox_service" && length(aws_iam_role_policy.sandbox) == 1 && aws_iam_role_policy.sandbox[0].name == "LoopRuntimeSandbox" && aws_iam_role_policy.sandbox[0].policy == var.additional_task_role_policy_json
-    error_message = "The MicroVM task role policy must stay while the MicroVM infrastructure exists, even after Loop switches to Sandbox Service."
   }
 }
