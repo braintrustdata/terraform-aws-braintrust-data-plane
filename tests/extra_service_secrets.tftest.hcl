@@ -48,6 +48,15 @@ run "loop_injects_extra_secrets" {
       name      = "LOOP_EXTRA_TOKEN"
       valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:loop-extra-AbCdEf:token::01234567-89ab-cdef-0123-456789abcdef"
     }]
+    sandbox_service = {
+      endpoint              = "https://nodes.bt-test.sandbox.internal:9400"
+      image                 = "public.ecr.aws/braintrust/codex-runtime:test"
+      egress_gateway_url    = "http://loop-egress.example.internal:4002"
+      client_tls_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
+      cluster_name          = "bt-test-sandbox"
+      kubernetes_api_url    = "https://eks.example.internal"
+      kubernetes_ca         = "test-ca"
+    }
   }
 
   assert {
@@ -99,6 +108,15 @@ run "loop_rejects_owned_secret_name" {
       name      = "FUNCTION_SECRET_KEY"
       valueFrom = "arn:aws:secretsmanager:us-east-1:123456789012:secret:loop-extra-AbCdEf"
     }]
+    sandbox_service = {
+      endpoint              = "https://nodes.bt-test.sandbox.internal:9400"
+      image                 = "public.ecr.aws/braintrust/codex-runtime:test"
+      egress_gateway_url    = "http://loop-egress.example.internal:4002"
+      client_tls_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
+      cluster_name          = "bt-test-sandbox"
+      kubernetes_api_url    = "https://eks.example.internal"
+      kubernetes_ca         = "test-ca"
+    }
   }
 
   expect_failures = [var.extra_secrets]

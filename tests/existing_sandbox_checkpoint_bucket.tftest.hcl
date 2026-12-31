@@ -17,8 +17,6 @@ variables {
   deployment_name        = "bt-test"
   brainstore_license_key = "test-license"
   enable_loop_runtime    = true
-  create_sandbox_service = true
-  enable_sandbox_service = true
 }
 
 run "existing_aes256_bucket_keeps_the_checkpoint_uri" {

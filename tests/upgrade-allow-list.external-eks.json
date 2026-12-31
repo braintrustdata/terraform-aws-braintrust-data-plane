@@ -1,9 +1,9 @@
 {
   "allowed_changes": [
     {
-      "address": "output\\.code_bundle_s3_bucket_arn",
-      "actions": ["create"],
-      "reason": "The module exposes the code bundle bucket ARN for both the module-owned bucket and a caller-provided one."
+      "address": "output\\.monitoring_contract",
+      "actions": ["update"],
+      "reason": "Removing the MicroVM log group changes only the inferred type of the empty log_groups map. The value is the same."
     }
   ]
 }

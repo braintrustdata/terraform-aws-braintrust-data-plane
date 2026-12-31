@@ -50,8 +50,7 @@ locals {
   datadog_firelens_logs = local.observability_enabled && module.datadog_agent_telemetry.container_logs
 
   # Plain (non-secret) environment. Secrets (DB/Redis/service-token URLs) are
-  # injected via the container `secrets` block below. Sandbox-specific env comes
-  # from var.sandbox_env_vars so this module stays sandbox-agnostic.
+  # injected via the container `secrets` block below.
   core_env = merge(
     {
       BRAINTRUST_LOOP_TRACKED_WAL_WRITES = "true"
@@ -100,7 +99,7 @@ locals {
     } : {},
   )
 
-  sandbox_service_env = var.sandbox_service == null ? {} : {
+  sandbox_service_env = {
     LOOP_RUNTIME_ENABLE_SANDBOX_ADMIN               = "true"
     LOOP_RUNTIME_SANDBOX_FORWARD_PROXY_LISTEN       = "0.0.0.0:4002"
     EXO_SANDBOX_PROVIDER                            = "sandbox_service"
@@ -119,7 +118,6 @@ locals {
 
   merged_env_vars = merge(
     local.core_env,
-    var.sandbox_env_vars,
     local.sandbox_service_env,
     var.extra_env_vars,
     local.datadog_agent_enabled ? module.datadog_agent_telemetry.otlp_env_vars : {},
@@ -151,7 +149,7 @@ locals {
     for s in var.extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
   ])
 
-  sandbox_tls_init_containers = var.sandbox_service == null ? [] : [{
+  sandbox_tls_init_containers = [{
     name      = "sandbox-tls-init"
     image     = var.container_image
     user      = "0:0"
@@ -258,7 +256,7 @@ locals {
         { containerName = "log-router", condition = "START" },
         { containerName = "datadog-agent", condition = "START" },
       ] : dep if local.observability_enabled && (dep.containerName != "datadog-agent" || local.datadog_agent_enabled) && (dep.containerName != "log-router" || local.datadog_firelens_logs)
-    ], var.sandbox_service == null ? [] : [{ containerName = "sandbox-tls-init", condition = "SUCCESS" }])
+    ], [{ containerName = "sandbox-tls-init", condition = "SUCCESS" }])
     healthCheck = {
       command     = ["CMD-SHELL", "curl -f http://localhost:${local.container_port}/health/liveness || exit 1"]
       interval    = 30
@@ -267,7 +265,7 @@ locals {
       timeout     = 5
     }
     logConfiguration = local.app_log_configuration
-    mountPoints      = var.sandbox_service == null ? [] : [{ sourceVolume = "sandbox-tls", containerPath = "/etc/sandbox-tls", readOnly = true }]
+    mountPoints      = [{ sourceVolume = "sandbox-tls", containerPath = "/etc/sandbox-tls", readOnly = true }]
     systemControls   = []
     volumesFrom      = []
   }
@@ -355,7 +353,7 @@ locals {
 module "datadog_agent_telemetry" {
   source = "../datadog-agent-telemetry"
 
-  env_vars = merge(local.core_env, var.sandbox_env_vars, var.extra_env_vars)
+  env_vars = merge(local.core_env, var.extra_env_vars)
 }
 
 data "aws_region" "current" {}
@@ -438,7 +436,7 @@ resource "aws_ecs_task_definition" "loop_runtime" {
   cpu                      = tostring(var.cpu)
   memory                   = tostring(var.memory)
   execution_role_arn       = aws_iam_role.task_execution.arn
-  task_role_arn            = var.sandbox_service == null ? aws_iam_role.task.arn : aws_eks_access_entry.sandbox_worker_nodes[0].principal_arn
+  task_role_arn            = aws_eks_access_entry.sandbox_worker_nodes.principal_arn
 
   runtime_platform {
     operating_system_family = "LINUX"
@@ -452,11 +450,8 @@ resource "aws_ecs_task_definition" "loop_runtime" {
     }
   }
 
-  dynamic "volume" {
-    for_each = var.sandbox_service == null ? [] : ["sandbox-tls"]
-    content {
-      name = volume.value
-    }
+  volume {
+    name = "sandbox-tls"
   }
   container_definitions = jsonencode(concat([local.loop_runtime_container_definition], local.sandbox_tls_init_containers, local.observability_sidecars))
 
@@ -546,7 +541,6 @@ resource "aws_ecs_service" "loop_runtime" {
 }
 
 resource "aws_eks_access_entry" "sandbox_worker_nodes" {
-  count             = var.sandbox_service == null ? 0 : 1
   cluster_name      = var.sandbox_service.cluster_name
   principal_arn     = aws_iam_role.task.arn
   kubernetes_groups = ["braintrust:sandbox-worker-node-readers"]

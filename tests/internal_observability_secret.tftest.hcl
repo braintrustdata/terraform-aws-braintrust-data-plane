@@ -13,13 +13,10 @@ mock_provider "http" {
   source = "./tests/mocks/http"
 }
 variables {
-  create_sandbox_service      = false
-  enable_sandbox_service      = false
-  create_loop_runtime_microvm = true
-  deployment_name             = "bt-test"
-  braintrust_org_name         = "test-org"
-  primary_org_name            = "test-org"
-  brainstore_license_key      = "test-license"
+  deployment_name        = "bt-test"
+  braintrust_org_name    = "test-org"
+  primary_org_name       = "test-org"
+  brainstore_license_key = "test-license"
 }
 
 run "managed_key" {

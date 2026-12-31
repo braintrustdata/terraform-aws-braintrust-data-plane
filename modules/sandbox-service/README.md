@@ -47,7 +47,7 @@ Workers reach cluster DNS and the Kubernetes API through explicit security-group
 references. Public IPv4 prefix lists exclude private, shared, loopback and
 link-local addresses. This module owns a private NLB for Loop's forward proxy
 on TCP 4002. The root authorizes that NLB to reach Loop; the Loop module owns its
-inbound rule. This path uses no Lambda sandbox resources.
+inbound rule.
 
 Managed subnets have a separate ACL allowing cluster traffic, runtime access,
 proxy access and public HTTPS. Return ports 32768–65535 are permitted for
@@ -92,26 +92,21 @@ worker after 15 minutes.
 Filesystem retention uses a dedicated encrypted private S3 bucket and a worker
 Pod Identity scoped to its checkpoint prefix. Workers receive no API or
 Brainstore bucket permissions. Checkpoints restore the last completed filesystem
-state; they do not transfer Lambda files or preserve running process memory.
+state; they do not preserve running process memory.
 
 For a module-created bucket, `sandbox_checkpoint_retention_days` expires checkpoint
 objects after 14 days by default and keeps shared base-image chunks. Turning off
-`create_sandbox_service` or Loop deletes the bucket. S3 blocks that deletion until
+Loop deletes the bucket. S3 blocks that deletion until
 the bucket is empty.
 
 For a bucket supplied through `existing_sandbox_filesystems_bucket_arn`, the caller
 owns the bucket and must configure retention. The module leaves the bucket and
 its lifecycle rules in place when the fleet is removed.
 
-The root's `create_sandbox_service` deploys this module, `enable_sandbox_service`
-switches Loop's backend to it, and `create_loop_runtime_microvm = false` removes
-the Lambda sandbox infrastructure; see the root README for both rollouts. Every
-chat starts a fresh Sandbox Service sandbox; existing Lambda files and processes
-are discarded. Enabling configures Loop's service image, mTLS files, private
-discovery and private egress URL. TLS
-uses native ECS secret injection into an initialization container; the Loop task
-role has no Secrets Manager access. Selecting a different backend creates fresh
-sandbox environments without recovering prior files or processes.
+The root deploys this module whenever `enable_loop_runtime` is true, and
+configures Loop's service image, mTLS files, private discovery and private egress
+URL. TLS uses native ECS secret injection into an initialization container; the
+Loop task role has no Secrets Manager access.
 
 Disabling the service runs the installer's delete step before Terraform removes
 the pool or cluster. The installer sets the chart's worker replicas to zero to

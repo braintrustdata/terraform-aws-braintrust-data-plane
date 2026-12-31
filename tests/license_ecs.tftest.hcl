@@ -194,6 +194,15 @@ run "loop_runtime_ecs_license" {
     brainstore_license_key_secret_arn     = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
     brainstore_license_key_secret_version = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     brainstore_license_key_kms_key_arn    = "arn:aws:kms:us-east-1:123456789012:key/license"
+    sandbox_service = {
+      endpoint              = "https://nodes.bt-test.sandbox.internal:9400"
+      image                 = "public.ecr.aws/braintrust/codex-runtime:test"
+      egress_gateway_url    = "http://loop-egress.example.internal:4002"
+      client_tls_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:sandbox-client"
+      cluster_name          = "bt-test-sandbox"
+      kubernetes_api_url    = "https://eks.example.internal"
+      kubernetes_ca         = "test-ca"
+    }
   }
   assert {
     condition     = alltrue([for c in jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions) : !contains([for e in c.environment : e.name], "BRAINSTORE_LICENSE_KEY")]) && one([for c in jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions) : one([for secret in c.secrets : secret.valueFrom if secret.name == "BRAINSTORE_LICENSE_KEY"]) if c.name == "loop-runtime"]) == "arn:aws:secretsmanager:us-east-1:123456789012:secret:license:::aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"

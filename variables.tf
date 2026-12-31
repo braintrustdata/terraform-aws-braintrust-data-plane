@@ -1019,7 +1019,7 @@ variable "brainstore_dedicated_compute_alb_count" {
 
 variable "enable_loop_runtime" {
   type        = bool
-  description = "Deploy the dedicated Loop runtime ECS/Fargate service and its MicroVM sandbox. Requires the ECS API data plane and Brainstore."
+  description = "Deploy the dedicated Loop runtime ECS/Fargate service and the Sandbox Service fleet (EKS cluster, workers and installers) that runs its Firecracker sandboxes. Requires the ECS API data plane and Brainstore."
   default     = false
 
   validation {
@@ -1050,33 +1050,6 @@ variable "existing_loop_runtime_sandbox_ca_kms_key" {
   validation {
     condition     = var.existing_loop_runtime_sandbox_ca_kms_key == null ? true : can(regex("^arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[a-zA-Z0-9-]+$", var.existing_loop_runtime_sandbox_ca_kms_key.arn))
     error_message = "existing_loop_runtime_sandbox_ca_kms_key.arn must be the full ARN of a dedicated symmetric KMS key."
-  }
-}
-
-variable "enable_sandbox_service" {
-  type        = bool
-  default     = true
-  description = "Run Loop Runtime's sandboxes on Sandbox Service (Firecracker). Requires create_sandbox_service. No effect while Loop Runtime is disabled. Existing deployments on Lambda MicroVMs set it to false until they migrate; see MIGRATION_V8.md. Lambda files and processes are not migrated."
-  validation {
-    condition     = !var.enable_sandbox_service || var.create_sandbox_service || !var.enable_loop_runtime
-    error_message = "enable_sandbox_service requires create_sandbox_service."
-  }
-}
-
-variable "create_sandbox_service" {
-  type        = bool
-  default     = true
-  description = "Deploy the Sandbox Service fleet (EKS cluster, workers and installers) for Loop Runtime. No effect while Loop Runtime is disabled. Loop uses it only when enable_sandbox_service is true."
-}
-
-variable "create_loop_runtime_microvm" {
-  type        = bool
-  default     = false
-  nullable    = false
-  description = "Create the Lambda MicroVM sandbox infrastructure for Loop Runtime. Existing deployments on Lambda MicroVMs set it to true until they migrate; set it back to false after Loop uses Sandbox Service and running MicroVMs have expired. See MIGRATION_V8.md."
-  validation {
-    condition     = var.create_loop_runtime_microvm || var.enable_sandbox_service || !var.enable_loop_runtime
-    error_message = "create_loop_runtime_microvm = false requires enable_sandbox_service, because Loop Runtime needs a sandbox backend."
   }
 }
 
@@ -1152,9 +1125,9 @@ variable "sandbox_service_manage_existing_subnet_network_acl" {
 variable "sandbox_service_existing_private_subnet_1_id" {
   type        = string
   default     = null
-  description = "Dedicated sandbox private subnet 1 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes. See sandbox_service_manage_existing_subnet_network_acl for ACL ownership."
+  description = "Dedicated sandbox private subnet 1 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime is enabled. The caller owns routes. See sandbox_service_manage_existing_subnet_network_acl for ACL ownership."
   validation {
-    condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_1_id) != "", false)
+    condition     = !var.enable_loop_runtime || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_1_id) != "", false)
     error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
   }
   validation {
@@ -1166,9 +1139,9 @@ variable "sandbox_service_existing_private_subnet_1_id" {
 variable "sandbox_service_existing_private_subnet_2_id" {
   type        = string
   default     = null
-  description = "Dedicated sandbox private subnet 2 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes. See sandbox_service_manage_existing_subnet_network_acl for ACL ownership."
+  description = "Dedicated sandbox private subnet 2 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime is enabled. The caller owns routes. See sandbox_service_manage_existing_subnet_network_acl for ACL ownership."
   validation {
-    condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_2_id) != "", false)
+    condition     = !var.enable_loop_runtime || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_2_id) != "", false)
     error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
   }
   validation {
@@ -1180,9 +1153,9 @@ variable "sandbox_service_existing_private_subnet_2_id" {
 variable "sandbox_service_existing_private_subnet_3_id" {
   type        = string
   default     = null
-  description = "Dedicated sandbox private subnet 3 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes. See sandbox_service_manage_existing_subnet_network_acl for ACL ownership."
+  description = "Dedicated sandbox private subnet 3 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime is enabled. The caller owns routes. See sandbox_service_manage_existing_subnet_network_acl for ACL ownership."
   validation {
-    condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_3_id) != "", false)
+    condition     = !var.enable_loop_runtime || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_3_id) != "", false)
     error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
   }
   validation {
@@ -1193,7 +1166,7 @@ variable "sandbox_service_existing_private_subnet_3_id" {
 
 variable "loop_runtime_version_override" {
   type        = string
-  description = "Override the release tag for Loop Runtime and the Lambda MicroVM guest. Sandbox Service artifacts are pinned in modules/sandbox-service/VERSIONS.json and do not follow this override. Restricted sandbox egress requires Loop runtime 2.16.0 or later. Null uses the module's default version."
+  description = "Override the release tag for Loop Runtime. Sandbox Service artifacts are pinned in modules/sandbox-service/VERSIONS.json and do not follow this override. Restricted sandbox egress requires Loop runtime 2.16.0 or later. Null uses the module's default version."
   default     = null
 }
 
@@ -1310,144 +1283,6 @@ variable "loop_runtime_extra_secrets" {
       "SERVICE_TOKEN_SECRET_KEY",
     ]))) == 0
     error_message = "Do not reuse a module-owned secret name in loop_runtime_extra_secrets."
-  }
-}
-
-variable "loop_runtime_microvm_minimum_memory_mib" {
-  type        = number
-  description = "Minimum memory in MiB for sandbox MicroVMs."
-  default     = 2048
-}
-
-variable "loop_runtime_microvm_max_idle_duration_seconds" {
-  type        = number
-  description = "Idle seconds before a sandbox MicroVM suspends."
-  default     = 900
-}
-
-variable "loop_runtime_microvm_suspended_duration_seconds" {
-  type        = number
-  description = "Seconds that a suspended sandbox MicroVM remains available before termination."
-  default     = 28800
-}
-
-variable "loop_runtime_microvm_maximum_duration_seconds" {
-  type        = number
-  description = "Maximum sandbox MicroVM lifetime in active or suspended states."
-  default     = 28800
-}
-
-variable "loop_runtime_microvm_auth_token_expiration_minutes" {
-  type        = number
-  description = "Endpoint authentication token lifetime in minutes for sandbox MicroVM requests."
-  default     = 30
-}
-
-variable "enable_loop_runtime_microvm_runtime_logs" {
-  type        = bool
-  description = "Export Loop runtime MicroVM output to CloudWatch. Sandbox output can contain sensitive data."
-  default     = false
-}
-
-# tflint-ignore: terraform_unused_declarations
-variable "loop_runtime_sandbox_egress_mode" {
-  type        = string
-  description = "Deprecated. Loop runtime sandboxes always use restricted egress; the only accepted value is restricted."
-  default     = "restricted"
-
-  validation {
-    condition     = var.loop_runtime_sandbox_egress_mode == "restricted"
-    error_message = "loop_runtime_sandbox_egress_mode only supports \"restricted\"; internet egress was removed."
-  }
-}
-
-variable "loop_runtime_sandbox_vpc_cidr" {
-  type        = string
-  description = "IPv4 CIDR block for the module-managed Loop sandbox VPC. Ignored when loop_runtime_sandbox_existing_vpc_id is set. Changing this after deployment replaces the sandbox VPC and subnets."
-  default     = "10.255.0.0/16"
-  nullable    = false
-
-  validation {
-    condition = can(cidrnetmask(var.loop_runtime_sandbox_vpc_cidr)) && try(
-      tonumber(split("/", var.loop_runtime_sandbox_vpc_cidr)[1]) >= 16 &&
-      tonumber(split("/", var.loop_runtime_sandbox_vpc_cidr)[1]) <= 21,
-      false,
-    )
-    error_message = "loop_runtime_sandbox_vpc_cidr must be a valid IPv4 CIDR with a prefix length from /16 through /21 to accommodate six /24 subnets."
-  }
-}
-
-variable "loop_runtime_sandbox_existing_vpc_id" {
-  type        = string
-  description = "Optional dedicated VPC for restricted sandbox egress. The caller controls routes and, unless loop_runtime_sandbox_manage_existing_vpc_dns_firewall is true, DNS restrictions."
-  default     = null
-
-  validation {
-    condition     = var.loop_runtime_sandbox_existing_vpc_id == null ? true : trimspace(var.loop_runtime_sandbox_existing_vpc_id) != ""
-    error_message = "loop_runtime_sandbox_existing_vpc_id must be null or a nonempty VPC ID."
-  }
-}
-
-variable "loop_runtime_sandbox_manage_existing_vpc_dns_firewall" {
-  type        = bool
-  description = "Manage DNS Firewall in the supplied dedicated sandbox VPC, allowing only the egress gateway endpoint hostname. False leaves DNS policy to the caller. DNS Firewall is always managed in the module-created sandbox VPC."
-  default     = false
-}
-
-variable "loop_runtime_sandbox_existing_private_subnet_1_id" {
-  type        = string
-  description = "ID of existing private subnet 1 in the Loop runtime sandbox VPC. Required with loop_runtime_sandbox_existing_vpc_id."
-  default     = null
-
-  validation {
-    condition     = (var.loop_runtime_sandbox_existing_vpc_id == null) == (var.loop_runtime_sandbox_existing_private_subnet_1_id == null)
-    error_message = "loop_runtime_sandbox_existing_vpc_id and loop_runtime_sandbox_existing_private_subnet_1_id must be supplied together."
-  }
-
-  validation {
-    condition     = var.loop_runtime_sandbox_existing_private_subnet_1_id == null ? true : trimspace(var.loop_runtime_sandbox_existing_private_subnet_1_id) != ""
-    error_message = "loop_runtime_sandbox_existing_private_subnet_1_id must be null or a nonempty subnet ID."
-  }
-}
-
-variable "loop_runtime_sandbox_existing_private_subnet_2_id" {
-  type        = string
-  description = "ID of existing private subnet 2 in the Loop runtime sandbox VPC. Required with loop_runtime_sandbox_existing_vpc_id."
-  default     = null
-
-  validation {
-    condition     = (var.loop_runtime_sandbox_existing_vpc_id == null) == (var.loop_runtime_sandbox_existing_private_subnet_2_id == null)
-    error_message = "loop_runtime_sandbox_existing_vpc_id and loop_runtime_sandbox_existing_private_subnet_2_id must be supplied together."
-  }
-
-  validation {
-    condition     = var.loop_runtime_sandbox_existing_private_subnet_2_id == null ? true : trimspace(var.loop_runtime_sandbox_existing_private_subnet_2_id) != ""
-    error_message = "loop_runtime_sandbox_existing_private_subnet_2_id must be null or a nonempty subnet ID."
-  }
-}
-
-variable "loop_runtime_sandbox_existing_private_subnet_3_id" {
-  type        = string
-  description = "ID of existing private subnet 3 in the Loop runtime sandbox VPC. Required with loop_runtime_sandbox_existing_vpc_id."
-  default     = null
-
-  validation {
-    condition     = (var.loop_runtime_sandbox_existing_vpc_id == null) == (var.loop_runtime_sandbox_existing_private_subnet_3_id == null)
-    error_message = "loop_runtime_sandbox_existing_vpc_id and loop_runtime_sandbox_existing_private_subnet_3_id must be supplied together."
-  }
-
-  validation {
-    condition     = var.loop_runtime_sandbox_existing_private_subnet_3_id == null ? true : trimspace(var.loop_runtime_sandbox_existing_private_subnet_3_id) != ""
-    error_message = "loop_runtime_sandbox_existing_private_subnet_3_id must be null or a nonempty subnet ID."
-  }
-
-  validation {
-    condition = var.loop_runtime_sandbox_existing_vpc_id == null || length(distinct([
-      var.loop_runtime_sandbox_existing_private_subnet_1_id,
-      var.loop_runtime_sandbox_existing_private_subnet_2_id,
-      var.loop_runtime_sandbox_existing_private_subnet_3_id,
-    ])) == 3
-    error_message = "The Loop runtime sandbox private subnet IDs must be distinct."
   }
 }
 
@@ -2944,7 +2779,7 @@ variable "create_iam" {
 
   validation {
     condition     = var.create_iam || !var.enable_loop_runtime
-    error_message = "create_iam = false doesn't support Loop or MicroVM. Their IAM and endpoint policies are generated from resources that a later apply creates."
+    error_message = "create_iam = false doesn't support Loop. Its IAM and endpoint policies are generated from resources that a later apply creates."
   }
 
   validation {

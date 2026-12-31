@@ -36,10 +36,6 @@ module "dataplane" {
   braintrust_org_name = "test-org"
   primary_org_name    = "test-org"
   enable_loop_runtime = true
-  # Pin Lambda MicroVM sandboxes; this fixture tests license wiring.
-  create_sandbox_service      = false
-  enable_sandbox_service      = false
-  create_loop_runtime_microvm = true
 
   existing_loop_runtime_sandbox_ca_kms_key = { arn = aws_kms_key.sandbox_ca.arn }
 

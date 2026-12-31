@@ -71,6 +71,9 @@ override_module {
     private_subnet_2_id = "subnet-22222222222222222"
     private_subnet_3_id = "subnet-33333333333333333"
     public_subnet_1_id  = "subnet-77777777777777777"
+    sandbox_private_subnet_ids = [
+      "subnet-88888888888888881", "subnet-88888888888888882", "subnet-88888888888888883",
+    ]
   }
 }
 override_module {
@@ -115,11 +118,6 @@ override_data {
 }
 
 variables {
-  # Lambda MicroVM sandboxes, as v7 stacks pin them before upgrading. Sandbox
-  # Service behavior is covered in sandbox_service_network.tftest.hcl.
-  create_sandbox_service               = false
-  enable_sandbox_service               = false
-  create_loop_runtime_microvm          = true
   braintrust_org_name                  = "test-org"
   primary_org_name                     = "test-org"
   deployment_name                      = "bt-test"
@@ -787,6 +785,14 @@ run "private_api_access_with_loop" {
     use_private_gateway_quarantine_proxy = false
     braintrust_api_alb_custom_domain     = "api.example.internal"
     braintrust_api_alb_certificate_arn   = "arn:aws:acm:us-east-1:123456789012:certificate/11111111-1111-1111-1111-111111111111"
+  }
+  override_data {
+    target = module.sandbox_service[0].data.aws_subnet.data_plane
+    values = { vpc_id = "vpc-11111111111111111" }
+  }
+  override_data {
+    target = module.sandbox_service[0].data.aws_subnet.private
+    values = { vpc_id = "vpc-11111111111111111" }
   }
   assert {
     condition = (
