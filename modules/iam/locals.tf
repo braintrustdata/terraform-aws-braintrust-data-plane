@@ -154,6 +154,7 @@ locals {
   existing_attachment_s3_bucket_arn                   = var.existing_attachment_s3_bucket_arn == "" ? null : var.existing_attachment_s3_bucket_arn
   existing_attachment_s3_bucket_kms_key_arn           = var.existing_attachment_s3_bucket_kms_key_arn == "" ? null : var.existing_attachment_s3_bucket_kms_key_arn
   postgres_connection_override_credentials_secret_arn = var.postgres_connection_override_credentials_secret_arn == "" ? null : var.postgres_connection_override_credentials_secret_arn
+  database_credentials_kms_key_arn                    = var.database_credentials_kms_key_arn == "" ? null : var.database_credentials_kms_key_arn
   ai_gateway_usage_signing_key_arn                    = try(var.ai_gateway_usage_signing_key.arn, null) == "" ? null : try(var.ai_gateway_usage_signing_key.arn, null)
   function_secret_keys_secret_arn                     = try(var.function_secret_keys.secret_arn, null) == "" ? null : try(var.function_secret_keys.secret_arn, null)
   service_token_secret_keys_secret_arn                = try(var.service_token_secret_keys.secret_arn, null) == "" ? null : try(var.service_token_secret_keys.secret_arn, null)
@@ -162,8 +163,12 @@ locals {
   kms_key_arn                        = local.caller_kms_key_arn != null ? local.caller_kms_key_arn : var.created_resources.kms_key_arn
   brainstore_license_key_secret_arn  = var.existing_brainstore_license_key_secret != null ? var.existing_brainstore_license_key_secret.arn : var.created_resources.brainstore_license_key_secret_arn
   brainstore_license_key_kms_key_arn = local.existing_brainstore_license_key_kms_key_arn
-  brainstore_s3_bucket_arn           = local.existing_brainstore_s3_bucket_arn != null ? local.existing_brainstore_s3_bucket_arn : var.created_resources.brainstore_s3_bucket_arn
-  quarantine_vpc_id                  = local.existing_quarantine_vpc_id != null ? local.existing_quarantine_vpc_id : var.created_resources.quarantine_vpc_id
+
+  # An empty string means unset, as for the other hashed strings.
+  existing_internal_observability_api_key_secret_arn = var.existing_internal_observability_api_key_secret_arn == "" ? null : var.existing_internal_observability_api_key_secret_arn
+  internal_observability_api_key_secret_arn          = local.existing_internal_observability_api_key_secret_arn != null ? local.existing_internal_observability_api_key_secret_arn : var.created_resources.internal_observability_api_key_secret_arn
+  brainstore_s3_bucket_arn                           = local.existing_brainstore_s3_bucket_arn != null ? local.existing_brainstore_s3_bucket_arn : var.created_resources.brainstore_s3_bucket_arn
+  quarantine_vpc_id                                  = local.existing_quarantine_vpc_id != null ? local.existing_quarantine_vpc_id : var.created_resources.quarantine_vpc_id
 
   # Strip optional :json-key:version-stage:version-id so IAM Resource is the secret ARN.
   braintrust_api_extra_secret_arns = [
@@ -171,6 +176,9 @@ locals {
   ]
   ai_gateway_extra_secret_arns = [
     for s in var.ai_gateway_extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
+  ]
+  brainstore_extra_secret_arns = [
+    for s in var.brainstore_extra_secrets : regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom)
   ]
 
   # OIDC issuer URL for the EKS cluster, for the IRSA trust on the shared API and Brainstore roles.
@@ -192,10 +200,11 @@ locals {
 #   - The two extra-secret lists stay separate, because they grant different roles.
 #     Only the secret ARN counts, not the environment variable name or a :json-key:
 #     suffix.
-#   - Four inputs only shape a policy when another input turns them on, so each is
+#   - Five inputs only shape a policy when another input turns them on, so each is
 #     null or false while its gate is off. A leftover value on one side then doesn't
 #     fail a plan whose policies match. The two ECS Exec flags are gated on the
 #     transcript log group, because without it they add no policy (diagnostics.tf).
+#     The existing observability secret is gated on internal_observability_enabled.
 #     enable_brainstore_ec2_ssm isn't, because it also adds the SSM policy. Nothing
 #     else is nulled, because a wrong entry would hide a real mismatch. postgres_connection_override_credentials_secret_arn
 #     isn't gated: scopes.tf uses it without checking use_postgres_connection_override.
@@ -207,7 +216,8 @@ locals {
 # The key list and this canonicalization are part of the module's interface. A
 # change to either changes every external stack's hash, and
 # pins_config_hash_inputs_and_value fails when one does. A release that makes the
-# change must say so in its notes. See MIGRATION_V8.md.
+# change must say so in its notes. See "Upgrading an external stack" in
+# docs/customer-managed-iam.md.
 locals {
   policy_input_booleans = {
     use_deployment_mode_external_eks  = var.use_deployment_mode_external_eks
@@ -231,10 +241,12 @@ locals {
     existing_attachment_s3_bucket_kms_key_arn           = local.existing_attachment_s3_bucket_kms_key_arn
     existing_quarantine_vpc_id                          = local.existing_quarantine_vpc_id
     postgres_connection_override_credentials_secret_arn = local.postgres_connection_override_credentials_secret_arn
+    database_credentials_kms_key_arn                    = local.database_credentials_kms_key_arn
     diagnostics_transcript_log_group_name               = var.diagnostics_transcript_log_group_name
     ai_gateway_usage_signing_key_arn                    = local.ai_gateway_usage_signing_key_arn
     function_secret_keys_secret_arn                     = local.function_secret_keys_secret_arn
     service_token_secret_keys_secret_arn                = local.service_token_secret_keys_secret_arn
+    existing_internal_observability_api_key_secret_arn  = local.existing_internal_observability_api_key_secret_arn
   }
 
   policy_input_lists = {
@@ -242,6 +254,7 @@ locals {
     external_attachment_s3_bucket_kms_key_arns = var.external_attachment_s3_bucket_kms_key_arns
     braintrust_api_extra_secret_arns           = local.braintrust_api_extra_secret_arns
     ai_gateway_extra_secret_arns               = local.ai_gateway_extra_secret_arns
+    brainstore_extra_secret_arns               = local.create_brainstore_ec2 ? local.brainstore_extra_secret_arns : []
   }
 
   canonical_policy_booleans = { for name, value in local.policy_input_booleans : name => value == true }
@@ -263,9 +276,10 @@ locals {
 
       # Each of these shapes a policy only when its gate is on. They replace the
       # entries of the same name above.
-      existing_quarantine_vpc_id        = local.canonical_policy_booleans.enable_quarantine_vpc ? local.canonical_policy_strings.existing_quarantine_vpc_id : null
-      api_ecs_enable_execute_command    = local.canonical_policy_strings.diagnostics_transcript_log_group_name != null && local.canonical_policy_booleans.api_ecs_enable_execute_command
-      ai_gateway_enable_execute_command = local.canonical_policy_strings.diagnostics_transcript_log_group_name != null && local.canonical_policy_booleans.ai_gateway_enable_execute_command
+      existing_quarantine_vpc_id                         = local.canonical_policy_booleans.enable_quarantine_vpc ? local.canonical_policy_strings.existing_quarantine_vpc_id : null
+      existing_internal_observability_api_key_secret_arn = local.canonical_policy_booleans.internal_observability_enabled ? local.canonical_policy_strings.existing_internal_observability_api_key_secret_arn : null
+      api_ecs_enable_execute_command                     = local.canonical_policy_strings.diagnostics_transcript_log_group_name != null && local.canonical_policy_booleans.api_ecs_enable_execute_command
+      ai_gateway_enable_execute_command                  = local.canonical_policy_strings.diagnostics_transcript_log_group_name != null && local.canonical_policy_booleans.ai_gateway_enable_execute_command
       diagnostics_transcript_log_group_name = (
         local.canonical_policy_booleans.api_ecs_enable_execute_command
         || local.canonical_policy_booleans.ai_gateway_enable_execute_command

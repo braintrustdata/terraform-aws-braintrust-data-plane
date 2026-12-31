@@ -43,6 +43,7 @@ resource "aws_launch_template" "host" {
   }
 
   user_data = base64gzip(templatefile("${path.module}/templates/user_data.sh.tpl", {
+    backlog_agent       = var.ecs_backlog_namespace == null ? "" : templatefile("${path.module}/../brainstore-ec2/templates/ecs-backlog.sh.tpl", { namespace = var.ecs_backlog_namespace })
     cache_dir           = local.cache_dir
     cluster_name        = var.ecs_cluster_name
     instance_attributes = jsonencode({ (local.fleet_attribute) = var.fleet_name })
@@ -56,7 +57,7 @@ resource "aws_launch_template" "host" {
     resource_type = "instance"
     tags = merge({
       Name           = local.name
-      BrainstoreRole = local.brainstore_role_tag
+      BrainstoreRole = local.host_role_tag
     }, local.common_tags)
   }
 
@@ -64,7 +65,7 @@ resource "aws_launch_template" "host" {
     resource_type = "volume"
     tags = merge({
       Name           = local.name
-      BrainstoreRole = local.brainstore_role_tag
+      BrainstoreRole = local.host_role_tag
     }, local.common_tags)
   }
 
@@ -72,7 +73,7 @@ resource "aws_launch_template" "host" {
     resource_type = "network-interface"
     tags = merge({
       Name           = local.name
-      BrainstoreRole = local.brainstore_role_tag
+      BrainstoreRole = local.host_role_tag
     }, local.common_tags)
   }
 }
@@ -115,7 +116,7 @@ resource "aws_autoscaling_group" "host" {
 
   tag {
     key                 = "BrainstoreRole"
-    value               = local.brainstore_role_tag
+    value               = local.host_role_tag
     propagate_at_launch = true
   }
 

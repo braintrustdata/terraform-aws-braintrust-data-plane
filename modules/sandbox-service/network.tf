@@ -64,6 +64,8 @@ resource "aws_vpc_endpoint" "secrets_manager" {
     }]
   })
   tags = local.common_tags
+
+  depends_on = [aws_network_acl_association.sandbox]
 }
 
 resource "aws_ec2_managed_prefix_list" "public_ipv4" {

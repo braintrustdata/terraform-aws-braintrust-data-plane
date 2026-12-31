@@ -9,8 +9,9 @@ module "braintrust-data-plane" {
   source = "github.com/braintrustdata/terraform-braintrust-data-plane"
   # ... your eixsting configuration ...
 
-  # The optional Loop runtime is disabled by default.
-  enable_voice_sessions  = false
+  # Hosted voice sessions are enabled by default.
+  # enable_voice_sessions = false
+
   enable_loop_runtime    = false
   enable_sandbox_service = true
   # Loop sandboxes default to Sandbox Service (Firecracker). Stacks still on

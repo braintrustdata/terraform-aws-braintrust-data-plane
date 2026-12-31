@@ -16,7 +16,7 @@ resource "aws_iam_role" "gateway_task_execution" {
           local.kms_key_arn,
           var.created_resources.redis_url_secret_arn,
           local.brainstore_license_key_secret_arn,
-          var.internal_observability_enabled ? var.created_resources.internal_observability_api_key_secret_arn : "",
+          var.internal_observability_enabled ? local.internal_observability_api_key_secret_arn : "",
         ] : arn != null
       ])
       error_message = "The gateway execution role needs the KMS key, Redis URL and Brainstore license secret ARNs, and the observability secret ARN when internal_observability_enabled is true. Pass them in created_resources, kms_key_arn or existing_brainstore_license_key_secret."
@@ -94,7 +94,7 @@ resource "aws_iam_role_policy" "gateway_task_execution_secrets" {
         ]
         Resource = compact(concat(
           [
-            var.internal_observability_enabled ? var.created_resources.internal_observability_api_key_secret_arn : "",
+            var.internal_observability_enabled ? local.internal_observability_api_key_secret_arn : "",
             local.brainstore_license_key_secret_arn,
           ],
           local.ai_gateway_extra_secret_arns,
@@ -236,6 +236,40 @@ resource "aws_iam_role_policy" "gateway_task_usage_event_kms_access" {
       }
     }]
   })
+}
+
+data "aws_iam_policy_document" "gateway_task_bedrock_inference" {
+  count = var.create_iam && local.create_ai_gateway && length(var.ai_gateway_bedrock_inference_profiles) > 0 ? 1 : 0
+
+  statement {
+    sid       = "AllowInvokeBedrockInferenceProfiles"
+    actions   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+    resources = keys(var.ai_gateway_bedrock_inference_profiles)
+  }
+
+  dynamic "statement" {
+    for_each = { for index, profile_arn in sort(keys(var.ai_gateway_bedrock_inference_profiles)) : index => profile_arn }
+    iterator = profile
+    content {
+      sid       = "AllowInvokeModelsThroughInferenceProfile${profile.key}"
+      actions   = ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"]
+      resources = sort(tolist(var.ai_gateway_bedrock_inference_profiles[profile.value]))
+
+      condition {
+        test     = "StringEquals"
+        variable = "bedrock:InferenceProfileArn"
+        values   = [profile.value]
+      }
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "gateway_task_bedrock_inference" {
+  count = length(data.aws_iam_policy_document.gateway_task_bedrock_inference)
+
+  name   = "${var.deployment_name}-gateway-bedrock-inference"
+  role   = aws_iam_role.gateway_task[0].id
+  policy = data.aws_iam_policy_document.gateway_task_bedrock_inference[0].json
 }
 
 resource "aws_iam_role_policy" "gateway_task_customer_assume_role" {

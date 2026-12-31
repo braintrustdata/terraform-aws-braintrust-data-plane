@@ -43,8 +43,43 @@ def check_plan(plan, run_name):
         assert ["InstanceId"] in config["aggregation_dimensions"], address
         assert [] in config["aggregation_dimensions"], address
 
+        if 'aws_cloudwatch_metric_alarm.writer_backlog["out"]' in resources:
+            assert config["append_dimensions"]["AutoScalingGroupName"] == "${aws:AutoScalingGroupName}", address
+            assert ["AutoScalingGroupName"] in config["aggregation_dimensions"], address
+            endpoint = config["metrics_collected"]["statsd"]["service_address"]
+            assert endpoint == "127.0.0.1:8135" and f"BRAINSTORE_STATSD_ENDPOINT={endpoint}" in script, address
+            if "brainstore_automation_writer" not in address:
+                assert "BRAINSTORE_AUTOMATION_QUEUE_METRICS" not in script, address
+                continue
+
         if "aws_launch_template.brainstore_automation_writer" in address:
             assert config["append_dimensions"]["AutoScalingGroupName"] == "${aws:AutoScalingGroupName}", address
+            alarm_address = address.replace(
+                "aws_launch_template.brainstore_automation_writer",
+                "aws_cloudwatch_metric_alarm.brainstore_automation_writer_queue_scale_out",
+            )
+            if alarm_address in resources:
+                # Datadog's DogStatsD listener owns 8125 when internal observability is on.
+                assert config["metrics_collected"]["statsd"]["service_address"] == "127.0.0.1:8135", address
+                assert "BRAINSTORE_STATSD_ENDPOINT=127.0.0.1:8135" in script, address
+                assert "BRAINSTORE_AUTOMATION_QUEUE_METRICS=cloudwatch" in script, address
+                alarm = resources[alarm_address]
+                assert alarm["namespace"] == config.get("namespace", "CWAgent"), address
+                assert list(alarm["dimensions"]) in config["aggregation_dimensions"], address
+                scale_in = resources[alarm_address.replace("queue_scale_out", "queue_scale_in")]
+                for query in scale_in["metric_query"]:
+                    for metric in query["metric"]:
+                        if metric["namespace"] != "AWS/AutoScaling":
+                            assert metric["namespace"] == config.get("namespace", "CWAgent"), address
+                            assert list(metric["dimensions"]) in config["aggregation_dimensions"], address
+                assert address.replace(
+                    "aws_launch_template.brainstore_automation_writer",
+                    "aws_autoscaling_policy.brainstore_automation_writer_memory_target",
+                ) not in resources, address
+                checked += 1
+                continue
+            assert "statsd" not in config["metrics_collected"], address
+            assert "BRAINSTORE_STATSD_ENDPOINT" not in script, address
             policy_address = address.replace(
                 "aws_launch_template.brainstore_automation_writer",
                 "aws_autoscaling_policy.brainstore_automation_writer_memory_target",
@@ -61,6 +96,7 @@ def check_plan(plan, run_name):
             # Non-automation fleets retain their existing metric dimensions.
             assert config["append_dimensions"] == {"InstanceId": "${aws:InstanceId}"}, address
             assert config["aggregation_dimensions"] == [["InstanceId"], []], address
+            assert "statsd" not in config["metrics_collected"], address
 
     if run_name == "automation_writer_custom_targets_plan_in_existing_vpc":
         asg = resources["module.brainstore[0].aws_autoscaling_group.brainstore_automation_writer[0]"]

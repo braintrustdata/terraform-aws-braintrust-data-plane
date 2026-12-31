@@ -196,8 +196,13 @@ run "schedules_keep_the_rule_names_and_expressions" {
   }
 
   assert {
-    condition     = aws_scheduler_schedule.quarantine_pruner[0].state == "ENABLED"
-    error_message = "The pruner schedule must stay enabled in every mode. The handler returns early when the mode is off."
+    condition = (
+      aws_scheduler_schedule.automation_cron.state == null
+      && aws_scheduler_schedule.billing_cron.state == null
+      && aws_scheduler_schedule.catchup_etl.state == null
+      && aws_scheduler_schedule.quarantine_pruner[0].state == "ENABLED"
+    )
+    error_message = "The data-plane schedules must leave state unset unless enable_scheduled_jobs is false. The pruner schedule stays enabled."
   }
 
   assert {
@@ -271,6 +276,26 @@ run "group_is_named_for_the_deployment_and_carries_its_tags" {
   assert {
     condition     = aws_scheduler_schedule_group.scheduled_jobs.tags["BraintrustDeploymentName"] == "bt-test" && aws_scheduler_schedule_group.scheduled_jobs.tags["team"] == "platform"
     error_message = "Schedules can't carry tags, so the group must carry the deployment name and the custom tags."
+  }
+}
+
+run "disables_automation_billing_and_catchup_schedules" {
+  command = plan
+  module { source = "./modules/services" }
+
+  variables {
+    enable_scheduled_jobs    = false
+    enable_quarantine_pruner = true
+  }
+
+  assert {
+    condition = (
+      aws_scheduler_schedule.automation_cron.state == "DISABLED"
+      && aws_scheduler_schedule.billing_cron.state == "DISABLED"
+      && aws_scheduler_schedule.catchup_etl.state == "DISABLED"
+      && aws_scheduler_schedule.quarantine_pruner[0].state == "ENABLED"
+    )
+    error_message = "enable_scheduled_jobs = false must disable automation, billing, and catchup, and leave the pruner schedule enabled."
   }
 }
 

@@ -290,3 +290,106 @@ resource "aws_iam_policy" "api_handler" {
 
   tags = local.iam_tags
 }
+
+# Lets the ECS API create, resize, route and destroy dedicated compute pools.
+# Scoped by the names that modules/brainstore-pools and api-ts use: the pools
+# cluster, its task definition families and task execution role, the bstr-*
+# target groups, and the <deployment>-pools-NN ALBs. `??` matches the two-digit
+# ALB suffix.
+locals {
+  pools_cluster_name             = "${var.deployment_name}-dedicated-pools"
+  pools_ecs_arn_prefix           = "arn:${local.partition}:ecs:${var.region}:${var.account_id}"
+  pools_elb_arn_prefix           = "arn:${local.partition}:elasticloadbalancing:${var.region}:${var.account_id}"
+  pools_shared_reader_service    = "${local.pools_ecs_arn_prefix}:service/${local.pools_cluster_name}/brainstore-reader"
+  pools_task_execution_role_name = "${var.deployment_name}-brainstore-pools-task-exec"
+}
+
+resource "aws_iam_role_policy" "api_pool_management" {
+  count = var.create_iam && local.create_ecs_api && var.enable_brainstore_dedicated_compute ? 1 : 0
+
+  name = "${var.deployment_name}-brainstore-pool-management"
+  role = aws_iam_role.api_handler[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "AllowManagePoolServices"
+        Effect = "Allow"
+        Action = [
+          "ecs:CreateService",
+          "ecs:DeleteService",
+          "ecs:DescribeServices",
+          "ecs:TagResource",
+          "ecs:UpdateService",
+        ]
+        Resource = "${local.pools_shared_reader_service}-*"
+      },
+      {
+        Sid      = "AllowDescribeSharedReaderService"
+        Effect   = "Allow"
+        Action   = "ecs:DescribeServices"
+        Resource = local.pools_shared_reader_service
+      },
+      {
+        # RegisterTaskDefinition and DescribeTaskDefinition don't support
+        # resource-level permissions.
+        Sid      = "AllowRegisterPoolTaskDefinitions"
+        Effect   = "Allow"
+        Action   = ["ecs:RegisterTaskDefinition", "ecs:DescribeTaskDefinition"]
+        Resource = "*"
+      },
+      {
+        Sid      = "AllowTagPoolTaskDefinitions"
+        Effect   = "Allow"
+        Action   = "ecs:TagResource"
+        Resource = "${local.pools_ecs_arn_prefix}:task-definition/${local.pools_cluster_name}-brainstore-reader-*:*"
+      },
+      {
+        Sid    = "AllowPassReaderRoles"
+        Effect = "Allow"
+        Action = "iam:PassRole"
+        Resource = [
+          "arn:${local.partition}:iam::${var.account_id}:role/${local.pools_task_execution_role_name}",
+          aws_iam_role.brainstore[0].arn,
+        ]
+        Condition = {
+          StringEquals = { "iam:PassedToService" = "ecs-tasks.amazonaws.com" }
+        }
+      },
+      {
+        Sid    = "AllowDescribePoolLoadBalancerResources"
+        Effect = "Allow"
+        Action = [
+          "elasticloadbalancing:DescribeListeners",
+          "elasticloadbalancing:DescribeLoadBalancers",
+          "elasticloadbalancing:DescribeRules",
+          "elasticloadbalancing:DescribeTargetGroups",
+        ]
+        Resource = "*"
+      },
+      {
+        Sid    = "AllowManagePoolTargetGroups"
+        Effect = "Allow"
+        Action = [
+          "elasticloadbalancing:AddTags",
+          "elasticloadbalancing:CreateTargetGroup",
+          "elasticloadbalancing:DeleteTargetGroup",
+          "elasticloadbalancing:ModifyTargetGroupAttributes",
+        ]
+        Resource = "${local.pools_elb_arn_prefix}:targetgroup/bstr-*/*"
+      },
+      {
+        Sid      = "AllowCreatePoolListenerRules"
+        Effect   = "Allow"
+        Action   = "elasticloadbalancing:CreateRule"
+        Resource = "${local.pools_elb_arn_prefix}:listener/app/${var.deployment_name}-pools-??/*/*"
+      },
+      {
+        Sid      = "AllowManagePoolListenerRules"
+        Effect   = "Allow"
+        Action   = ["elasticloadbalancing:ModifyRule", "elasticloadbalancing:DeleteRule"]
+        Resource = "${local.pools_elb_arn_prefix}:listener-rule/app/${var.deployment_name}-pools-??/*/*/*"
+      },
+    ]
+  })
+}

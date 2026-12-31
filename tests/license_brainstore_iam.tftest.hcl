@@ -76,3 +76,28 @@ run "external_eks_brainstore_role_skips_ec2_only_secrets" {
     error_message = "External EKS has no license, CA bundle or keyrings for Brainstore on EC2, so its role must read only the database and function tools secrets."
   }
 }
+
+run "external_eks_brainstore_decrypts_existing_database_credentials" {
+  command = plan
+  module { source = "./modules/iam" }
+
+  variables {
+    use_deployment_mode_external_eks = true
+    enable_eks_pod_identity          = true
+    database_credentials_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/66666666-6666-6666-6666-666666666666"
+  }
+
+  assert {
+    condition = [
+      for statement in jsondecode(aws_iam_role_policy.brainstore_secrets_access[0].policy).Statement :
+      statement if statement.Action == "kms:Decrypt"
+      ] == [{
+        Sid       = "AllowKMSDecryptDatabaseCredentialsKeyForSecretsManager"
+        Effect    = "Allow"
+        Action    = "kms:Decrypt"
+        Resource  = var.database_credentials_kms_key_arn
+        Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.us-east-1.amazonaws.com" } }
+    }]
+    error_message = "External EKS Brainstore must decrypt only the database credentials key through regional Secrets Manager."
+  }
+}

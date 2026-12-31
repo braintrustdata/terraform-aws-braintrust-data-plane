@@ -30,8 +30,8 @@ output "migrate_database_arn" {
 }
 
 output "database_migration_id" {
-  description = "Completion token for the database migration invocation. The API ECS services depend on this so new API ECS tasks do not start before migrate finishes."
-  value       = aws_lambda_invocation.invoke_database_migration.id
+  description = "Completion token for the database migration invocation. The API ECS services depend on this so new API ECS tasks do not start before migrate finishes. A fixed token when invoke_database_migrations is false, because apply did not call the function."
+  value       = var.invoke_database_migrations ? aws_lambda_invocation.invoke_database_migration[0].id : "not-invoked"
 }
 
 output "catchup_etl_arn" {
@@ -47,6 +47,12 @@ output "quarantine_warmup_arn" {
 output "lambda_security_group_id" {
   description = "The ID of the security group for the Lambda functions"
   value       = aws_security_group.lambda.id
+}
+
+output "automation_cron_redis_url" {
+  description = "REDIS_URL rendered on the automation cron function."
+  value       = aws_lambda_function.automation_cron.environment[0].variables["REDIS_URL"]
+  sensitive   = true
 }
 
 output "quarantine_lambda_security_group_id" {

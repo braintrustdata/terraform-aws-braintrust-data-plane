@@ -140,6 +140,25 @@ variable "vpc_cidr" {
   description = "CIDR block for the VPC (only used when create_vpc is true)"
 }
 
+variable "vpc_api_task_secondary_cidr" {
+  type        = string
+  default     = null
+  description = "Optional private /19 IPv4 CIDR for three dedicated /21 ECS API task subnets in the managed main VPC."
+
+  validation {
+    condition = var.vpc_api_task_secondary_cidr == null ? true : (
+      can(regex("^(10[.]|172[.](1[6-9]|2[0-9]|3[01])[.]|192[.]168[.]).+/19$", var.vpc_api_task_secondary_cidr)) &&
+      try(cidrsubnet(var.vpc_api_task_secondary_cidr, 0, 0) == var.vpc_api_task_secondary_cidr, false)
+    )
+    error_message = "vpc_api_task_secondary_cidr must be a canonical RFC 1918 IPv4 /19."
+  }
+
+  validation {
+    condition     = var.create_vpc || var.vpc_api_task_secondary_cidr == null
+    error_message = "vpc_api_task_secondary_cidr requires a module-managed VPC (create_vpc = true)."
+  }
+}
+
 # Existing VPC variables (only used when create_vpc is false)
 variable "existing_vpc_id" {
   type        = string
@@ -496,6 +515,72 @@ variable "postgres_connection_override" {
     )
     error_message = "postgres_connection_override.credentials_secret_arn must be null or a non-empty string."
   }
+
+  validation {
+    condition     = var.postgres_connection_override == null || var.create_database
+    error_message = "postgres_connection_override requires create_database. Set existing_postgres_connection when create_database is false."
+  }
+}
+
+variable "create_database" {
+  type        = bool
+  description = <<-EOT
+    Whether this module creates and manages the Postgres RDS instance. The default is true.
+    Set to false on a new deployment to use a caller-provided instance via existing_postgres_connection.
+    Switching to false on a managed deployment plans to delete the database and its supporting resources.
+    RDS deletion protection does not protect the credentials and URL secrets or ingress rules.
+    Schema migrations run independently. See the README for both migration controls.
+    With create_database = false, the module creates no RDS instance, subnet group, parameter group, security group, or credentials secret.
+    It does not modify the existing instance, its password, its parameter group, or its security groups.
+    The caller allows this module's API and Brainstore security groups to reach that instance.
+    postgres_connection_override applies only when this module creates the database, for example to point services at an RDS proxy in front of that instance.
+  EOT
+  default     = true
+}
+
+variable "existing_postgres_connection" {
+  description = <<-EOT
+    Caller-provided Postgres endpoint and credentials secret, required when create_database is false.
+    The secret must contain JSON fields named "username" and "password".
+    credentials_kms_key_arn is the customer-managed key encrypting that secret, when it is not the default Secrets Manager key.
+    The module reads the secret and writes a connection URL secret of its own. It does not write a new version of the caller secret.
+  EOT
+  type = object({
+    host                    = string
+    port                    = optional(number, 5432)
+    credentials_secret_arn  = string
+    credentials_kms_key_arn = optional(string)
+  })
+  default = null
+
+  validation {
+    condition     = var.create_database ? var.existing_postgres_connection == null : var.existing_postgres_connection != null
+    error_message = "existing_postgres_connection is required when create_database is false, and must be null when create_database is true."
+  }
+
+  validation {
+    condition     = var.existing_postgres_connection == null || try(trimspace(var.existing_postgres_connection.host), "") != ""
+    error_message = "existing_postgres_connection.host must be a non-empty string."
+  }
+
+  validation {
+    condition = var.existing_postgres_connection == null || (
+      try(var.existing_postgres_connection.port, 0) == floor(try(var.existing_postgres_connection.port, 0)) &&
+      try(var.existing_postgres_connection.port, 0) >= 1 &&
+      try(var.existing_postgres_connection.port, 0) <= 65535
+    )
+    error_message = "existing_postgres_connection.port must be an integer between 1 and 65535."
+  }
+
+  validation {
+    condition     = var.existing_postgres_connection == null ? true : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$", try(var.existing_postgres_connection.credentials_secret_arn, "")))
+    error_message = "existing_postgres_connection.credentials_secret_arn must be a Secrets Manager secret ARN."
+  }
+
+  validation {
+    condition     = try(var.existing_postgres_connection.credentials_kms_key_arn, null) == null ? true : can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.existing_postgres_connection.credentials_kms_key_arn))
+    error_message = "existing_postgres_connection.credentials_kms_key_arn must be a complete KMS key ARN."
+  }
 }
 
 variable "postgres_multi_az" {
@@ -559,21 +644,77 @@ variable "DANGER_disable_database_deletion_protection" {
 }
 
 ## Redis
+variable "create_redis" {
+  type        = bool
+  description = "Whether this module creates and manages ElastiCache Redis (the default). Set to false to use an existing Redis endpoint for cache and Brainstore transaction ids via existing_redis_host and existing_redis_port. The module then creates no ElastiCache cluster, replication group, subnet group, security group, or ingress rules. It still stores redis://host:port in the Redis URL secret so API, gateway, Brainstore, and Lambda clients keep one connection string. This module does not modify the existing Redis security group. Allow TCP on existing_redis_port from api_security_group_id (API tasks and service Lambdas), brainstore_security_group_id, and gateway_task_security_group_id. When Loop is enabled, also allow loop_runtime_task_security_group_id. When support shell access is enabled, also allow remote_support_security_group_id. Set this to false only on a new stack's first apply. Setting it to false on a stack that already applied the module Redis destroys that cluster. This module does not import an existing cluster."
+  default     = true
+}
+
+variable "existing_redis_host" {
+  type        = string
+  description = "Hostname of an existing Redis endpoint when create_redis is false. No scheme and no port. The caller owns the endpoint; this module only stores redis://host:port in the Redis URL secret. Must be null when create_redis is true."
+  default     = null
+
+  validation {
+    condition     = var.create_redis ? var.existing_redis_host == null : var.existing_redis_host != null
+    error_message = "existing_redis_host is required when create_redis is false, and must be null when create_redis is true."
+  }
+
+  validation {
+    condition = var.existing_redis_host == null ? true : (
+      trimspace(var.existing_redis_host) == var.existing_redis_host &&
+      length(var.existing_redis_host) <= 253 &&
+      can(regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$", var.existing_redis_host))
+    )
+    error_message = "existing_redis_host must be a hostname with no scheme and no port."
+  }
+}
+
+variable "existing_redis_port" {
+  type        = number
+  description = "Port of an existing Redis endpoint when create_redis is false. An integer from 1 to 65535. Must be null when create_redis is true."
+  default     = null
+
+  validation {
+    condition     = var.create_redis ? var.existing_redis_port == null : var.existing_redis_port != null
+    error_message = "existing_redis_port is required when create_redis is false, and must be null when create_redis is true."
+  }
+
+  validation {
+    condition = var.existing_redis_port == null ? true : (
+      var.existing_redis_port >= 1 &&
+      var.existing_redis_port <= 65535 &&
+      var.existing_redis_port == floor(var.existing_redis_port)
+    )
+    error_message = "existing_redis_port must be an integer from 1 to 65535."
+  }
+}
+
 variable "existing_elasticache_subnet_group_name" {
   type        = string
   default     = null
-  description = "Existing ElastiCache subnet group name to use for either Redis mode. Must belong to the data plane VPC. When null, the module creates a subnet group from the private subnets. Changing the subnet group name on an existing Redis deployment replaces Redis."
+  description = "Existing ElastiCache subnet group name to use for either Redis mode. Must belong to the data plane VPC. When null, the module creates a subnet group from the private subnets. Changing the subnet group name on an existing Redis deployment replaces Redis. Must be null when create_redis is false."
 
   validation {
     condition     = var.existing_elasticache_subnet_group_name == null ? true : trimspace(var.existing_elasticache_subnet_group_name) != ""
     error_message = "existing_elasticache_subnet_group_name must be null or a non-empty subnet group name."
   }
+
+  validation {
+    condition     = var.create_redis || var.existing_elasticache_subnet_group_name == null
+    error_message = "existing_elasticache_subnet_group_name must be null when create_redis is false."
+  }
 }
 
 variable "use_redis_replication_group" {
-  description = "Use an ElastiCache replication group instead of the legacy single-node ElastiCache cluster. Existing deployments should leave this false until following the documented Redis migration procedure."
+  description = "Use an ElastiCache replication group instead of the legacy single-node ElastiCache cluster. Existing deployments should leave this false until following the documented Redis migration procedure. Must be false when create_redis is false. An existing Redis endpoint is a plaintext redis://host:port URL."
   type        = bool
   default     = false
+
+  validation {
+    condition     = var.create_redis || !var.use_redis_replication_group
+    error_message = "use_redis_replication_group must be false when create_redis is false. An existing Redis endpoint is a plaintext redis://host:port URL."
+  }
 }
 
 variable "redis_instance_type" {
@@ -827,6 +968,55 @@ variable "url_security_allow_cidrs" {
   default     = ""
 }
 
+variable "enable_brainstore_dedicated_compute" {
+  type        = bool
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Not supported with external EKS or create_iam = false. Terraform doesn't track the pools the API creates, so delete every pool before setting this back to false or destroying the deployment. Otherwise the apply fails, because AWS won't delete the pools cluster or its capacity providers while pool services remain."
+  default     = false
+
+  validation {
+    condition     = !var.enable_brainstore_dedicated_compute || !var.use_deployment_mode_external_eks
+    error_message = "enable_brainstore_dedicated_compute is not supported with use_deployment_mode_external_eks = true."
+  }
+
+  validation {
+    condition     = !var.enable_brainstore_dedicated_compute || var.override_brainstore_iam_role_trust_policy == null
+    error_message = "enable_brainstore_dedicated_compute is not supported with override_brainstore_iam_role_trust_policy: the pool reader ECS tasks must be able to assume the Brainstore role."
+  }
+}
+
+variable "brainstore_benchmark_runner_image" {
+  type        = string
+  default     = null
+  description = "Internal only. Digest-pinned ARM64 benchmark runner image in ECR, readable by the dedicated pool task execution role."
+
+  validation {
+    condition     = var.brainstore_benchmark_runner_image == null || (local.enable_brainstore_dedicated_compute && can(regex("^[^[:space:]@]+@sha256:[0-9a-f]{64}$", var.brainstore_benchmark_runner_image)))
+    error_message = "brainstore_benchmark_runner_image requires dedicated compute with an ECS API and an image pinned by sha256 digest."
+  }
+}
+
+variable "brainstore_dedicated_compute_max_instances_per_size" {
+  type        = number
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Maximum hosts in each pool size ASG."
+  default     = 8
+
+  validation {
+    condition     = var.brainstore_dedicated_compute_max_instances_per_size >= 1
+    error_message = "brainstore_dedicated_compute_max_instances_per_size must be at least 1."
+  }
+}
+
+variable "brainstore_dedicated_compute_alb_count" {
+  type        = number
+  description = "Support for Brainstore dedicated compute pools. Do not set this unless instructed by support. Number of internal pool ALBs, each holding about 99 pools. Lowering it deletes the highest-numbered ALBs and the pool routes on them."
+  default     = 1
+
+  validation {
+    condition     = var.brainstore_dedicated_compute_alb_count >= 1 && var.brainstore_dedicated_compute_alb_count <= 99 && floor(var.brainstore_dedicated_compute_alb_count) == var.brainstore_dedicated_compute_alb_count
+    error_message = "brainstore_dedicated_compute_alb_count must be a whole number from 1 to 99."
+  }
+}
+
 variable "enable_loop_runtime" {
   type        = bool
   description = "Deploy the dedicated Loop runtime ECS/Fargate service and its MicroVM sandbox. Requires the ECS API data plane and Brainstore."
@@ -899,7 +1089,45 @@ variable "sandbox_worker_instance_types" {
 variable "sandbox_checkpoint_retention_days" {
   type        = number
   default     = 14
-  description = "Days before Sandbox Service checkpoint objects expire. Shared base-image chunks are retained; expired checkpoints start a fresh sandbox."
+  description = "Days before Sandbox Service checkpoint objects expire. Shared base-image chunks are retained; expired checkpoints start a fresh sandbox. Applies only to a bucket this module creates."
+}
+
+variable "create_sandbox_filesystems_bucket" {
+  type        = bool
+  default     = null
+  description = "Set false when supplying a checkpoint bucket ARN that is unknown until apply. By default, Sandbox Service creates a bucket only when no existing ARN is supplied. Never switch a module-managed bucket to caller ownership with this input."
+
+  validation {
+    condition     = var.create_sandbox_filesystems_bucket == null ? true : var.create_sandbox_filesystems_bucket == (var.existing_sandbox_filesystems_bucket_arn == null)
+    error_message = "Set create_sandbox_filesystems_bucket to false with an existing bucket ARN, or true without one."
+  }
+}
+
+variable "existing_sandbox_filesystems_bucket_arn" {
+  type        = string
+  description = "ARN of a Sandbox Service checkpoint bucket this module has never managed. Unused while Loop Runtime or Sandbox Service creation is disabled. The module then creates no checkpoint bucket and does not manage that bucket's encryption, ownership, policy, or lifecycle. Workers and the installer keep the URI s3://<bucket>/sandbox-filesystems; that URI is the checkpoint store identity. Setting this on a stack that already applied a module-created checkpoint bucket destroys that bucket. S3 refuses to delete a nonempty bucket, so the apply fails after the bucket's managed configuration is already gone."
+  default     = null
+
+  validation {
+    condition     = var.existing_sandbox_filesystems_bucket_arn == null ? true : can(regex("^arn:aws[a-zA-Z-]*:s3:::[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.existing_sandbox_filesystems_bucket_arn))
+    error_message = "existing_sandbox_filesystems_bucket_arn must be a valid S3 bucket ARN of the form arn:aws:s3:::<bucket-name>."
+  }
+}
+
+variable "existing_sandbox_filesystems_bucket_kms_key_arn" {
+  type        = string
+  description = "Optional ARN of the KMS key that encrypts the existing checkpoint bucket. When set, the Sandbox Service worker role is granted kms:Decrypt and kms:GenerateDataKey on this key, scoped to the bucket. Leave null when the bucket uses SSE-S3 (AES256); the worker role then gets no KMS permissions for it. Only valid together with existing_sandbox_filesystems_bucket_arn."
+  default     = null
+
+  validation {
+    condition     = var.existing_sandbox_filesystems_bucket_kms_key_arn == null || can(regex("^arn:aws[a-zA-Z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[0-9a-zA-Z-]+$", var.existing_sandbox_filesystems_bucket_kms_key_arn))
+    error_message = "existing_sandbox_filesystems_bucket_kms_key_arn must be a complete KMS key ARN of the form arn:aws:kms:<region>:<account-id>:key/<key-id>. An empty string is not allowed."
+  }
+
+  validation {
+    condition     = var.existing_sandbox_filesystems_bucket_kms_key_arn == null || var.existing_sandbox_filesystems_bucket_arn != null
+    error_message = "existing_sandbox_filesystems_bucket_kms_key_arn requires existing_sandbox_filesystems_bucket_arn to be set."
+  }
 }
 
 variable "sandbox_service_operator_role_arn" {
@@ -914,10 +1142,17 @@ variable "sandbox_service_authorized_security_groups" {
   description = "Additional named security groups allowed to reach sandbox workers on TCP 9400 and the private Kubernetes API on TCP 443."
 }
 
+variable "sandbox_service_manage_existing_subnet_network_acl" {
+  type        = bool
+  default     = true
+  nullable    = false
+  description = "Manage the dedicated Sandbox Service network ACL and all three subnet associations in a supplied main VPC. Requires the VPC default ACL at first attachment. Set false when another stack owns the ACLs. Module-created VPCs always use the sandbox ACL."
+}
+
 variable "sandbox_service_existing_private_subnet_1_id" {
   type        = string
   default     = null
-  description = "Dedicated sandbox private subnet 1 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes and subnet network ACLs."
+  description = "Dedicated sandbox private subnet 1 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes. See sandbox_service_manage_existing_subnet_network_acl for ACL ownership."
   validation {
     condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_1_id) != "", false)
     error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
@@ -931,7 +1166,7 @@ variable "sandbox_service_existing_private_subnet_1_id" {
 variable "sandbox_service_existing_private_subnet_2_id" {
   type        = string
   default     = null
-  description = "Dedicated sandbox private subnet 2 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes and subnet network ACLs."
+  description = "Dedicated sandbox private subnet 2 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes. See sandbox_service_manage_existing_subnet_network_acl for ACL ownership."
   validation {
     condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_2_id) != "", false)
     error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
@@ -945,7 +1180,7 @@ variable "sandbox_service_existing_private_subnet_2_id" {
 variable "sandbox_service_existing_private_subnet_3_id" {
   type        = string
   default     = null
-  description = "Dedicated sandbox private subnet 3 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes and subnet network ACLs."
+  description = "Dedicated sandbox private subnet 3 in an existing main VPC. Required with an existing VPC (create_vpc = false) when Loop Runtime and create_sandbox_service are enabled. The caller owns routes. See sandbox_service_manage_existing_subnet_network_acl for ACL ownership."
   validation {
     condition     = !(var.create_sandbox_service && var.enable_loop_runtime) || var.create_vpc || try(trimspace(var.sandbox_service_existing_private_subnet_3_id) != "", false)
     error_message = "An existing VPC requires three nonempty dedicated Sandbox Service subnet IDs."
@@ -1045,6 +1280,36 @@ variable "loop_runtime_extra_env_vars" {
   validation {
     condition     = !contains(keys(var.loop_runtime_extra_env_vars), "LOOP_SANDBOX_CA_KMS_KEY")
     error_message = "Set the sandbox CA key with create_loop_runtime_sandbox_ca_key or existing_loop_runtime_sandbox_ca_kms_key, not LOOP_SANDBOX_CA_KMS_KEY, so the Loop task role is granted use of the key."
+  }
+}
+
+variable "loop_runtime_extra_secrets" {
+  description = "Extra ECS secrets for the Loop runtime container. Each entry is a name plus a Secrets Manager valueFrom ARN, optionally with :json-key:stage:version-id. The Loop task execution role gets GetSecretValue on each secret ARN. The secret must use the deployment KMS key or the default Secrets Manager key."
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  default = []
+
+  validation {
+    condition = alltrue([
+      for s in var.loop_runtime_extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+", s.valueFrom))
+    ])
+    error_message = "loop_runtime_extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.loop_runtime_extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "BRAINSTORE_METADATA_URI",
+      "BRAINSTORE_WAL_URI",
+      "BRAINSTORE_XACT_MANAGER_URI",
+      "BRAINSTORE_REDIS_URI",
+      "BRAINSTORE_LOCKS_URI",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in loop_runtime_extra_secrets."
   }
 }
 
@@ -1210,12 +1475,24 @@ variable "enable_private_dataplane" {
 
 variable "enable_voice_sessions" {
   type        = bool
-  description = "Enable hosted voice session creation and WebSocket connections on the background API ECS pool. Requires data plane release version 2.24.0 or later. Not supported with external EKS."
-  default     = false
+  description = "Enable hosted voice session creation and WebSocket connections on the background API ECS pool. Defaults to enabled, except with external EKS, which does not support it, or when braintrust_api_version_override is set. Requires API version 2.24.0 or later."
+  default     = null
 
   validation {
-    condition     = !var.enable_voice_sessions || !var.use_deployment_mode_external_eks
+    condition     = var.enable_voice_sessions != true || !var.use_deployment_mode_external_eks
     error_message = "This module does not configure hosted voice for external EKS."
+  }
+
+  # Older images lack the voice routes and the VoiceSlotUtilizationPercent metric.
+  # A scale-in-enabled target tracking policy without data blocks background scale-in.
+  # Tags that are not vX.Y versions, such as commit SHAs, are not checked.
+  validation {
+    condition = var.enable_voice_sessions != true || try(
+      tonumber(regex("^v?([0-9]+)\\.([0-9]+)\\.", var.braintrust_api_version_override)[0]) * 1000
+      + tonumber(regex("^v?([0-9]+)\\.([0-9]+)\\.", var.braintrust_api_version_override)[1]) >= 2024,
+      true
+    )
+    error_message = "Hosted voice requires API v2.24.0 or later. Upgrade braintrust_api_version_override or set enable_voice_sessions = false."
   }
 }
 
@@ -1540,7 +1817,7 @@ variable "braintrust_api_background_event_loop_delay_autoscaling" {
 }
 
 variable "braintrust_api_extra_env_vars" {
-  description = "Extra non-secret environment variables for the API ECS container. Do not put secret values here. Use braintrust_api_extra_secrets with Secrets Manager ARNs."
+  description = "Extra non-secret environment variables shared by foreground, ingest, and background API ECS containers. Use braintrust_api_extra_secrets for Secrets Manager ARNs."
   type        = map(string)
   default     = {}
 
@@ -1676,6 +1953,12 @@ variable "disable_billing_telemetry_aggregation" {
   default     = false
 }
 
+variable "enable_scheduled_jobs" {
+  type        = bool
+  description = "Enable the automation, billing, and catchup schedules. The functions stay deployed either way. Set false to create those schedules disabled, so nothing invokes the functions."
+  default     = true
+}
+
 variable "billing_telemetry_log_level" {
   description = "Log level for billing telemetry. Defaults to 'error' if empty, or unspecified."
   type        = string
@@ -1745,7 +2028,7 @@ variable "s3_server_access_logging" {
 }
 
 variable "existing_attachment_s3_bucket_arn" {
-  description = "Opt-in. ARN of a caller-provided S3 bucket used to store attachments. This module does not create, own, or modify the bucket; it only grants the API roles access and wires the ATTACHMENT_BUCKET env var. Leave null to disable (default)."
+  description = "Optional ARN of a caller-provided S3 bucket used to store attachments. The module configures the API and Terraform-managed Brainstore to use this bucket, grants API roles access, and allows Brainstore to list and delete attachment objects. By default attachments use the code bundle bucket."
   type        = string
   default     = null
 
@@ -1937,6 +2220,12 @@ variable "lambda_version_tag_override" {
   default     = null
 }
 
+variable "invoke_database_migrations" {
+  type        = bool
+  description = "Invoke MigrateDatabaseFunction during apply when its version changes. The function stays deployed either way. Set false to skip that call. To also skip migrations at API startup, set BRAINTRUST_SKIP_DB_MIGRATIONS to true in braintrust_api_extra_env_vars."
+  default     = true
+}
+
 ## Brainstore
 
 variable "brainstore_default" {
@@ -1969,8 +2258,22 @@ variable "brainstore_instance_count" {
 
 variable "brainstore_writer_instance_count" {
   type        = number
-  description = "The number of dedicated writer nodes to create"
+  description = "Dedicated writer count, or the minimum when backlog autoscaling is enabled."
   default     = 1
+}
+
+variable "brainstore_writer_backlog_autoscaling" {
+  description = "Opt in to dedicated writer scaling on uncompacted segments per permit. Set max_capacity above the writer count. Null keeps a fixed count."
+  type = object({
+    max_capacity        = number
+    scale_out_threshold = optional(number, 0.6)
+  })
+  default = null
+
+  validation {
+    condition     = var.brainstore_writer_backlog_autoscaling == null || !var.use_deployment_mode_external_eks
+    error_message = "Writer backlog scaling requires dedicated EC2 writers."
+  }
 }
 
 variable "brainstore_writer_instance_type" {
@@ -2042,6 +2345,12 @@ variable "brainstore_automation_writer_target_memory_utilization" {
     condition     = var.brainstore_automation_writer_target_memory_utilization >= 1 && var.brainstore_automation_writer_target_memory_utilization <= 100
     error_message = "brainstore_automation_writer_target_memory_utilization must be between 1 and 100."
   }
+}
+
+variable "brainstore_automation_writer_queue_autoscaling" {
+  type        = bool
+  description = "Scale dedicated Brainstore automation writers on automation queue depth and query executor headroom instead of CPU and memory. When true, brainstore_automation_writer_target_cpu_utilization and brainstore_automation_writer_target_memory_utilization are unused. Enable only with a Brainstore version that emits the automation autoscaling metrics."
+  default     = false
 }
 
 variable "brainstore_automation_writer_instance_type" {
@@ -2196,6 +2505,13 @@ variable "ai_gateway_bedrock_assume_role_arns" {
   }
 }
 
+variable "ai_gateway_bedrock_inference_profiles" {
+  type        = map(set(string))
+  default     = {}
+  nullable    = false
+  description = "Exact Bedrock inference profile ARNs mapped to their source and destination foundation model ARNs. The gateway task role can invoke the listed profiles, and invoke the listed models only through their corresponding profile."
+}
+
 variable "s3_vpc_endpoint_resource_org_ids" {
   type        = list(string)
   description = <<-EOT
@@ -2323,6 +2639,36 @@ variable "brainstore_extra_env_vars" {
   default     = {}
 }
 
+variable "brainstore_extra_secrets" {
+  description = "Extra secrets for Brainstore EC2 nodes and dedicated compute pools. Each entry is a name plus a Secrets Manager valueFrom ARN, optionally with :json-key:stage:version-id. Every EC2 role fetches them at boot into /etc/brainstore.env. Specify a version stage or a version ID, never both. Omit both to use AWSCURRENT. EC2 accepts a single line or one JSON document. Multiline non-JSON values such as PEM files fail boot. Changing this list updates all four launch templates and rolls the fleets. Without a pinned version ID, rotation reaches nodes only at boot, so versions can differ during a rollout. Dedicated compute pools pass valueFrom through to ECS and inject the selected value verbatim. Burst readers use brainstore_burst_reader_extra_secrets. The secret must use the deployment KMS key or the default Secrets Manager key."
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  default = []
+
+  validation {
+    condition = alltrue([
+      for s in var.brainstore_extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+(:[^:]*:([^:]*:|:[^:]*))?$", s.valueFrom))
+    ])
+    error_message = "brainstore_extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id. Set at most one of stage and version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.brainstore_extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "BRAINSTORE_METADATA_URI",
+      "BRAINSTORE_WAL_URI",
+      "BRAINSTORE_REDIS_URI",
+      "BRAINSTORE_XACT_MANAGER_URI",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "BRAINTRUST_CUSTOM_CA_BUNDLE",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in brainstore_extra_secrets."
+  }
+}
+
 variable "brainstore_extra_env_vars_writer" {
   type        = map(string)
   description = "Extra environment variables to set for Brainstore writer nodes"
@@ -2397,6 +2743,12 @@ variable "brainstore_burst_reader_max_count" {
   }
 }
 
+variable "brainstore_burst_reader_network_mode" {
+  type        = string
+  description = "Network mode of the Brainstore burst reader tasks: host or awsvpc. awsvpc gives each task its own ENI and security group, needs monitoring_telemetry to send all signals through Pulse, and doesn't work with brainstore_writer_backlog_autoscaling. Changing it replaces the burst reader target group."
+  default     = "host"
+}
+
 variable "brainstore_burst_reader_alb_idle_timeout" {
   type        = number
   description = "Support for Brainstore burst readers. Do not set this unless instructed by support. Idle timeout in seconds for the burst reader ALB."
@@ -2424,6 +2776,176 @@ variable "brainstore_burst_reader_extra_secrets" {
   default     = []
 }
 
+variable "enable_brainstore_ecs_readers" {
+  type        = bool
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Runs Brainstore readers on ECS behind their own internal ALB, next to the EC2 readers, and gives the API their URL. Not supported with external EKS or create_iam = false."
+  default     = false
+
+  validation {
+    condition     = !var.enable_brainstore_ecs_readers || !var.use_deployment_mode_external_eks
+    error_message = "enable_brainstore_ecs_readers is not supported with use_deployment_mode_external_eks = true."
+  }
+
+  validation {
+    condition     = !var.enable_brainstore_ecs_readers || var.override_brainstore_iam_role_trust_policy == null
+    error_message = "enable_brainstore_ecs_readers is not supported with override_brainstore_iam_role_trust_policy: the ECS readers' tasks must be able to assume the Brainstore role."
+  }
+
+  validation {
+    condition     = !var.enable_brainstore_ecs_readers || var.brainstore_ecs_reader_instance_type != null
+    error_message = "enable_brainstore_ecs_readers requires brainstore_ecs_reader_instance_type."
+  }
+}
+
+variable "brainstore_ecs_reader_instance_type" {
+  type        = string
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Host instance type (Graviton with local NVMe). Required with enable_brainstore_ecs_readers."
+  default     = null
+}
+
+variable "brainstore_ecs_reader_min_count" {
+  type        = number
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Minimum ECS reader tasks, one per host."
+  default     = 2
+
+  validation {
+    condition     = var.brainstore_ecs_reader_min_count >= 1
+    error_message = "brainstore_ecs_reader_min_count must be at least 1."
+  }
+}
+
+variable "brainstore_ecs_reader_max_count" {
+  type        = number
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Maximum ECS reader tasks, one per host."
+  default     = 10
+
+  validation {
+    condition     = var.brainstore_ecs_reader_max_count >= var.brainstore_ecs_reader_min_count
+    error_message = "brainstore_ecs_reader_max_count must be at least brainstore_ecs_reader_min_count."
+  }
+}
+
+variable "brainstore_ecs_reader_cpu_target_utilization" {
+  type        = number
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Average CPU utilization that ECS reader autoscaling targets."
+  default     = 70
+}
+
+variable "brainstore_ecs_reader_alb_idle_timeout" {
+  type        = number
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Idle timeout in seconds for the ECS reader ALB."
+  default     = 900
+}
+
+variable "brainstore_ecs_reader_deregistration_delay" {
+  type        = number
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Seconds the ECS reader ALB drains a stopping task."
+  default     = 35
+}
+
+variable "brainstore_ecs_reader_extra_env_vars" {
+  type        = map(string)
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Extra non-secret environment variables for the ECS readers. brainstore_extra_env_vars doesn't apply to them."
+  default     = {}
+}
+
+variable "brainstore_ecs_reader_extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Support for Brainstore ECS readers. Do not set this unless instructed by support. Extra ECS secrets for the ECS readers. valueFrom is a Secrets Manager ARN, optionally pinned as ARN:::version-id. The secret must use the deployment KMS key or the default Secrets Manager key."
+  default     = []
+}
+
+variable "enable_brainstore_ecs_fast_readers" {
+  type        = bool
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Runs Brainstore fast readers on ECS behind their own internal ALB, next to the EC2 fast readers, and gives the API their URL. Requires brainstore_fast_reader_instance_count > 0. Not supported with external EKS or create_iam = false."
+  default     = false
+
+  validation {
+    condition     = !var.enable_brainstore_ecs_fast_readers || !var.use_deployment_mode_external_eks
+    error_message = "enable_brainstore_ecs_fast_readers is not supported with use_deployment_mode_external_eks = true."
+  }
+
+  validation {
+    condition     = !var.enable_brainstore_ecs_fast_readers || var.override_brainstore_iam_role_trust_policy == null
+    error_message = "enable_brainstore_ecs_fast_readers is not supported with override_brainstore_iam_role_trust_policy: the ECS fast readers' tasks must be able to assume the Brainstore role."
+  }
+
+  validation {
+    condition     = !var.enable_brainstore_ecs_fast_readers || var.brainstore_ecs_fast_reader_instance_type != null
+    error_message = "enable_brainstore_ecs_fast_readers requires brainstore_ecs_fast_reader_instance_type."
+  }
+
+  # The API sends fast queries to the ECS fast readers only when EC2 fast readers exist.
+  validation {
+    condition     = !var.enable_brainstore_ecs_fast_readers || var.brainstore_fast_reader_instance_count > 0
+    error_message = "enable_brainstore_ecs_fast_readers requires brainstore_fast_reader_instance_count > 0."
+  }
+}
+
+variable "brainstore_ecs_fast_reader_instance_type" {
+  type        = string
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Host instance type (Graviton with local NVMe). Required with enable_brainstore_ecs_fast_readers."
+  default     = null
+}
+
+variable "brainstore_ecs_fast_reader_min_count" {
+  type        = number
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Minimum ECS fast reader tasks, one per host."
+  default     = 2
+
+  validation {
+    condition     = var.brainstore_ecs_fast_reader_min_count >= 1
+    error_message = "brainstore_ecs_fast_reader_min_count must be at least 1."
+  }
+}
+
+variable "brainstore_ecs_fast_reader_max_count" {
+  type        = number
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Maximum ECS fast reader tasks, one per host."
+  default     = 10
+
+  validation {
+    condition     = var.brainstore_ecs_fast_reader_max_count >= var.brainstore_ecs_fast_reader_min_count
+    error_message = "brainstore_ecs_fast_reader_max_count must be at least brainstore_ecs_fast_reader_min_count."
+  }
+}
+
+variable "brainstore_ecs_fast_reader_cpu_target_utilization" {
+  type        = number
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Average CPU utilization that ECS fast reader autoscaling targets."
+  default     = 70
+}
+
+variable "brainstore_ecs_fast_reader_alb_idle_timeout" {
+  type        = number
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Idle timeout in seconds for the ECS fast reader ALB."
+  default     = 900
+}
+
+variable "brainstore_ecs_fast_reader_deregistration_delay" {
+  type        = number
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Seconds the ECS fast reader ALB drains a stopping task."
+  default     = 35
+}
+
+variable "brainstore_ecs_fast_reader_extra_env_vars" {
+  type        = map(string)
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Extra non-secret environment variables for the ECS fast readers. They override the fast reader defaults. brainstore_extra_env_vars_fast_reader doesn't apply to them."
+  default     = {}
+}
+
+variable "brainstore_ecs_fast_reader_extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Support for Brainstore ECS fast readers. Do not set this unless instructed by support. Extra ECS secrets for the ECS fast readers. valueFrom is a Secrets Manager ARN, optionally pinned as ARN:::version-id. The secret must use the deployment KMS key or the default Secrets Manager key."
+  default     = []
+}
+
 variable "service_extra_env_vars" {
   type = object({
     CatchupETL               = map(string)
@@ -2432,8 +2954,12 @@ variable "service_extra_env_vars" {
     QuarantineWarmupFunction = map(string)
     AutomationCron           = map(string)
     QuarantinePrunerFunction = optional(map(string), {})
+    # API ECS services. Values override braintrust_api_extra_env_vars for that service only.
+    braintrust-api            = optional(map(string), {})
+    braintrust-api-ingest     = optional(map(string), {})
+    braintrust-api-background = optional(map(string), {})
   })
-  description = "Extra environment variables to set for services"
+  description = "Extra environment variables to set for services. The braintrust-api, braintrust-api-ingest, and braintrust-api-background keys add non-secret variables to one API ECS service on top of braintrust_api_extra_env_vars. Use braintrust_api_extra_secrets for Secrets Manager ARNs."
   default = {
     CatchupETL               = {}
     BillingCron              = {}
@@ -2442,13 +2968,53 @@ variable "service_extra_env_vars" {
     AutomationCron           = {}
     QuarantinePrunerFunction = {}
   }
+
+  validation {
+    condition = length(setintersection(keys(merge(
+      var.service_extra_env_vars["braintrust-api"],
+      var.service_extra_env_vars["braintrust-api-ingest"],
+      var.service_extra_env_vars["braintrust-api-background"],
+      )), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "NATIVE_INFERENCE_SECRET_KEY",
+      "LAUNCHDARKLY_SDK_KEY",
+      "DD_API_KEY",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "PG_URL",
+      "REDIS_URL",
+      "CRON_OVERRIDE_SECRET_KEY",
+    ]))) == 0
+    error_message = "Do not set secret-shaped keys in the braintrust-api, braintrust-api-ingest, or braintrust-api-background entries of service_extra_env_vars. Use braintrust_api_extra_secrets for consumer secrets, or brainstore_license_key / existing_brainstore_license_key_secret for the license."
+  }
 }
 
 variable "internal_observability_api_key" {
   type        = string
-  description = "Support for internal observability agent. Do not set this unless instructed by support."
+  description = "Support for internal observability agent. Do not set this unless instructed by support. existing_internal_observability_api_key_secret takes precedence when set."
   default     = ""
   sensitive   = true
+}
+
+variable "internal_observability_api_ecs_agent_enabled" {
+  type        = bool
+  description = "Whether API ECS tasks with internal observability run the Datadog Agent sidecar."
+  default     = true
+  nullable    = false
+}
+
+variable "internal_observability_gateway_agent_enabled" {
+  type        = bool
+  description = "Whether Gateway tasks with internal observability run the Datadog Agent sidecar. Without it, the Gateway sends all OTLP to Pulse."
+  default     = true
+  nullable    = false
+}
+
+variable "internal_observability_loop_runtime_agent_enabled" {
+  type        = bool
+  description = "Whether Loop Runtime tasks with internal observability run the Datadog Agent sidecar."
+  default     = true
+  nullable    = false
 }
 
 variable "internal_observability_env_name" {
@@ -2467,6 +3033,19 @@ variable "internal_observability_trace_disabled_plugins" {
   type        = string
   description = "Support for internal observability agent. Do not set this unless instructed by support."
   default     = ""
+}
+
+variable "existing_internal_observability_api_key_secret" {
+  description = "Support for internal observability agent. Do not set this unless instructed by support. Existing Secrets Manager secret that holds the internal observability API key. Takes precedence over internal_observability_api_key. The module reads the secret but does not change or delete it. The secret must use the deployment KMS key or the default Secrets Manager key."
+  type = object({
+    arn = string
+  })
+  default = null
+
+  validation {
+    condition     = var.existing_internal_observability_api_key_secret == null ? true : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[0-9]{12}:secret:.+$", var.existing_internal_observability_api_key_secret.arn))
+    error_message = "existing_internal_observability_api_key_secret.arn must be a Secrets Manager secret ARN."
+  }
 }
 
 variable "permissions_boundary_arn" {
@@ -2530,6 +3109,11 @@ variable "create_iam" {
   validation {
     condition     = var.create_iam || (length(var.s3_export_assume_role_arns) == 0 && length(var.ai_gateway_bedrock_assume_role_arns) == 0)
     error_message = "create_iam = false doesn't support s3_export_assume_role_arns or ai_gateway_bedrock_assume_role_arns, because they only set permission scopes that this module doesn't write. Your security team passes them to modules/iam on its standalone call."
+  }
+
+  validation {
+    condition     = var.create_iam || length(var.ai_gateway_bedrock_inference_profiles) == 0
+    error_message = "With create_iam = false, set ai_gateway_bedrock_inference_profiles in the standalone modules/iam call."
   }
 
   # These only shape the trust that the module generates, which it doesn't render in external mode.

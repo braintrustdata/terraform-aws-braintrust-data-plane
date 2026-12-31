@@ -145,6 +145,8 @@ locals {
 
   merged_env_vars = merge(local.base_env_vars, var.extra_env_vars)
 
+  task_private_subnet_ids = length(var.task_private_subnet_ids) > 0 ? var.task_private_subnet_ids : var.private_subnet_ids
+
   api_service_names = ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"]
 
   api_log_group_names = {
@@ -155,7 +157,7 @@ locals {
 
   api_service_env_vars = {
     for service_name in local.api_service_names :
-    service_name => merge(local.merged_env_vars, {
+    service_name => merge(local.merged_env_vars, lookup(var.extra_env_vars_by_service, service_name, {}), var.managed_env_vars, {
       OTEL_SERVICE_NAME                  = service_name
       CLOUDWATCH_METRICS_SERVICE_NAME    = service_name
       CLOUDWATCH_METRICS_DEPLOYMENT_NAME = var.deployment_name
@@ -164,18 +166,15 @@ locals {
     } : {})
   }
 
-  api_container_depends_on = [
-    for dep in [
-      {
-        containerName = "log-router"
-        condition     = "START"
-      },
-      {
-        containerName = "datadog-agent"
-        condition     = "START"
-      }
-    ] : dep if local.observability_enabled
-  ]
+  # Pulse gets the logs when CONTROL_PLANE_TELEMETRY includes them, so the
+  # Datadog log router only runs for services whose logs Pulse doesn't get.
+  api_datadog_firelens_logs = {
+    for service_name in local.api_service_names :
+    service_name => local.observability_enabled && length(setintersection(
+      ["logs", "all"],
+      [for signal in split(",", lower(lookup(local.api_service_env_vars[service_name], "CONTROL_PLANE_TELEMETRY", ""))) : trimspace(signal)],
+    )) == 0
+  }
 
   api_container_base = {
     name      = "api"
@@ -240,7 +239,7 @@ locals {
 
   api_log_configurations = {
     for service_name in local.api_service_names :
-    service_name => jsondecode(local.observability_enabled ? jsonencode({
+    service_name => jsondecode(local.api_datadog_firelens_logs[service_name] ? jsonencode({
       logDriver = "awsfirelens"
       options = {
         Name           = "datadog"
@@ -363,7 +362,7 @@ locals {
             timeout     = 5
           }
         }
-      ] : sidecar if local.observability_enabled
+      ] : sidecar if local.observability_enabled && (sidecar.name != "datadog-agent" || var.internal_observability_agent_enabled) && (sidecar.name != "log-router" || local.api_datadog_firelens_logs[service_name])
     ]
   }
 
@@ -371,7 +370,12 @@ locals {
     for service_name in local.api_service_names :
     service_name => jsonencode(concat([
       merge(local.api_container_base, {
-        dependsOn        = local.api_container_depends_on
+        dependsOn = [
+          for sidecar in local.observability_sidecars[service_name] : {
+            containerName = sidecar.name
+            condition     = "START"
+          }
+        ]
         logConfiguration = local.api_log_configurations[service_name]
         environment = [
           for key in sort(keys(local.api_service_env_vars[service_name])) : {

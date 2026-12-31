@@ -59,7 +59,7 @@ resource "aws_ecs_service" "braintrust_api" {
   }
 
   network_configuration {
-    subnets          = var.private_subnet_ids
+    subnets          = local.task_private_subnet_ids
     security_groups  = [var.task_security_group_id]
     assign_public_ip = false
   }

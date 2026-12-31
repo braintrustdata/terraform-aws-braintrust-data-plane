@@ -2,6 +2,16 @@
   "base_ref": "v7.3.0",
   "allowed_changes": [
     {
+      "address": "module\\.main_vpc\\[0\\]\\.aws_security_group\\.vpc_endpoints_tls\\[0\\]",
+      "actions": [
+        "update"
+      ],
+      "changed_attributes": [
+        "ingress"
+      ],
+      "reason": "Allow API tasks to reach the existing private endpoints through their security group during subnet rotation."
+    },
+    {
       "address": "module\\.api_ecs\\[0\\]\\.aws_ecs_task_definition\\.braintrust_api(_background|_ingest)?",
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],
@@ -11,7 +21,7 @@
       "address": "module\\.gateway_ecs\\[0\\]\\.aws_ecs_task_definition\\.gateway",
       "actions": ["update"],
       "changed_attributes": ["container_definitions"],
-      "reason": "v8 pins Braintrust services v2.27.0, so the gateway image tag changes from v7.3.0's v2.23.0."
+      "reason": "v8 pins Braintrust services v2.27.0, updating the gateway image tag from v7.3.0's v2.23.0, and adds GATEWAY_KEEP_ALIVE_SECONDS 60 seconds above the ALB idle timeout."
     },
     {
       "address": "module\\.brainstore\\[0\\]\\.aws_launch_template\\.brainstore(_fast_reader\\[0\\]|_writer\\[0\\])?",
@@ -52,6 +62,21 @@
       "reason": "main #517 routes function invocations to the background API pool."
     },
     {
+      "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\"POST:/v1/ingest/vercel/logs\"\\]",
+      "actions": ["create"],
+      "reason": "POST /v1/ingest/vercel/logs gets its own ingest listener rule. Apply creates it. Until then the path falls through to the default API, which serves the same handler."
+    },
+    {
+      "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\"(POST:/v1/project/\\*/simulated_user/\\*/session|GET:/v1/voice_session/\\*/connect)\"\\]",
+      "actions": ["create"],
+      "reason": "Both voice routes go to the existing background API target group."
+    },
+    {
+      "address": "module\\.api_ecs\\[0\\]\\.aws_appautoscaling_policy\\.braintrust_api_background_voice_slots\\[0\\]",
+      "actions": ["create"],
+      "reason": "Adds the voice occupancy scaling policy to the background API pool."
+    },
+    {
       "address": "module\\.api_ecs\\[0\\]\\.aws_lb_listener_rule\\.alb_path_routes\\[\".+\"\\]",
       "actions": ["update"],
       "changed_attributes": ["tags"],
@@ -63,13 +88,13 @@
       "reason": "main #422 holds the API ECS services until the database migration invocation finishes."
     },
     {
-      "address": "module\\.database\\.aws_db_instance\\.main",
+      "address": "module\\.database\\.aws_db_instance\\.main\\[0\\]",
       "actions": ["update"],
       "changed_attributes": ["apply_immediately"],
       "reason": "main #515 sets apply_immediately explicitly. The default, false, matches the provider default."
     },
     {
-      "address": "module\\.database\\.aws_db_parameter_group\\.main",
+      "address": "module\\.database\\.aws_db_parameter_group\\.main\\[0\\]",
       "actions": ["update"],
       "changed_attributes": ["parameter"],
       "reason": "main #524 sets apply_method on every default parameter. The values don't change, and immediate is already how RDS applies these dynamic parameters."

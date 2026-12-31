@@ -50,6 +50,7 @@ run "brainstore_ecs_reader" {
   module { source = "./modules/brainstore-ecs" }
 
   variables {
+    ecs_backlog_namespace                 = "Braintrust/bt-manifest/ECSReaders"
     deployment_name                       = "bt-manifest"
     fleet_name                            = "burst"
     role                                  = "reader"

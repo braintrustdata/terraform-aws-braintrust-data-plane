@@ -1,3 +1,9 @@
+variable "create_database" {
+  type        = bool
+  default     = true
+  description = "Create the database and its supporting resources. When false, all database outputs are null."
+}
+
 variable "deployment_name" {
   type        = string
   default     = "braintrust"

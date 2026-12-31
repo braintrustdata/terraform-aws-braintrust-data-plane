@@ -59,6 +59,17 @@ variable "custom_ca_bundle_secret_arn" {
   default     = null
 }
 
+variable "alb_idle_timeout" {
+  type        = number
+  description = "Idle timeout in seconds for the gateway ALB."
+  default     = 3600
+
+  validation {
+    condition     = var.alb_idle_timeout >= 1 && var.alb_idle_timeout <= 4000
+    error_message = "alb_idle_timeout must be between 1 and 4000 seconds."
+  }
+}
+
 variable "cpu" {
   type        = number
   description = "CPU units for the gateway task definition."
@@ -159,6 +170,13 @@ variable "internal_observability_api_key_secret_version" {
   default     = ""
 }
 
+variable "internal_observability_agent_enabled" {
+  type        = bool
+  description = "Whether the task runs the Datadog Agent sidecar when internal observability is enabled."
+  default     = true
+  nullable    = false
+}
+
 variable "internal_observability_enabled" {
   type        = bool
   description = "Whether to enable internal Datadog observability for gateway ECS."
@@ -180,6 +198,12 @@ variable "internal_observability_env_name" {
 variable "internal_observability_trace_disabled_plugins" {
   type        = string
   description = "Datadog trace plugins to disable for internal observability."
+  default     = ""
+}
+
+variable "monitoring_telemetry" {
+  type        = string
+  description = "Telemetry to send to Braintrust's control plane. With the Datadog agent on, logs and traces go to Pulse instead of the agent when this includes both."
   default     = ""
 }
 
@@ -300,7 +324,19 @@ variable "redis_port" {
 
 variable "redis_security_group_id" {
   type        = string
-  description = "Security group ID of the dedicated gateway ElastiCache instance."
+  description = "Security group ID of the module Redis instance. Null when the stack uses an existing Redis endpoint and manage_redis_ingress is false."
+  nullable    = true
+
+  validation {
+    condition     = var.manage_redis_ingress || var.redis_security_group_id == null
+    error_message = "redis_security_group_id must be null when manage_redis_ingress is false."
+  }
+}
+
+variable "manage_redis_ingress" {
+  type        = bool
+  description = "Create the ingress rule from gateway tasks to the module Redis security group. Set false for an existing Redis endpoint, which has no module Redis security group. The rule count uses this flag because the security group id is unknown until apply when the module creates Redis."
+  default     = true
 }
 
 variable "custom_tags" {

@@ -113,6 +113,16 @@ run "api_services_default_deployment_maximum_percent" {
     )
     error_message = "API ECS services must keep deployment_maximum_percent at 200 by default."
   }
+
+  assert {
+    condition = (
+      one(aws_ecs_service.braintrust_api_ingest.network_configuration).subnets == toset(var.private_subnet_ids) &&
+      one(aws_ecs_service.braintrust_api.network_configuration).subnets == toset(var.private_subnet_ids) &&
+      one(aws_ecs_service.braintrust_api_background.network_configuration).subnets == toset(var.private_subnet_ids) &&
+      aws_lb.api_ecs.subnets == toset(var.private_subnet_ids)
+    )
+    error_message = "All API services and the ALB must use the shared private subnets by default."
+  }
 }
 
 run "api_services_custom_deployment_maximum_percent" {
@@ -178,4 +188,23 @@ run "rejects_deployment_maximum_percent_without_extra_task" {
   }
 
   expect_failures = [var.braintrust_api_background_deployment_maximum_percent]
+}
+
+run "api_services_use_dedicated_task_subnets" {
+  command = plan
+  module { source = "./modules/api-ecs" }
+  variables {
+    brainstore_license_key_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:license"
+    task_private_subnet_ids           = ["subnet-0123456789abcdef2", "subnet-0123456789abcdef3", "subnet-0123456789abcdef4"]
+  }
+
+  assert {
+    condition = (
+      one(aws_ecs_service.braintrust_api_ingest.network_configuration).subnets == toset(var.task_private_subnet_ids) &&
+      one(aws_ecs_service.braintrust_api.network_configuration).subnets == toset(var.task_private_subnet_ids) &&
+      one(aws_ecs_service.braintrust_api_background.network_configuration).subnets == toset(var.task_private_subnet_ids) &&
+      aws_lb.api_ecs.subnets == toset(var.private_subnet_ids)
+    )
+    error_message = "All API services must use the dedicated task subnets, and the ALB must use the shared private subnets."
+  }
 }
