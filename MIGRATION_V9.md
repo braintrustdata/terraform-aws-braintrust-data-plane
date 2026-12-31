@@ -10,7 +10,7 @@ v9 also removes the Lambda MicroVM sandbox backend. Loop always runs its sandbox
 
 ## Loop on Lambda MicroVMs
 
-Skip this section if `enable_loop_runtime` is false, or if your stack already runs Loop on Sandbox Service and has no Lambda sandbox infrastructure. In the second case, delete the removed inputs below if you set them; the upgrade doesn't change your sandboxes.
+If `enable_loop_runtime` is false, or your stack already runs Loop on Sandbox Service and has no Lambda sandbox infrastructure, there is nothing to migrate. Delete the removed inputs listed below if your configuration sets any of them, even with Loop off, because Terraform rejects them at any value. The upgrade doesn't change your sandboxes.
 
 If your configuration sets `create_loop_runtime_microvm = true`, finish the [v8 migration](MIGRATION_V8.md) on v8 first. Its last apply sets `create_loop_runtime_microvm = false`, after the running MicroVMs have expired. Then upgrade to v9.
 
