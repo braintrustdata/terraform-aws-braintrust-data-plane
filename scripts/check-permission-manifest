@@ -271,6 +271,7 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "manage_existing_subnet_network_acl": NO_POLICY,
         "monitoring_telemetry": NO_POLICY,
         "permissions_boundary_arn": BOUNDARY,
+        "version_override": "Picks the worker and guest image tags, which aren't in any policy document.",
     },
     "storage": {
         "brainstore_locks_s3_path": "Sets the prefix of the lock-expiry lifecycle rule, which isn't a policy document.",
