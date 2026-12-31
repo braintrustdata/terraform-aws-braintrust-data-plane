@@ -49,6 +49,10 @@ mock_provider "aws" {
   }
 }
 
+mock_provider "http" {
+  source = "./tests/mocks/http"
+}
+
 variables {
   checkpoint_bucket_id                  = "bt-test-sandbox-checkpoints"
   checkpoint_bucket_arn                 = "arn:aws:s3:::bt-test-sandbox-checkpoints"
@@ -546,11 +550,11 @@ run "version_override_moves_worker_and_guest_images" {
     version_override = "0123456789abcdef0123456789abcdef01234567"
   }
   override_data {
-    target = data.http.guest_token[0]
+    target = data.http.guest_token
     values = { status_code = 200, response_body = "{\"token\":\"test\"}" }
   }
   override_data {
-    target = data.http.guest_manifest[0]
+    target = data.http.guest_manifest
     values = {
       status_code      = 200
       response_headers = { "Docker-Content-Digest" = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
@@ -594,12 +598,12 @@ run "version_override_requires_a_published_guest" {
     version_override = "v0.0.0-missing"
   }
   override_data {
-    target = data.http.guest_token[0]
+    target = data.http.guest_token
     values = { status_code = 200, response_body = "{\"token\":\"test\"}" }
   }
   override_data {
-    target = data.http.guest_manifest[0]
+    target = data.http.guest_manifest
     values = { status_code = 404, response_headers = {} }
   }
-  expect_failures = [data.http.guest_manifest[0]]
+  expect_failures = [data.http.guest_manifest]
 }

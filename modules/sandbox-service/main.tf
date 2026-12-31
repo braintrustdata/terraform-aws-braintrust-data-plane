@@ -18,7 +18,7 @@ locals {
   # guest digest is looked up on ECR Public (guest.tf).
   version_override = var.version_override == null ? null : (trimspace(var.version_override) == "" ? null : trimspace(var.version_override))
   version_tag      = coalesce(local.version_override, local.versions["sandbox-service"])
-  guest_digest     = local.version_override == null ? local.versions["codex-runtime"] : data.http.guest_manifest[0].response_headers["Docker-Content-Digest"]
+  guest_digest     = local.version_override == null ? local.versions["codex-runtime"] : data.http.guest_manifest.response_headers["Docker-Content-Digest"]
   sandbox_image    = "public.ecr.aws/braintrust/codex-runtime@${local.guest_digest}"
   # Installer tooling pins, matching the GKE module's VERSIONS.json convention.
   installer_versions = jsondecode(file("${path.module}/installer/VERSIONS.json"))
