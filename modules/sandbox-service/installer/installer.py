@@ -283,17 +283,58 @@ def kube_upsert(kube, namespace, name, data):
         kube.request(f"/api/v1/namespaces/{namespace}/secrets", "POST", body)
 
 
-def wait_for_workers(kube, namespace, replicas, deadline):
+def worker_statefulset_path(namespace):
+    return f"/apis/apps/v1/namespaces/{namespace}/statefulsets/{WORKER_STATEFULSET}"
+
+
+def worker_rollout_observation(kube, namespace):
+    path = f"/api/v1/namespaces/{namespace}/configmaps/sandbox-rollout"
+    return (kube.request(path, missing=True) or {}).get("data", {})
+
+
+def rollout_matches_workload(observation, workload):
+    revision = workload.get("status", {}).get("updateRevision")
+    return (bool(revision)
+            and observation.get("workload_uid") == workload["metadata"]["uid"]
+            and observation.get("revision") == revision
+            and observation.get("replicas") == str(workload["spec"]["replicas"]))
+
+
+def can_upgrade_async(kube, namespace, node_group):
+    workload = kube.request(worker_statefulset_path(namespace), missing=True)
+    if workload is None:
+        return False
+    # A retry can see the new selector while workers still run on the old group.
+    selector = workload["spec"]["template"]["spec"].get("nodeSelector", {})
+    status = workload.get("status", {})
+    return (selector.get("eks.amazonaws.com/nodegroup") == node_group
+            and status.get("observedGeneration", 0) >= workload["metadata"]["generation"]
+            and rollout_matches_workload(worker_rollout_observation(kube, namespace), workload))
+
+
+def wait_for_workers(kube, namespace, replicas, deadline, require_rollout=False):
     # Helm skips readiness for OnDelete StatefulSets; the worker controller owns replacement.
-    path = f"/apis/apps/v1/namespaces/{namespace}/statefulsets/{WORKER_STATEFULSET}"
+    configuration_revision = None
+    if require_rollout:
+        deployment = kube.request(controller_deployment_path(namespace))
+        args = worker_controller_container(deployment).get("args", [])
+        configuration_revision = next((arg.partition("=")[2] for arg in args
+                                       if arg.startswith("--configuration-revision=")), None)
+        if not configuration_revision:
+            raise RuntimeError("Sandbox Service worker controller has no configuration revision")
     while True:
-        workload = kube.request(path)
+        workload = kube.request(worker_statefulset_path(namespace))
         status, desired = workload.get("status", {}), workload["spec"]["replicas"]
         capacity_ready = desired == 0 if replicas == 0 else desired >= replicas
         if (status.get("observedGeneration", 0) >= workload["metadata"]["generation"]
                 and capacity_ready
                 and all(status.get(field, 0) == desired for field in ("replicas", "updatedReplicas", "readyReplicas"))):
-            return
+            if configuration_revision is None:
+                return
+            observation = worker_rollout_observation(kube, namespace)
+            if (observation.get("configuration_revision") == configuration_revision
+                    and rollout_matches_workload(observation, workload)):
+                return
         if time.monotonic() >= deadline:
             raise TimeoutError("Worker replicas did not become ready")
         time.sleep(5)
@@ -333,9 +374,7 @@ def release_values(config):
 
 
 ROLLOUT_ERROR = (
-    "Sandbox Service workers are not ready yet. The worker controller is still rolling them out, "
-    "and after a worker pool replacement it is still moving workers off the old pool, which keeps "
-    "running until they finish. Run the apply again to resume waiting."
+    "Sandbox Service workers are not ready yet. Run the apply again to resume waiting."
 )
 
 DRAINING_ERROR = (
@@ -349,6 +388,17 @@ CONTROLLER_DEPLOYMENT = "sandbox-worker-controller"
 CONTROLLER_CONTAINER = "worker-controller"
 
 
+def controller_deployment_path(namespace):
+    return f"/apis/apps/v1/namespaces/{namespace}/deployments/{CONTROLLER_DEPLOYMENT}"
+
+
+def worker_controller_container(deployment):
+    containers = [c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == CONTROLLER_CONTAINER]
+    if len(containers) != 1:
+        raise RuntimeError("Sandbox Service worker controller container not found")
+    return containers[0]
+
+
 def request_drain(kube, namespace):
     """Set the worker controller's target to zero; it drains workers before removing them.
 
@@ -356,19 +406,17 @@ def request_drain(kube, namespace):
     the S3 endpoint may no longer allow it. The configuration revision stays the
     same, so the chart's pre-delete drain check compares the same revision.
     """
-    path = f"/apis/apps/v1/namespaces/{namespace}/deployments/{CONTROLLER_DEPLOYMENT}"
+    path = controller_deployment_path(namespace)
     deployment = kube.request(path, missing=True)
     if deployment is None:
         return False
-    containers = [c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == CONTROLLER_CONTAINER]
-    if len(containers) != 1:
-        raise RuntimeError("Sandbox Service worker controller container not found")
-    args = containers[0].get("args", [])
+    container = worker_controller_container(deployment)
+    args = container.get("args", [])
     if "--replicas=0" in args:
         return True
     if not any(arg.startswith("--replicas=") for arg in args):
         raise RuntimeError("Sandbox Service worker controller has no replica argument")
-    containers[0]["args"] = ["--replicas=0" if arg.startswith("--replicas=") else arg for arg in args]
+    container["args"] = ["--replicas=0" if arg.startswith("--replicas=") else arg for arg in args]
     kube.request(path, "PUT", deployment)
     return True
 
@@ -429,7 +477,8 @@ def release_handler(event, context, secrets=None, eks=None, token_source=None, a
                 "contexts": [{"name": "sandbox", "context": {"cluster": "sandbox", "user": "installer", "namespace": namespace}}],
             }))
 
-        if action(event) == "delete":
+        release_action = action(event)
+        if release_action == "delete":
             return uninstall(event, kube, binary, kubeconfig)
 
         suspend_az_rebalance(autoscaling or boto3.client("autoscaling"), event["worker_autoscaling_group"])
@@ -448,15 +497,18 @@ def release_handler(event, context, secrets=None, eks=None, token_source=None, a
         kube_upsert(kube, namespace, "sandbox-telemetry", {"license-key": license_key})
 
         values = private_file(directory / "values.json", json.dumps(release_values(event)))
-        print("Installing chart and waiting for readiness", flush=True)
+        wait_for_readiness = release_action != "update" or not can_upgrade_async(kube, namespace, event["node_group_name"])
+        readiness_args = ["--wait", "--atomic"] if wait_for_readiness else []
+        print("Applying Sandbox Service chart", flush=True)
         deadline = time.monotonic() + event["helm_timeout_seconds"]
         result = helm(binary, kubeconfig(), "upgrade", "--install", RELEASE_NAME, event["chart"], "--version", event["chart_version"], "--namespace", namespace,
-                      "--values", values, "--wait", "--atomic", "--timeout", f"{event['helm_timeout_seconds']}s", "--history-max", "5")
+                      "--values", values, *readiness_args, "--timeout", f"{event['helm_timeout_seconds']}s", "--history-max", "5")
         if result.returncode:
             raise RuntimeError(f"Sandbox Service install failed (exit {result.returncode}): {result.stderr[-2000:]}")
-        try:
-            wait_for_workers(kube, namespace, event["helm_values"].get("replicas", 1), deadline)
-        except TimeoutError:
-            raise RuntimeError(ROLLOUT_ERROR) from None
-        print("Sandbox Service installed; TLS retained in Secrets Manager", flush=True)
+        if wait_for_readiness:
+            try:
+                wait_for_workers(kube, namespace, event["helm_values"].get("replicas", 1), deadline, require_rollout=True)
+            except TimeoutError:
+                raise RuntimeError(ROLLOUT_ERROR) from None
+        print("Sandbox Service chart applied; TLS retained in Secrets Manager", flush=True)
     return {"release": RELEASE_NAME, "namespace": namespace}
