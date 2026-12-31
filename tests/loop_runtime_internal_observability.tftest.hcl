@@ -94,3 +94,24 @@ run "rotated_key_updates_agent_and_log_router" {
     error_message = "The task definition must reference the rotated key for FireLens logs."
   }
 }
+
+run "without_agent_runs_no_datadog_sidecars" {
+  command = plan
+
+  module {
+    source = "./modules/loop-runtime-ecs"
+  }
+
+  variables {
+    internal_observability_agent_enabled = false
+  }
+
+  assert {
+    condition = (
+      [for container in jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions) : container.name] == ["loop-runtime"] &&
+      jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions)[0].logConfiguration.logDriver == "awslogs" &&
+      length([for env in jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions)[0].environment : env if startswith(env.name, "BRAINSTORE_OTLP_") || env.name == "BRAINSTORE_STATSD_ENDPOINT"]) == 0
+    )
+    error_message = "Without the agent and with full Pulse, Loop must run alone with no local agent endpoints."
+  }
+}

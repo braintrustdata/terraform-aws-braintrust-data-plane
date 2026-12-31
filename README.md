@@ -4,6 +4,7 @@ For the latest guidance, always refer to the official Braintrust documentation:
 
 - [Self-hosting overview](https://docs.braintrust.dev/admin/self-hosting)
 - [Protected Diagnostics transcripts](docs/diagnostics-transcripts.md)
+- [Customer-managed IAM](docs/customer-managed-iam.md)
 - [Upgrade your deployment](https://docs.braintrust.dev/admin/self-hosting/upgrade/routine)
 - [Data Plane 2.0 upgrade guide](https://docs.braintrust.dev/admin/self-hosting/upgrade/v2)
 
@@ -48,15 +49,15 @@ A `moved` block keeps an existing invocation at its new address, so this upgrade
 
 ## Who creates the IAM roles?
 
-By default the module creates every IAM role, policy and instance profile through `modules/iam`. If your security team creates IAM separately, set `create_iam = false` on a **new** stack. The module then looks the roles up by name, or by an ARN in `existing_iam`, and creates no IAM, no S3 bucket policy and no Lambda permission. Your security team runs `modules/iam` on its own with `iam_owner = "customer"`, in the same account and region, to create them.
+By default the module creates every IAM role, policy and instance profile through `modules/iam`. If your security team creates IAM separately, set `create_iam = false` on a **new** stack, or move an existing stack over with the [migration](docs/customer-managed-iam.md#migrate-an-existing-stack). The module then looks the roles up by name, or by an ARN in `existing_iam`, and creates no IAM, no S3 bucket policy and no Lambda permission. Your security team runs `modules/iam` on its own with `iam_owner = "customer"`, in the same account and region, to create them.
 
 ```hcl
 create_iam = false
 ```
 
-The plan fails unless every role it looks up carries `BraintrustIAMOwner = customer`. Those roles must also carry the region and a hash of the policy-shaping inputs that your security team's `modules/iam` call set, and both have to match this stack, so the two calls can't drift apart without a plan failure. `terraform_data.iam_ownership_mode` then fails any later plan that changes `create_iam`, because a flip would plan to destroy every role. External mode rejects several features and inputs, which [MIGRATION_V8.md](MIGRATION_V8.md#what-external-mode-rejects) lists in full.
+The plan fails unless every role it looks up carries `BraintrustIAMOwner = customer`. Those roles must also carry the region and a hash of the policy-shaping inputs that your security team's `modules/iam` call set, and both have to match this stack, so the two calls can't drift apart without a plan failure. `terraform_data.iam_ownership_mode` then fails any later plan that changes `create_iam`, because a flip would plan to destroy every role. The migration switches it only at its last step. External mode rejects several features and inputs, which the [customer-managed IAM guide](docs/customer-managed-iam.md#what-external-mode-rejects) lists in full.
 
-The [external IAM example](examples/braintrust-data-plane-external-iam) shows the configuration, and [MIGRATION_V8.md](MIGRATION_V8.md#external-iam-mode-create_iam--false) covers the checks, names, security's standalone call, teardown and what goes wrong if you retag a module-managed role.
+The [external IAM example](examples/braintrust-data-plane-external-iam) shows the configuration, and the [customer-managed IAM guide](docs/customer-managed-iam.md) covers the checks, names, security's standalone call, the migration, teardown and what goes wrong if you retag a module-managed role.
 
 ### What does the IAM permission manifest list?
 
@@ -120,6 +121,72 @@ A secret rotation alone does not update tasks or instances before that apply.
 
 External EKS creates no license secret because Helm owns license delivery.
 
+## Existing Postgres database
+
+**Use `create_database = false` only for a database this module has never managed.** Switching it off on a managed deployment plans to destroy the RDS instance, its credentials and URL secrets, and associated network resources. Passing the same endpoint and secret back through `existing_postgres_connection` does not transfer ownership. RDS deletion protection can block instance deletion while Terraform still removes secrets or ingress rules.
+
+Set `create_database = false` on a new deployment to use an existing RDS instance. `postgres_connection_override` does not do this: it only changes the host or credentials of the instance the module still creates, which is how a deployment points services at RDS Proxy.
+
+```hcl
+create_database = false
+existing_postgres_connection = {
+  host                   = "database.example.internal"
+  credentials_secret_arn = "arn:aws:secretsmanager:us-east-1:123456789012:secret:database-credentials-AbCdEf"
+}
+```
+
+The secret must contain JSON `username` and `password` fields, and it must be in the same account and region as the deployment. Terraform reads it while planning, so the identity that runs Terraform needs `secretsmanager:GetSecretValue` on that secret. Set `credentials_kms_key_arn` when a customer-managed key encrypts it, and allow that same identity `kms:Decrypt` on the key. The secret policy and the key policy have to allow the identity too. The module reads that secret, stores a connection URL in a secret of its own, and grants Brainstore and the bastion `GetSecretValue` on the caller secret. It does not write a new version of the caller secret and does not change the instance, its password, its parameter group, or its security groups.
+
+**Schema migrations still run by default.** If another deployment manages the shared schema, disable both the migration Lambda invocation and API startup migrations. Merge these settings into your module call and confirm the database already has the schema required by your API version.
+
+```hcl
+invoke_database_migrations = false
+braintrust_api_extra_env_vars = {
+  BRAINTRUST_SKIP_DB_MIGRATIONS = "true"
+}
+```
+
+`postgres_instance_type`, the other `postgres_*` sizing inputs, `database_subnet_ids`, `existing_database_subnet_group_name`, and `database_authorized_security_groups` apply only when `create_database` is true.
+
+The caller opens the port set by `existing_postgres_connection.port` (default 5432) on the existing instance for each security group this deployment actually uses:
+
+- `api_security_group_id`, for the API tasks, the database migration function, and the other Lambda functions in the main VPC
+- `brainstore_security_group_id`
+- `loop_runtime_task_security_group_id`, when `enable_loop_runtime` is true
+- `remote_support_security_group_id`, when `enable_braintrust_support_shell_access` is true
+
+`lambda_security_group_id` is not attached to the migration function or any other current Lambda. Those functions use `api_security_group_id`. The group remains so a module-created database can keep its existing ingress rule.
+
+The [CloudWatch module](https://github.com/braintrustdata/terraform-aws-braintrust-data-plane-cloudwatch) still requires `monitoring_contract` version 2 and builds RDS alarms from the module-owned instance id and storage size. Leave its RDS alarms off when `create_database` is false. Those fields are null in that mode, and the CloudWatch module does not skip them.
+
+Leave `create_database` at its default of `true` to retain a module-managed database. The module address stays `module.database`. Seven resources gain a `[0]` index through explicit `moved` blocks. Review the plan for address moves without database or secret replacement.
+
+### Creating database ingress rules in the same apply
+
+If Terraform creates the ingress rules and starts the data plane in one apply, the migration function and Brainstore can try to connect before the rules exist. Make the database host depend on the rules. For a deployment with Loop and support shell access disabled, add these resources alongside your `module "data_plane"` block:
+
+```hcl
+resource "aws_vpc_security_group_ingress_rule" "database" {
+  for_each = {
+    api        = module.data_plane.api_security_group_id
+    brainstore = module.data_plane.brainstore_security_group_id
+  }
+
+  security_group_id            = var.database_security_group_id
+  referenced_security_group_id = each.value
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+}
+
+resource "terraform_data" "database_ready" {
+  input      = var.database_host
+  depends_on = [aws_vpc_security_group_ingress_rule.database]
+}
+```
+
+Inside `existing_postgres_connection`, replace the literal host above with `host = terraform_data.database_ready.output`. Use the security group of the endpoint you connect to and match both rule ports to the database port. If you enable Loop or support shell access, include their security groups in `for_each`. This orders rule creation before startup. It does not test connectivity.
+
 ## Module Configuration
 
 All module input variables and outputs are documented inline in the module's Terraform files (see `variables.tf`, `outputs.tf`, and the submodules for details).
@@ -129,6 +196,19 @@ All module input variables and outputs are documented inline in the module's Ter
 Private mode serves the data plane through an internal API ALB instead of CloudFront which is public.
 See the [private data plane example](examples/braintrust-data-plane-private/) for requirements, configuration, and deployment steps.
 We still recommend a public dataplane for ease of deployment however a private one is fully supported as long as all prerequisites are met. 
+
+### Dedicated writer autoscaling
+
+Dedicated EC2 writers have a fixed count by default. To use the count as a minimum, set a higher maximum and a backlog threshold (default 0.6 uncompacted segments per permit).
+
+```hcl
+brainstore_writer_instance_count      = 2
+brainstore_writer_backlog_autoscaling = { max_capacity = 16, scale_out_threshold = 0.6 }
+```
+
+Two of three five-minute periods above the threshold add 25% capacity (at least one writer). Scale-in removes one writer at most every 15 minutes after projected load on the remaining writers stays below two thirds of the threshold for 15 minutes and desired capacity has not increased for two hours. Missing recent backlog or capacity data blocks scaling.
+
+Changing reporting rolls hosts. Keep the current count as the floor until CloudWatch shows backlog and permit metrics. Hosts use loopback port 8135 for StatsD. ECS readers publish to `Braintrust/<deployment_name>/ECSReaders`. To disable scaling, restore the desired fixed count and remove `brainstore_writer_backlog_autoscaling` together.
 
 ### Automation writers
 
@@ -452,8 +532,8 @@ HTTPS and the required runtime and Lambda ephemeral return ports. Security group
 restrict individual callers. Guest DNS, metadata and network policy are enforced
 by the worker; subnet ACLs do not provide those controls.
 
-With `create_vpc = false`, supply three distinct dedicated private subnets in
-different availability zones of the main VPC:
+With `create_vpc = false`, supply three dedicated private subnets in the main
+VPC, one per Availability Zone. Keep them separate from the application subnets.
 
 ```hcl
 sandbox_service_existing_private_subnet_1_id = "subnet-0123456789abcdef0"
@@ -461,25 +541,78 @@ sandbox_service_existing_private_subnet_2_id = "subnet-0123456789abcdef1"
 sandbox_service_existing_private_subnet_3_id = "subnet-0123456789abcdef2"
 ```
 
-These must differ from the application subnets. The caller owns subnet routes,
-ACLs and DNS support, including private runtime connectivity and outbound HTTPS
-for images, AWS APIs and release artifacts. The module leaves these controls
-unchanged in existing VPCs.
+You manage routes, NAT or equivalent outbound connectivity, and VPC DNS support.
+Allow private runtime connectivity and outbound HTTPS for images, AWS APIs
+and release artifacts.
+
+<a id="sandbox-service-network-acls"></a>
+
+**Network ACLs for existing VPCs.** By default, the module creates one dedicated
+network ACL for all three supplied subnets when it provisions the fleet, even
+before Loop switches to it. The module manages security groups regardless of
+who manages the ACL.
+
+- **Use the module ACL.** All three subnets must initially use the VPC default
+  ACL. The module replaces those associations even if you customized the
+  [default ACL rules](https://docs.aws.amazon.com/vpc/latest/userguide/default-network-acl.html).
+  Review the traffic restrictions above before applying.
+- **Keep your own ACLs.** Set `sandbox_service_manage_existing_subnet_network_acl = false`
+  in the data plane module call before upgrading. Allow the traffic described
+  above. An existing custom ACL on any of the three subnets blocks adoption.
+- **Transfer ownership.** Review the VPC default ACL first. It governs traffic
+  during the handoff. In the owning stack, release only the sandbox subnet
+  associations to the default ACL. Keep the subnets and routes. Remove any
+  `false` override in the data plane, then run a fresh `terraform plan`.
+
+After adoption, opting out, removing the fleet, or downgrading to a version
+without this feature returns the subnets to the VPC default ACL. Terraform
+does not restore a previous custom ACL. Switching backends alone keeps the
+ACL in place while the fleet exists.
 
 The default workers use `c8id` instances with nested virtualization and local
 NVMe storage. EKS tries the configured types in order, and the default starts
 with `c8id.2xlarge`; the larger sizes are capacity fallbacks. Regions without
 `c8id`, such as eu-west-1, can set `sandbox_worker_instance_types` to `m8id` or
-`r8id` sizes, which have the same features. In regions where none of these is
-available, use `i7i` sizes instead. `i7i` has the same features but costs about
-twice as much per vCPU. This adds EKS, EC2 and interface endpoint costs. Filesystem
-checkpoints use a dedicated private S3 bucket owned by deployment storage. The
-bucket exists only while Loop and `create_sandbox_service` are on; Lambda
-MicroVMs do not use it. It has no force-delete setting, so removing the fleet
-or Loop fails while the bucket holds checkpoints until they are explicitly removed.
-`sandbox_checkpoint_retention_days` defaults to 14 and expires checkpoint objects
-without expiring shared base-image chunks. Expired checkpoints start fresh
-sandboxes. Drain workers before removing the fleet.
+`r8id` sizes, which have the same features. Where none of those families is
+available, use `i7i` sizes. This adds EKS, EC2 and interface endpoint costs.
+
+By default, Sandbox Service stores filesystem checkpoints in a dedicated private
+S3 bucket that the module creates when Loop and `create_sandbox_service` are on.
+Lambda MicroVMs do not use it. The default lifecycle rule expires checkpoints
+after 14 days (`sandbox_checkpoint_retention_days`) and keeps shared base-image
+chunks. Expired checkpoints start fresh sandboxes. Drain workers before removing
+the fleet. S3 refuses to delete the bucket while it contains objects.
+
+To reuse a bucket this module has never managed, set
+`existing_sandbox_filesystems_bucket_arn`. If the ARN is unknown until apply,
+also set `create_sandbox_filesystems_bucket = false` so Terraform can plan the
+bucket resources. For example, when the caller creates the bucket in the same
+apply, pass these inputs in the data plane module block.
+
+```hcl
+create_sandbox_filesystems_bucket       = false
+existing_sandbox_filesystems_bucket_arn = aws_s3_bucket.checkpoints.arn
+```
+
+These settings can stay in place while Loop Runtime or Sandbox Service creation
+is disabled. The caller manages the bucket. To match the module defaults:
+
+- Expire only `sandbox-filesystems/sandbox-checkpoints-v1/` objects after 14 days.
+  Expiring all of `sandbox-filesystems/` also deletes shared base-image chunks.
+- Abort incomplete multipart uploads after one day across the bucket.
+- Enforce TLS with a bucket policy that denies requests with
+  `aws:SecureTransport = false`. Enable all four S3 Block Public Access settings
+  and use `BucketOwnerEnforced` object ownership.
+
+Leave `existing_sandbox_filesystems_bucket_kms_key_arn` unset for SSE-S3 or set
+it to the bucket's customer-managed KMS key ARN for SSE-KMS. Workers restore
+checkpoints using the full URI `s3://<bucket>/sandbox-filesystems`, so changing
+the bucket name changes the checkpoint store.
+
+**Do not switch a module-created bucket to caller ownership with these inputs.**
+Terraform plans to destroy the managed bucket and its configuration. Even if S3
+blocks deletion of a nonempty bucket, Terraform can remove its configuration first.
+
 For optional private operator access, set `sandbox_service_operator_role_arn`
 and authorize the operator host through `sandbox_service_authorized_security_groups`.
 Managed subnet ACLs admit operator hosts in the application subnets; callers

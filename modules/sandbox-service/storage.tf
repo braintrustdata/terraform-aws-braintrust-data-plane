@@ -56,3 +56,8 @@ output "checkpoint_store" {
   description = "Durable filesystem checkpoint URI. Retain this bucket until its checkpoints are no longer needed."
   value       = "s3://${var.checkpoint_bucket_id}/sandbox-filesystems"
 }
+
+output "checkpoint_access_policy" {
+  description = "IAM policy granting workers access to the checkpoint prefix and its optional encryption key."
+  value       = aws_iam_role_policy.filesystems.policy
+}

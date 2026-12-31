@@ -16,7 +16,11 @@ against that run's allow-list (ALLOW_LISTS).
 Only no-op passes by default, and a moved resource is a no-op with a
 previous_address. Anything else needs an entry in the allow-list, including
 updates and data source reads. An entry that matches no change is an error too,
-so the list can't drift from the PR. An allow-list is a JSON file:
+so the list can't drift from the PR. The parent and external EKS lists describe
+one change, so a list identical to its copy in the parent commit came from an
+earlier change and counts as empty. A change with no planned difference, such
+as a bot version bump, needn't clear the previous PR's entries. An allow-list
+is a JSON file:
 
     {"allowed_changes": [
       {"address": "module\\.services\\[0\\]\\.aws_x\\.y", "actions": ["update"], "reason": "...",
@@ -73,6 +77,10 @@ RELEASE_ALLOW_LIST = REPOSITORY_ROOT / "tests" / "upgrade-allow-list.release.jso
 # External EKS has no services module, so it has no schedules, and no module-owned
 # Scheduler roles. An entry for either would match nothing there and fail the run.
 EXTERNAL_EKS_ALLOW_LIST = REPOSITORY_ROOT / "tests" / "upgrade-allow-list.external-eks.json"
+# Lists that describe only the change under test. The release list doesn't: it
+# describes every change since its pinned base_ref.
+PER_CHANGE_ALLOW_LISTS = {PARENT_ALLOW_LIST, EXTERNAL_EKS_ALLOW_LIST}
+PARENT_BASE_COMMIT = REPOSITORY_ROOT / "tests" / "fixtures" / ".upgrade-parent" / ".base-commit"
 ALLOW_LISTS = {
     "plans_working_tree_with_defaults": PARENT_ALLOW_LIST,
     "plans_working_tree_with_optional_iam_inputs": PARENT_ALLOW_LIST,
@@ -163,16 +171,18 @@ SELF_TEST_MUTATIONS = [
         plan_runs=STANDARD_PLAN_RUNS,
         rejected_addresses=["module.services[0].aws_lambda_function.catchup_etl"],
     ),
-    # The database exists in every run, external EKS included, and nothing in the
-    # allow-lists permits an aws_db_instance update. The monitoring and Brainstore
-    # roles have their own mock ARNs, so the swap shows as a monitoring_role_arn change.
+    # The database exists in every run, external EKS included. create_database
+    # indexes the instance within module.database. The release allow-list permits an
+    # apply_immediately update, and a monitoring_role_arn change still fails that
+    # entry. The monitoring and Brainstore roles have their own mock ARNs, so the
+    # swap shows as a monitoring_role_arn change.
     Mutation(
         module="database",
         attribute="monitoring_role_arn",
         correct="module.iam.db_monitoring_role_arn",
         wrong="module.iam.brainstore_role_arn",
         plan_runs=ALL_PLAN_RUNS,
-        rejected_addresses=["module.database.aws_db_instance.main"],
+        rejected_addresses=["module.database.aws_db_instance.main[0]"],
     ),
 ]
 
@@ -218,10 +228,35 @@ def expected_plan_runs(directory: Path) -> set[str]:
     return set(names)
 
 
+def inherited_from_parent(path: Path, contents: dict) -> bool:
+    """Whether a per-change list is unchanged from the parent commit's copy."""
+    if path not in PER_CHANGE_ALLOW_LISTS or not PARENT_BASE_COMMIT.is_file():
+        return False
+    commit = PARENT_BASE_COMMIT.read_text().strip()
+    parent = subprocess.run(
+        ["git", "show", f"{commit}:{path.relative_to(REPOSITORY_ROOT).as_posix()}"],
+        cwd=REPOSITORY_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if parent.returncode != 0:
+        return False
+    try:
+        return json.loads(parent.stdout) == contents
+    except json.JSONDecodeError:
+        return False
+
+
 def load_allow_lists() -> dict[str, list[dict]]:
     allow_lists = {}
+    inherited = set()
     for run_name, path in ALLOW_LISTS.items():
-        entries = json.loads(path.read_text())["allowed_changes"]
+        contents = json.loads(path.read_text())
+        entries = contents["allowed_changes"]
+        if entries and inherited_from_parent(path, contents):
+            inherited.add(path)
+            entries = []
         for entry in entries:
             missing = {"address", "actions", "reason"} - entry.keys()
             if missing:
@@ -230,6 +265,8 @@ def load_allow_lists() -> dict[str, list[dict]]:
             if unknown_runs:
                 sys.exit(f"{path}: entry {entry['address']!r} lists runs that don't read this list: {sorted(unknown_runs)}")
         allow_lists[run_name] = [entry for entry in entries if run_name in entry.get("runs", [run_name])]
+    for path in sorted(inherited):
+        print(f"{path.relative_to(REPOSITORY_ROOT)} is unchanged from the parent commit, so its entries belong to an earlier change. Treating it as empty.")
     return allow_lists
 
 

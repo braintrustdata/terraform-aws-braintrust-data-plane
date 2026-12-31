@@ -1,5 +1,8 @@
 mock_provider "aws" {
   source = "./tests/mocks/aws"
+  mock_data "aws_network_acls" {
+    defaults = { ids = [] }
+  }
   mock_data "aws_partition" {
     defaults = { partition = "aws" }
   }
@@ -162,11 +165,38 @@ run "service_in_existing_vpc" {
   }
   assert {
     condition = (
+      var.sandbox_service_manage_existing_subnet_network_acl &&
       length(module.main_vpc) == 0 &&
       length(module.sandbox_service) == 1 &&
       local.main_vpc_private_subnet_ids == ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1", "subnet-0123456789abcdef2"]
     )
-    error_message = "Sandbox Service must use the existing VPC without creating or changing its network."
+    error_message = "Existing VPCs must default to managing the dedicated ACL and reuse application subnets for the proxy."
+  }
+}
+
+run "existing_vpc_can_retain_external_acl" {
+  command = plan
+  variables {
+    sandbox_service_manage_existing_subnet_network_acl = false
+    create_sandbox_service                             = true
+    enable_sandbox_service                             = true
+    create_vpc                                         = false
+    existing_vpc_id                                    = "vpc-0123456789abcdef0"
+    existing_private_subnet_1_id                       = "subnet-0123456789abcdef0"
+    existing_private_subnet_2_id                       = "subnet-0123456789abcdef1"
+    existing_private_subnet_3_id                       = "subnet-0123456789abcdef2"
+    existing_public_subnet_1_id                        = "subnet-0123456789abcdef3"
+    sandbox_service_existing_private_subnet_1_id       = "subnet-worker-one"
+    sandbox_service_existing_private_subnet_2_id       = "subnet-worker-two"
+    sandbox_service_existing_private_subnet_3_id       = "subnet-worker-three"
+  }
+  override_data {
+    target = module.sandbox_service[0].data.aws_network_acls.custom[0]
+    values = { ids = ["acl-external"] }
+  }
+  assert {
+    condition     = length(module.sandbox_service) == 1 && length(module.main_vpc) == 0
+    error_message = "Opting out of ACL management must retain Sandbox Service."
   }
 }
 

@@ -112,6 +112,11 @@ output "quarantine_proxy_url" {
   value       = local.quarantine_proxy_url
 }
 
+output "service_env_vars" {
+  description = "Non-secret environment variables of each API ECS service's main container, keyed by service name."
+  value       = local.api_service_env_vars
+}
+
 output "url_ssm_parameter_name" {
   description = "Name of the SSM parameter containing the API ECS URL."
   value       = aws_ssm_parameter.api_url.name

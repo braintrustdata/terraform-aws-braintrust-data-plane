@@ -718,6 +718,11 @@
               "Resource": "*"
             },
             {
+              "Action": "ssm:GetParameter",
+              "Effect": "Allow",
+              "Resource": "arn:aws:ssm:\u003cREGION\u003e::parameter/aws/service/ecs/optimized-ami/*"
+            },
+            {
               "Action": [
                 "iam:GetInstanceProfile",
                 "iam:GetPolicy",
@@ -984,6 +989,11 @@
               "Resource": "arn:aws:scheduler:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:schedule/*/\u003cMANAGED_RESOURCE_PREFIX\u003e*"
             },
             {
+              "Action": "scheduler:DeleteSchedule",
+              "Effect": "Allow",
+              "Resource": "arn:aws:scheduler:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:schedule/\u003cMANAGED_RESOURCE_PREFIX\u003e*/*"
+            },
+            {
               "Action": [
                 "scheduler:CreateScheduleGroup",
                 "scheduler:GetScheduleGroup",
@@ -1124,7 +1134,8 @@
                 "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-QuarantineWarmupFunction:$LATEST",
                 "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-BrainstoreDeployment",
                 "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-BrainstoreDeployment:$LATEST",
-                "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-*:$LATEST"
+                "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-*:$LATEST",
+                "arn:aws:lambda:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:function:\u003cMANAGED_RESOURCE_PREFIX\u003e*-BrainstorePoolDeployment:$LATEST"
               ]
             },
             {
@@ -1646,30 +1657,27 @@
           "Statement": [
             {
               "Action": [
+                "autoscaling:Describe*",
+                "cloudwatch:GetMetricData",
                 "cloudwatch:PutMetricData",
                 "ec2:AssignPrivateIpAddresses",
                 "ec2:UnassignPrivateIpAddresses",
-                "ec2:CreateNetworkInterface",
-                "ec2:DeleteNetworkInterface",
-                "ec2:DetachNetworkInterface",
-                "ec2:AttachNetworkInterface",
+                "ec2:*NetworkInterface",
                 "ec2:ModifyNetworkInterfaceAttribute",
                 "ec2:CreateTags",
                 "ec2:Describe*",
-                "ec2messages:AcknowledgeMessage",
-                "ec2messages:DeleteMessage",
-                "ec2messages:FailMessage",
-                "ec2messages:GetEndpoint",
-                "ec2messages:GetMessages",
-                "ec2messages:SendReply",
+                "ec2messages:*",
                 "ecr:GetAuthorizationToken",
                 "ecr:BatchCheckLayerAvailability",
                 "ecr:GetDownloadUrlForLayer",
                 "ecr:BatchGetImage",
+                "ecs:Describe*",
+                "ecs:DiscoverPollEndpoint",
                 "ecs:ListTagsForResource",
                 "eks:DescribeCluster",
                 "eks-auth:AssumeRoleForPodIdentity",
                 "elasticache:DescribeCacheClusters",
+                "elasticloadbalancing:Describe*",
                 "kms:Encrypt",
                 "kms:Decrypt",
                 "kms:ReEncrypt*",
@@ -1715,11 +1723,14 @@
                 "ssm:UpdateAssociationStatus",
                 "ssm:UpdateInstanceAssociationStatus",
                 "ssm:UpdateInstanceInformation",
-                "ssmmessages:CreateControlChannel",
-                "ssmmessages:CreateDataChannel",
-                "ssmmessages:OpenControlChannel",
-                "ssmmessages:OpenDataChannel",
-                "sts:TagSession"
+                "ssmmessages:*",
+                "sts:TagSession",
+                "iam:GetRole",
+                "iam:GetRolePolicy",
+                "iam:GetPolicy",
+                "iam:GetPolicyVersion",
+                "iam:ListRolePolicies",
+                "iam:ListAttachedRolePolicies"
               ],
               "Effect": "Allow",
               "Resource": "*"
@@ -1744,22 +1755,13 @@
               ]
             },
             {
-              "Action": [
-                "iam:GetRole",
-                "iam:GetRolePolicy",
-                "iam:GetPolicy",
-                "iam:GetPolicyVersion",
-                "iam:ListRolePolicies",
-                "iam:ListAttachedRolePolicies"
-              ],
-              "Effect": "Allow",
-              "Resource": "*"
-            },
-            {
               "Action": "iam:PassRole",
               "Condition": {
                 "StringEquals": {
-                  "iam:PassedToService": "lambda.amazonaws.com"
+                  "iam:PassedToService": [
+                    "ecs-tasks.amazonaws.com",
+                    "lambda.amazonaws.com"
+                  ]
                 }
               },
               "Effect": "Allow",
@@ -1789,20 +1791,6 @@
               "Resource": "*"
             },
             {
-              "Action": [
-                "autoscaling:DescribeAutoScalingGroups",
-                "autoscaling:DescribeInstanceRefreshes",
-                "elasticloadbalancing:DescribeTargetHealth"
-              ],
-              "Condition": {
-                "ArnLike": {
-                  "aws:PrincipalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore-deployment"
-                }
-              },
-              "Effect": "Allow",
-              "Resource": "*"
-            },
-            {
               "Action": "autoscaling:StartInstanceRefresh",
               "Condition": {
                 "ArnLike": {
@@ -1814,6 +1802,31 @@
               },
               "Effect": "Allow",
               "Resource": "arn:aws:autoscaling:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:autoScalingGroup:*:autoScalingGroupName/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore*"
+            },
+            {
+              "Action": [
+                "autoscaling:SetDesiredCapacity",
+                "ecs:*ContainerInstance*",
+                "ecs:*Service",
+                "ecs:Poll",
+                "ecs:RegisterTaskDefinition",
+                "ecs:StartTelemetrySession",
+                "ecs:Submit*",
+                "ecs:TagResource",
+                "elasticloadbalancing:*Rule",
+                "elasticloadbalancing:*TargetGroup*",
+                "elasticloadbalancing:AddTags",
+                "s3express:CreateSession"
+              ],
+              "Effect": "Allow",
+              "Resource": [
+                "arn:aws:autoscaling:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:autoScalingGroup:*:autoScalingGroupName/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore-pool-*",
+                "arn:aws:ecs:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:*/\u003cMANAGED_RESOURCE_PREFIX\u003e*-dedicated-pools*",
+                "arn:aws:elasticloadbalancing:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:listener*/app/\u003cMANAGED_RESOURCE_PREFIX\u003e*-pools-*",
+                "arn:aws:elasticloadbalancing:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:targetgroup/bstr-*",
+                "arn:aws:s3express:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:bucket/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore-\u003cACCOUNT_ID\u003e--*--x-s3",
+                "arn:aws:s3express:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:accesspoint/\u003cMANAGED_RESOURCE_PREFIX\u003e*-usage--*--xa-s3"
+              ]
             },
             {
               "Action": "sts:AssumeRole",
@@ -1870,7 +1883,6 @@
             },
             {
               "Action": [
-                "autoscaling:Describe*",
                 "ec2:GetInstanceTypesFromInstanceRequirements",
                 "ecr-public:GetAuthorizationToken",
                 "eks:DescribeNodegroup",
@@ -1879,19 +1891,11 @@
               ],
               "Condition": {
                 "ArnLike": {
-                  "aws:PrincipalArn": "arn:aws:iam::\u003cACCOUNT_ID\u003e:role/\u003cMANAGED_RESOURCE_PREFIX\u003e*-sandbox-*"
+                  "aws:PrincipalArn": "arn:aws:iam::<ACCOUNT_ID>:role/<MANAGED_RESOURCE_PREFIX>*-sandbox-*"
                 }
               },
               "Effect": "Allow",
               "Resource": "*"
-            },
-            {
-              "Action": "s3express:CreateSession",
-              "Effect": "Allow",
-              "Resource": [
-                "arn:aws:s3express:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:bucket/\u003cMANAGED_RESOURCE_PREFIX\u003e*-brainstore-\u003cACCOUNT_ID\u003e--*--x-s3",
-                "arn:aws:s3express:\u003cREGION\u003e:\u003cACCOUNT_ID\u003e:accesspoint/\u003cMANAGED_RESOURCE_PREFIX\u003e*-usage--*--xa-s3"
-              ]
             }
           ],
           "Version": "2012-10-17"

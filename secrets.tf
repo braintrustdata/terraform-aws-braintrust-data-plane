@@ -21,7 +21,7 @@ locals {
 }
 
 resource "aws_secretsmanager_secret" "database_url_override" {
-  count = local.use_postgres_connection_override ? 1 : 0
+  count = local.use_assembled_database_url ? 1 : 0
 
   name_prefix = "${var.deployment_name}/DatabaseUrlOverride-${local.database_url_override_suffix}-"
   description = "PostgreSQL URL for the configured database connection"
@@ -41,7 +41,7 @@ resource "aws_secretsmanager_secret_version" "database_url_override" {
 
   secret_id = aws_secretsmanager_secret.database_url_override[0].id
   # urlencode uses query-string encoding for spaces; PostgreSQL URIs require %20.
-  secret_string = "postgres://${replace(urlencode(local.postgres_username), "+", "%20")}:${replace(urlencode(local.postgres_password), "+", "%20")}@${local.postgres_host}:${module.database.postgres_database_port}/postgres?sslmode=require"
+  secret_string = "postgres://${replace(urlencode(local.postgres_username), "+", "%20")}:${replace(urlencode(local.postgres_password), "+", "%20")}@${local.postgres_host}:${local.postgres_port}/postgres?sslmode=require"
 }
 
 resource "aws_secretsmanager_secret" "internal_observability_api_key" {
@@ -62,6 +62,15 @@ resource "aws_secretsmanager_secret_version" "internal_observability_api_key" {
 
   secret_id     = aws_secretsmanager_secret.internal_observability_api_key[0].id
   secret_string = var.internal_observability_api_key
+}
+
+# The service Lambdas take the key as a plain environment variable, so this
+# reads the value as well as the AWSCURRENT version. External EKS creates
+# neither the Lambdas nor any other consumer, so it skips the read.
+data "aws_secretsmanager_secret_version" "internal_observability_api_key" {
+  count = local.use_existing_internal_observability_secret && !var.use_deployment_mode_external_eks ? 1 : 0
+
+  secret_id = var.existing_internal_observability_api_key_secret.arn
 }
 
 resource "aws_secretsmanager_secret" "brainstore_license_key" {

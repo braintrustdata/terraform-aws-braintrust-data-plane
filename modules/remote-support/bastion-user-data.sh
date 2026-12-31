@@ -30,6 +30,9 @@ TPL_DATABASE_SECRET_ARN="${database_secret_arn}"
 TPL_REDIS_URL_SECRET_ARN="${redis_url_secret_arn}"
 TPL_REDIS_URL_SECRET_VERSION_ID="${redis_url_secret_version_id}"
 TPL_DATABASE_HOST="${database_host}"
+%{ if database_port != 5432 ~}
+TPL_DATABASE_PORT="${database_port}"
+%{ endif ~}
 
 export AWS_REGION=$TPL_REGION
 export AWS_DEFAULT_REGION=$TPL_REGION
@@ -59,7 +62,11 @@ cat <<EOF > /etc/braintrust.env
 export AWS_REGION=$TPL_REGION
 export AWS_DEFAULT_REGION=$TPL_REGION
 export REDIS_URL=$REDIS_URL
+%{ if database_port == 5432 ~}
 export PG_URL=postgres://$DB_USERNAME:$DB_PASSWORD@$TPL_DATABASE_HOST/postgres
+%{ else ~}
+export PG_URL=postgres://$DB_USERNAME:$DB_PASSWORD@$TPL_DATABASE_HOST:$TPL_DATABASE_PORT/postgres
+%{ endif ~}
 EOF
 
 echo -e "\nsource /etc/braintrust.env\n" >> /home/ubuntu/.bashrc

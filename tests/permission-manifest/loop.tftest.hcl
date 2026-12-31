@@ -180,6 +180,10 @@ run "loop_runtime_ecs" {
     brainstore_locks_s3_path                 = "/custom-locks"
     function_secret_keys_secret_arn          = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:function-keyring-AbCdEf"
     service_token_secret_arn                 = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:service-token-keyring-AbCdEf"
+    extra_secrets = [{
+      name      = "LOOP_EXTRA_TOKEN"
+      valueFrom = "arn:aws-manifest:secretsmanager:us-east-1:123456789012:secret:loop-extra-AbCdEf:token::"
+    }]
   }
 
   override_resource {

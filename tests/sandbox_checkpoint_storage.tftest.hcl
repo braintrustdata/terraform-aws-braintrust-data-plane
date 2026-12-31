@@ -60,6 +60,44 @@ run "rejects_invalid_checkpoint_retention" {
   expect_failures = [var.sandbox_checkpoint_retention_days]
 }
 
+run "existing_checkpoint_bucket_is_not_managed" {
+  command = plan
+  module {
+    source = "./modules/storage"
+  }
+  variables {
+    create_sandbox_filesystems_bucket       = false
+    existing_sandbox_filesystems_bucket_arn = "arn:aws:s3:::existing-sandbox-checkpoints"
+    enable_s3_bucket_abac                   = true
+  }
+  assert {
+    condition = (
+      length(aws_s3_bucket.sandbox_filesystems) == 0 &&
+      length(aws_s3_bucket_public_access_block.sandbox_filesystems) == 0 &&
+      length(aws_s3_bucket_ownership_controls.sandbox_filesystems) == 0 &&
+      length(aws_s3_bucket_server_side_encryption_configuration.sandbox_filesystems) == 0 &&
+      length(aws_s3_bucket_lifecycle_configuration.sandbox_filesystems) == 0 &&
+      length(aws_s3_bucket_policy.sandbox_filesystems) == 0 &&
+      length(aws_s3_bucket_abac.sandbox_filesystems) == 0 &&
+      output.sandbox_filesystems_bucket_id == "existing-sandbox-checkpoints" &&
+      output.sandbox_filesystems_bucket_arn == "arn:aws:s3:::existing-sandbox-checkpoints"
+    )
+    error_message = "An existing checkpoint bucket must keep its name and stay outside this module's bucket configuration."
+  }
+}
+
+run "rejects_existing_checkpoint_bucket_when_module_creates_it" {
+  command = plan
+  module {
+    source = "./modules/storage"
+  }
+  variables {
+    create_sandbox_filesystems_bucket       = true
+    existing_sandbox_filesystems_bucket_arn = "arn:aws:s3:::existing-sandbox-checkpoints"
+  }
+  expect_failures = [var.existing_sandbox_filesystems_bucket_arn]
+}
+
 run "no_bucket_without_sandbox_service" {
   command = plan
   module {

@@ -118,6 +118,36 @@ variable "extra_env_vars" {
   default     = {}
 }
 
+variable "extra_secrets" {
+  type = list(object({
+    name      = string
+    valueFrom = string
+  }))
+  description = "Extra secrets fetched at boot into /etc/brainstore.env on every Brainstore EC2 role. valueFrom is a Secrets Manager ARN, optionally with :json-key:stage:version-id. Specify a version stage or a version ID, never both. Omit both to use AWSCURRENT. The secret must use the deployment KMS key or the default Secrets Manager key."
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for s in var.extra_secrets : can(regex("^arn:[^:]+:secretsmanager:[^:]+:[^:]+:secret:[^:]+(:[^:]*:([^:]*:|:[^:]*))?$", s.valueFrom))
+    ])
+    error_message = "extra_secrets valueFrom must be a Secrets Manager secret ARN, optionally with :json-key:stage:version-id. Set at most one of stage and version-id."
+  }
+
+  validation {
+    condition = length(setintersection(toset([for s in var.extra_secrets : s.name]), toset([
+      "BRAINSTORE_LICENSE_KEY",
+      "BRAINSTORE_METADATA_URI",
+      "BRAINSTORE_WAL_URI",
+      "BRAINSTORE_REDIS_URI",
+      "BRAINSTORE_XACT_MANAGER_URI",
+      "FUNCTION_SECRET_KEY",
+      "SERVICE_TOKEN_SECRET_KEY",
+      "BRAINTRUST_CUSTOM_CA_BUNDLE",
+    ]))) == 0
+    error_message = "Do not reuse a module-owned secret name in extra_secrets."
+  }
+}
+
 variable "extra_env_vars_writer" {
   type        = map(string)
   description = "Extra environment variables to set for Brainstore writer nodes if enabled"
@@ -126,8 +156,27 @@ variable "extra_env_vars_writer" {
 
 variable "writer_instance_count" {
   type        = number
-  description = "The number of dedicated writer nodes to create"
+  description = "Dedicated writer count, or the minimum when backlog autoscaling is enabled."
   default     = 1
+}
+
+variable "writer_backlog_autoscaling" {
+  description = "Opt in to dedicated writer scaling on uncompacted segments per permit. Set max_capacity above the writer count. Null keeps a fixed count."
+  type = object({
+    max_capacity        = number
+    scale_out_threshold = optional(number, 0.6)
+  })
+  default = null
+
+  validation {
+    condition = var.writer_backlog_autoscaling == null ? true : (
+      var.writer_instance_count >= 1 && floor(var.writer_instance_count) == var.writer_instance_count &&
+      var.writer_backlog_autoscaling.max_capacity > var.writer_instance_count &&
+      floor(var.writer_backlog_autoscaling.max_capacity) == var.writer_backlog_autoscaling.max_capacity &&
+      var.writer_backlog_autoscaling.scale_out_threshold > 0 && var.writer_backlog_autoscaling.scale_out_threshold <= 1000000
+    )
+    error_message = "Backlog scaling requires dedicated EC2 writers, an integer maximum above the positive integer minimum, and a threshold in (0, 1000000]."
+  }
 }
 
 variable "writer_instance_type" {
@@ -394,4 +443,10 @@ variable "internal_observability_enabled" {
   type        = bool
   description = "Enable internal observability with a value known at plan time."
   default     = false
+}
+
+variable "ecs_backlog_namespace" {
+  type        = string
+  description = "Deployment-specific CloudWatch namespace for ECS reader backlog. Null disables reporting."
+  default     = null
 }

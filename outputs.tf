@@ -78,6 +78,16 @@ output "brainstore_security_group_id" {
   description = "ID of the security group for the Brainstore instances"
 }
 
+output "brainstore_ecs_reader_url" {
+  value       = local.enable_brainstore_ecs_readers ? module.brainstore_ecs_readers[0].url : null
+  description = "Internal URL of the Brainstore ECS reader ALB. Null when the ECS readers are off."
+}
+
+output "brainstore_ecs_fast_reader_url" {
+  value       = local.enable_brainstore_ecs_fast_readers ? module.brainstore_ecs_fast_readers[0].url : null
+  description = "Internal URL of the Brainstore ECS fast reader ALB. Null when the ECS fast readers are off."
+}
+
 output "brainstore_s3_bucket_name" {
   value       = module.storage.brainstore_bucket_id
   description = "Name of the Brainstore S3 bucket (module-owned or caller-provided)"
@@ -110,7 +120,7 @@ output "attachment_s3_bucket_arn" {
 
 output "rds_security_group_id" {
   value       = module.database.rds_security_group_id
-  description = "ID of the security group for the RDS instance"
+  description = "ID of the security group for the module-created RDS instance, or null when create_database is false"
 }
 
 output "redis_security_group_id" {
@@ -235,17 +245,17 @@ output "loop_runtime_microvm_image_arn" {
 
 output "postgres_database_identifier" {
   value       = module.database.postgres_database_identifier
-  description = "Identifier of the main Braintrust Postgres database"
+  description = "Identifier of the module-created Postgres database, or null when create_database is false"
 }
 
 output "postgres_database_arn" {
   value       = module.database.postgres_database_arn
-  description = "ARN of the main Braintrust Postgres database"
+  description = "ARN of the module-created Postgres database, or null when create_database is false"
 }
 
 output "postgres_database_secret_arn" {
-  value       = module.database.postgres_database_secret_arn
-  description = "ARN of the secret containing the main Postgres database credentials"
+  value       = var.create_database ? module.database.postgres_database_secret_arn : var.existing_postgres_connection.credentials_secret_arn
+  description = "ARN of the secret containing the Postgres username and password. When create_database is true this is the module secret, including when postgres_connection_override points services at different credentials. When create_database is false this is the caller secret."
 }
 
 output "redis_arn" {
@@ -282,7 +292,7 @@ output "monitoring_contract" {
       identifier               = module.database.postgres_database_identifier
       allocated_storage_gib    = module.database.postgres_allocated_storage_gib
       provisioned_iops         = module.database.postgres_provisioned_iops
-      provisioned_iops_enabled = var.postgres_storage_iops == null ? false : var.postgres_storage_iops > 0
+      provisioned_iops_enabled = var.create_database ? (var.postgres_storage_iops == null ? false : var.postgres_storage_iops > 0) : false
     }
 
     elasticache = module.redis.monitoring_target
