@@ -573,7 +573,8 @@ The default workers use `c8id` instances with nested virtualization and local
 NVMe storage. EKS tries the configured types in order, and the default starts
 with `c8id.2xlarge`; the larger sizes are capacity fallbacks. Regions without
 `c8id`, such as eu-west-1, can set `sandbox_worker_instance_types` to `m8id` or
-`r8id` sizes, which have the same features. This adds EKS, EC2 and interface endpoint costs.
+`r8id` sizes, which have the same features. Where none of those families is
+available, use `i7i` sizes. This adds EKS, EC2 and interface endpoint costs.
 
 By default, Sandbox Service stores filesystem checkpoints in a dedicated private
 S3 bucket that the module creates when Loop and `create_sandbox_service` are on.
