@@ -83,8 +83,8 @@ excludes the diagnostic transcript group.
 
 Lambda invocation is limited to prefixed `MigrateDatabaseFunction`,
 `QuarantineWarmupFunction`, and `BrainstoreDeployment` hooks, unqualified or
-at `$LATEST`, plus Sandbox Service installer functions at `$LATEST`.
-It does not allow arbitrary function invocation.
+at `$LATEST`, plus Sandbox Service installer and `BrainstorePoolDeployment`
+functions at `$LATEST`. It does not allow arbitrary function invocation.
 
 ### Sandbox Service and S3 Express
 
@@ -119,6 +119,28 @@ Retain-data deprovisioning preserves that bucket and its controls when present;
 the customer SCP also blocks its deletion. Checkpoint storage and S3 Express
 are independent features. These additions do not change Observer or Diagnostics
 permissions.
+
+### Brainstore dedicated compute
+
+Optional Brainstore dedicated compute runs reader pools as ECS services on
+EC2 hosts in the `<MANAGED_RESOURCE_PREFIX>*-dedicated-pools` cluster. The data
+plane creates, resizes, routes and removes pools at runtime, so the runtime
+boundary permits:
+
+- ECS service management, container-instance registration and the ECS agent's
+  task reporting on resources of that cluster and its task definition families
+- Target group and listener-rule management on `bstr-*` target groups and
+  `<MANAGED_RESOURCE_PREFIX>*-pools-*` load balancers
+- Capacity changes on `<MANAGED_RESOURCE_PREFIX>*-brainstore-pool-*` Auto
+  Scaling groups
+- Pool-scoped task definition registration, ECS, Elastic Load Balancing and Auto Scaling
+  reads, and CloudWatch metric reads for pool usage
+- Passing prefixed roles to `ecs-tasks.amazonaws.com`, alongside Lambda
+
+`bstr-*` target group names carry no prefix, so that ceiling covers every
+bootstrap in the account and Region. Deployment reads the public ECS-optimized
+AMI parameter for pool hosts.
+These additions do not change Observer or Diagnostics permissions.
 
 ### Approved service-linked roles
 

@@ -8,6 +8,12 @@ variable "vpc_id" {
   description = "Main data-plane VPC, managed by the root module or supplied by the caller."
 }
 
+variable "manage_existing_subnet_network_acl" {
+  type        = bool
+  description = "Create and associate an ACL only for caller-supplied subnets delegated to this module."
+  default     = false
+}
+
 variable "private_subnet_ids" {
   type        = list(string)
   description = "Three distinct dedicated private subnets in the data-plane VPC."
@@ -41,12 +47,12 @@ variable "instance_types" {
 
 variable "checkpoint_bucket_id" {
   type        = string
-  description = "Deployment-owned bucket for filesystem checkpoints, kept when the fleet is disabled."
+  description = "Name of the module-created or caller-provided filesystem checkpoint bucket."
 }
 
 variable "checkpoint_bucket_arn" {
   type        = string
-  description = "ARN of the deployment-owned filesystem checkpoint bucket."
+  description = "ARN of the filesystem checkpoint bucket."
 }
 
 variable "checkpoint_bucket_kms_key_arn" {

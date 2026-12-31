@@ -4,13 +4,17 @@ This module deploys a dedicated private EKS cluster for Firecracker workers in
 the main data-plane VPC. It requires three dedicated private subnets in distinct
 availability zones. The root VPC module creates these subnets for a managed VPC;
 callers using an existing VPC supply their own dedicated subnets. Application
-subnets are rejected. Existing subnet routes, ACLs and VPC DNS settings are left
-under the caller's control.
+subnets are rejected. The caller manages routes and VPC DNS settings in an existing VPC.
+The root enables ACL management for supplied subnets by default. Set
+`sandbox_service_manage_existing_subnet_network_acl = false` at the root to
+keep an external ACL. See [ACL ownership and teardown](../../README.md#sandbox-service-network-acls).
 
 Terraform owns the cluster, system node group, launch templates, security groups,
 IAM roles, Pod Identity associations, private DNS zone, installer Lambdas, TLS
-secret containers and a private Secrets Manager endpoint. Deployment storage owns
-the filesystem checkpoint bucket and creates it only with this fleet. Workers use local
+secret containers and a private Secrets Manager endpoint. Deployment storage creates
+the filesystem checkpoint bucket with this fleet, unless the root supplies
+`existing_sandbox_filesystems_bucket_arn`. A supplied bucket is not deleted
+with the fleet. Workers use local
 NVMe storage and nested virtualization. System nodes
 run cluster DNS, the worker controller and autoscaler. Node CNI permissions allow
 ENI creation only in the three dedicated subnets.
@@ -93,10 +97,15 @@ Filesystem retention uses a dedicated encrypted private S3 bucket and a worker
 Pod Identity scoped to its checkpoint prefix. Workers receive no API or
 Brainstore bucket permissions. Checkpoints restore the last completed filesystem
 state; they do not transfer Lambda files or preserve running process memory.
-The bucket has no force-delete setting. Turning off `create_sandbox_service` or
-Loop deletes the bucket, so a nonempty bucket fails that apply until its contents
-are explicitly removed or the bucket is preserved outside the deployment. Checkpoint objects expire after `sandbox_checkpoint_retention_days`
-(14 by default); shared base-image chunks do not expire.
+
+For a module-created bucket, `sandbox_checkpoint_retention_days` expires checkpoint
+objects after 14 days by default and keeps shared base-image chunks. Turning off
+`create_sandbox_service` or Loop deletes the bucket. S3 blocks that deletion until
+the bucket is empty.
+
+For a bucket supplied through `existing_sandbox_filesystems_bucket_arn`, the caller
+owns the bucket and must configure retention. The module leaves the bucket and
+its lifecycle rules in place when the fleet is removed.
 
 The root's `create_sandbox_service` deploys this module, `enable_sandbox_service`
 switches Loop's backend to it, and `create_loop_runtime_microvm = false` removes

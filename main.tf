@@ -130,13 +130,17 @@ locals {
   # API ECS and the private gateway are always created outside external EKS mode.
   create_ecs_api                = !var.use_deployment_mode_external_eks
   create_ai_gateway             = !var.use_deployment_mode_external_eks
-  ecs_backlog_namespace         = var.brainstore_writer_backlog_autoscaling != null && (local.enable_brainstore_burst_readers || local.enable_brainstore_dedicated_compute) ? "Braintrust/${var.deployment_name}/ECSReaders" : null
+  ecs_backlog_namespace         = var.brainstore_writer_backlog_autoscaling != null && (local.enable_brainstore_ecs_fleets || local.enable_brainstore_dedicated_compute) ? "Braintrust/${var.deployment_name}/ECSReaders" : null
   create_brainstore_ec2         = !var.use_deployment_mode_external_eks
-  enable_internal_observability = trimspace(nonsensitive(var.internal_observability_api_key)) != ""
+  enable_internal_observability = local.use_existing_internal_observability_secret || trimspace(nonsensitive(var.internal_observability_api_key)) != ""
+
+  use_existing_internal_observability_secret = var.existing_internal_observability_api_key_secret != null
   # Secret is shared by API ECS, gateway ECS, and Brainstore EC2 (Datadog agent).
-  create_internal_observability_secret = local.enable_internal_observability && (
+  # The module creates it only when the caller doesn't supply one.
+  use_internal_observability_secret = local.enable_internal_observability && (
     local.create_ecs_api || local.create_ai_gateway || local.create_brainstore_ec2
   )
+  create_internal_observability_secret   = local.use_internal_observability_secret && !local.use_existing_internal_observability_secret
   use_existing_brainstore_license_secret = var.existing_brainstore_license_key_secret != null
   brainstore_license_key_kms_key_arn     = !var.use_deployment_mode_external_eks && local.use_existing_brainstore_license_secret ? var.existing_brainstore_license_key_secret.kms_key_arn : null
   create_brainstore_license_secret       = !var.use_deployment_mode_external_eks && !local.use_existing_brainstore_license_secret
@@ -157,8 +161,12 @@ locals {
       if contains(version.version_stages, "AWSCURRENT")
     ]) : aws_secretsmanager_secret_version.brainstore_license_key[0].version_id
   ) : ""
-  internal_observability_api_key_secret_arn     = local.create_internal_observability_secret ? aws_secretsmanager_secret.internal_observability_api_key[0].arn : ""
-  internal_observability_api_key_secret_version = local.create_internal_observability_secret ? aws_secretsmanager_secret_version.internal_observability_api_key[0].version_id : ""
+  internal_observability_api_key_secret_arn = !local.use_internal_observability_secret ? "" : (
+    local.use_existing_internal_observability_secret ? var.existing_internal_observability_api_key_secret.arn : aws_secretsmanager_secret.internal_observability_api_key[0].arn
+  )
+  internal_observability_api_key_secret_version = !local.use_internal_observability_secret ? "" : (
+    local.use_existing_internal_observability_secret ? data.aws_secretsmanager_secret_version.internal_observability_api_key[0].version_id : aws_secretsmanager_secret_version.internal_observability_api_key[0].version_id
+  )
 
   create_ingress = !var.use_deployment_mode_external_eks && !var.enable_private_dataplane
   api_url        = var.enable_private_dataplane ? (var.braintrust_api_alb_custom_domain == null ? null : "https://${var.braintrust_api_alb_custom_domain}") : (local.create_ingress ? module.ingress[0].api_url : null)
@@ -246,8 +254,25 @@ locals {
   brainstore_burst_reader_api_env_vars = local.enable_brainstore_burst_readers ? {
     BRAINSTORE_BURST_READER_URL = module.brainstore_burst_readers[0].url
   } : {}
-  # The burst readers run on EC2 hosts in the deployment's ECS cluster.
-  ecs_capacity_providers = local.enable_brainstore_burst_readers ? [module.brainstore_burst_readers[0].capacity_provider_name] : []
+  # Internal-only, like the burst readers. The API sends a share of default and
+  # fast reader queries to these fleets, as set by its reader ramp flag.
+  enable_brainstore_ecs_readers      = local.create_ecs_api && var.enable_brainstore_ecs_readers
+  enable_brainstore_ecs_fast_readers = local.create_ecs_api && var.enable_brainstore_ecs_fast_readers
+  brainstore_ecs_reader_api_env_vars = merge(
+    local.enable_brainstore_ecs_readers ? {
+      BRAINSTORE_ECS_READER_URL = module.brainstore_ecs_readers[0].url
+    } : {},
+    local.enable_brainstore_ecs_fast_readers ? {
+      BRAINSTORE_ECS_FAST_READER_URL = module.brainstore_ecs_fast_readers[0].url
+    } : {},
+  )
+  # The ECS reader fleets run on EC2 hosts in the deployment's ECS cluster.
+  ecs_capacity_providers = concat(
+    local.enable_brainstore_burst_readers ? [module.brainstore_burst_readers[0].capacity_provider_name] : [],
+    local.enable_brainstore_ecs_readers ? [module.brainstore_ecs_readers[0].capacity_provider_name] : [],
+    local.enable_brainstore_ecs_fast_readers ? [module.brainstore_ecs_fast_readers[0].capacity_provider_name] : [],
+  )
+  enable_brainstore_ecs_fleets = local.enable_brainstore_burst_readers || local.enable_brainstore_ecs_readers || local.enable_brainstore_ecs_fast_readers
 
   # Loop requires API ECS and Brainstore. Public mode routes CloudFront traffic
   # directly to Loop. Private mode routes the API ALB directly to Loop tasks.
@@ -269,6 +294,21 @@ locals {
   ) : ""
 
   loop_runtime_ai_proxy_url = local.create_ai_gateway ? "${module.gateway_ecs[0].gateway_url}/v1/proxy" : null
+  loop_runtime_env_vars = merge(
+    var.enable_private_dataplane && local.api_url != null ? {
+      BRAINTRUST_PUBLIC_API_URL = local.api_url
+    } : {},
+    # Existing registrations can use the CloudFront distribution URL.
+    local.create_ingress && var.custom_domain != null && !contains(keys(var.loop_runtime_extra_env_vars), "BRAINTRUST_PUBLIC_API_URL") ? {
+      BRAINTRUST_PUBLIC_API_URL           = "https://${var.custom_domain}"
+      LOOP_RUNTIME_ADDITIONAL_ORG_API_URL = local.api_url
+    } : {},
+    var.loop_runtime_extra_env_vars,
+    var.enable_private_dataplane ? {
+      BRAINTRUST_API_URL        = local.internal_api_url
+      LOOP_RUNTIME_AI_PROXY_URL = local.loop_runtime_ai_proxy_url
+    } : {},
+  )
 
   # Only wire per-deployment backend URLs into Lambdas that call them. Do not
   # merge GATEWAY_URL into MigrateDatabaseFunction or crons — that changes their
@@ -445,12 +485,18 @@ module "redis" {
 module "storage" {
   source = "./modules/storage"
 
-  deployment_name                                = var.deployment_name
-  kms_key_arn                                    = local.kms_key_arn
-  create_brainstore_s3_bucket                    = var.create_brainstore_s3_bucket
-  existing_brainstore_s3_bucket_arn              = var.existing_brainstore_s3_bucket_arn
-  brainstore_s3_bucket_retention_days            = var.brainstore_s3_bucket_retention_days
-  create_sandbox_filesystems_bucket              = local.create_sandbox_service
+  deployment_name                     = var.deployment_name
+  kms_key_arn                         = local.kms_key_arn
+  create_brainstore_s3_bucket         = var.create_brainstore_s3_bucket
+  existing_brainstore_s3_bucket_arn   = var.existing_brainstore_s3_bucket_arn
+  brainstore_s3_bucket_retention_days = var.brainstore_s3_bucket_retention_days
+  # Keep count known when the caller creates its bucket in the same apply.
+  create_sandbox_filesystems_bucket = local.create_sandbox_service && (
+    var.create_sandbox_filesystems_bucket != null
+    ? var.create_sandbox_filesystems_bucket
+    : var.existing_sandbox_filesystems_bucket_arn == null
+  )
+  existing_sandbox_filesystems_bucket_arn        = local.create_sandbox_service ? var.existing_sandbox_filesystems_bucket_arn : null
   sandbox_checkpoint_retention_days              = var.sandbox_checkpoint_retention_days
   brainstore_locks_s3_path                       = var.brainstore_locks_s3_path
   s3_additional_allowed_origins                  = var.s3_additional_allowed_origins
@@ -552,7 +598,7 @@ module "services" {
   custom_tags                         = local.all_custom_tags
 
   # Observability
-  internal_observability_api_key                = var.internal_observability_api_key
+  internal_observability_api_key                = length(data.aws_secretsmanager_secret_version.internal_observability_api_key) > 0 ? data.aws_secretsmanager_secret_version.internal_observability_api_key[0].secret_string : var.internal_observability_api_key
   internal_observability_env_name               = var.internal_observability_env_name
   internal_observability_region                 = var.internal_observability_region
   internal_observability_trace_disabled_plugins = var.internal_observability_trace_disabled_plugins
@@ -654,10 +700,12 @@ module "gateway_ecs" {
   # Observability
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
-  internal_observability_enabled                = local.create_internal_observability_secret
+  internal_observability_enabled                = local.use_internal_observability_secret
+  internal_observability_agent_enabled          = var.internal_observability_gateway_agent_enabled
   internal_observability_env_name               = var.internal_observability_env_name
   internal_observability_region                 = var.internal_observability_region
   internal_observability_trace_disabled_plugins = var.internal_observability_trace_disabled_plugins
+  monitoring_telemetry                          = var.monitoring_telemetry
 }
 
 module "loop_runtime_alb" {
@@ -715,14 +763,19 @@ module "sandbox_service" {
     var.sandbox_service_existing_private_subnet_2_id,
     var.sandbox_service_existing_private_subnet_3_id,
   ]
-  data_plane_subnet_ids = local.main_vpc_private_subnet_ids
+  manage_existing_subnet_network_acl = !var.create_vpc && var.sandbox_service_manage_existing_subnet_network_acl
+  data_plane_subnet_ids              = local.main_vpc_private_subnet_ids
   authorized_security_groups = merge(var.sandbox_service_authorized_security_groups, {
     "Loop Runtime" = module.loop_runtime_ecs[0].task_security_group_id
   })
-  operator_role_arn                     = var.sandbox_service_operator_role_arn
-  checkpoint_bucket_id                  = module.storage.sandbox_filesystems_bucket_id
-  checkpoint_bucket_arn                 = module.storage.sandbox_filesystems_bucket_arn
-  checkpoint_bucket_kms_key_arn         = local.kms_key_arn
+  operator_role_arn     = var.sandbox_service_operator_role_arn
+  checkpoint_bucket_id  = module.storage.sandbox_filesystems_bucket_id
+  checkpoint_bucket_arn = module.storage.sandbox_filesystems_bucket_arn
+  checkpoint_bucket_kms_key_arn = (
+    var.existing_sandbox_filesystems_bucket_arn != null
+    ? var.existing_sandbox_filesystems_bucket_kms_key_arn
+    : local.kms_key_arn
+  )
   instance_types                        = var.sandbox_worker_instance_types
   permissions_boundary_arn              = var.permissions_boundary_arn
   log_retention_days                    = var.loop_runtime_log_retention_days
@@ -836,13 +889,11 @@ module "loop_runtime_ecs" {
 
   org_name        = var.braintrust_org_name
   allowed_org_ids = var.allowed_org_ids
-  extra_env_vars = merge(var.loop_runtime_extra_env_vars, var.enable_private_dataplane ? {
-    BRAINTRUST_API_URL        = local.internal_api_url
-    LOOP_RUNTIME_AI_PROXY_URL = local.loop_runtime_ai_proxy_url
-  } : {})
-  extra_secrets = var.loop_runtime_extra_secrets
+  extra_env_vars  = local.loop_runtime_env_vars
+  extra_secrets   = var.loop_runtime_extra_secrets
 
-  internal_observability_enabled                = local.create_internal_observability_secret
+  internal_observability_enabled                = local.use_internal_observability_secret
+  internal_observability_agent_enabled          = var.internal_observability_loop_runtime_agent_enabled
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
   internal_observability_env_name               = var.internal_observability_env_name
@@ -879,7 +930,8 @@ module "api_ecs" {
   monitoring_telemetry                          = var.monitoring_telemetry
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
-  internal_observability_enabled                = local.create_internal_observability_secret
+  internal_observability_enabled                = local.use_internal_observability_secret
+  internal_observability_agent_enabled          = var.internal_observability_api_ecs_agent_enabled
   internal_observability_env_name               = var.internal_observability_env_name
   internal_observability_region                 = var.internal_observability_region
   internal_observability_trace_disabled_plugins = var.internal_observability_trace_disabled_plugins
@@ -961,7 +1013,7 @@ module "api_ecs" {
     for svc in ["braintrust-api", "braintrust-api-ingest", "braintrust-api-background"] :
     svc => var.service_extra_env_vars[svc]
   }
-  managed_env_vars = merge(local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, local.brainstore_pools_api_env_vars, var.enable_private_dataplane ? {
+  managed_env_vars = merge(local.gateway_env_vars, local.loop_runtime_lambda_env_vars, local.brainstore_burst_reader_api_env_vars, local.brainstore_ecs_reader_api_env_vars, local.brainstore_pools_api_env_vars, var.enable_private_dataplane ? {
     QUARANTINE_API_ACCESS_ENABLED = tostring(local.create_private_quarantine_api_access)
     QUARANTINE_API_URL            = local.quarantine_api_url != null ? local.quarantine_api_url : ""
     QUARANTINE_PROXY_URL          = ""
@@ -1080,11 +1132,11 @@ module "iam" {
   enable_quarantine_pruner            = var.enable_quarantine_pruner
   enable_brainstore_ec2_ssm           = var.enable_brainstore_ec2_ssm
   ecs_backlog_namespace               = local.ecs_backlog_namespace
-  enable_brainstore_ecs               = local.enable_brainstore_burst_readers || local.enable_brainstore_dedicated_compute
+  enable_brainstore_ecs               = local.enable_brainstore_ecs_fleets || local.enable_brainstore_dedicated_compute
   enable_brainstore_dedicated_compute = local.enable_brainstore_dedicated_compute
   brainstore_enable_export            = var.brainstore_enable_export
   api_ecs_enable_execute_command      = var.api_ecs_enable_execute_command
-  internal_observability_enabled      = local.create_internal_observability_secret
+  internal_observability_enabled      = local.use_internal_observability_secret
   ai_gateway_enable_execute_command   = var.ai_gateway_enable_execute_command
 
   # Trust, additional policies and export scope for the shared API and Brainstore roles.
@@ -1121,6 +1173,8 @@ module "iam" {
   service_token_secret_keys                  = var.service_token_secret_keys
   ai_gateway_usage_signing_key               = var.ai_gateway_usage_signing_key
 
+  existing_internal_observability_api_key_secret_arn = local.use_existing_internal_observability_secret && local.use_internal_observability_secret ? var.existing_internal_observability_api_key_secret.arn : null
+
   # A standalone run has no created_resources, so the child needs to know when the
   # URL secret is the assembled one and which caller credentials secret to read.
   # That is postgres_connection_override, and also an existing database.
@@ -1143,7 +1197,7 @@ module "iam" {
     function_tools_secret_arn                 = module.services_common.function_tools_secret_arn
     redis_url_secret_arn                      = module.redis.redis_url_secret_arn
     brainstore_license_key_secret_arn         = local.create_brainstore_license_secret ? aws_secretsmanager_secret.brainstore_license_key[0].arn : null
-    internal_observability_api_key_secret_arn = local.internal_observability_api_key_secret_arn
+    internal_observability_api_key_secret_arn = local.create_internal_observability_secret ? local.internal_observability_api_key_secret_arn : ""
     brainstore_s3_bucket_arn                  = var.create_brainstore_s3_bucket ? module.storage.brainstore_bucket_arn : null
     code_bundle_s3_bucket_arn                 = module.storage.code_bundle_bucket_arn
     lambda_responses_s3_bucket_arn            = module.storage.lambda_responses_bucket_arn
@@ -1249,6 +1303,10 @@ resource "terraform_data" "external_iam_requirements" {
       error_message = "create_iam = false doesn't support enable_brainstore_burst_readers. Brainstore on ECS creates its own IAM and needs ECS trust on the Brainstore role."
     }
     precondition {
+      condition     = !var.enable_brainstore_ecs_readers && !var.enable_brainstore_ecs_fast_readers
+      error_message = "create_iam = false doesn't support enable_brainstore_ecs_readers or enable_brainstore_ecs_fast_readers. Brainstore on ECS creates its own IAM and needs ECS trust on the Brainstore role."
+    }
+    precondition {
       condition     = !var.enable_brainstore_dedicated_compute
       error_message = "create_iam = false doesn't support enable_brainstore_dedicated_compute. Brainstore on ECS creates its own IAM and needs ECS trust on the Brainstore role."
     }
@@ -1328,7 +1386,7 @@ module "brainstore" {
   code_bundle_s3_bucket_arn                     = module.storage.code_bundle_bucket_arn
   internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
   internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
-  internal_observability_enabled                = local.create_internal_observability_secret
+  internal_observability_enabled                = local.use_internal_observability_secret
   internal_observability_env_name               = var.internal_observability_env_name
   internal_observability_region                 = var.internal_observability_region
   brainstore_instance_security_group_id         = module.services_common.brainstore_instance_security_group_id
@@ -1395,6 +1453,7 @@ module "brainstore_burst_readers" {
   instance_type        = var.brainstore_burst_reader_instance_type
   min_count            = var.brainstore_burst_reader_min_count
   max_count            = var.brainstore_burst_reader_max_count
+  network_mode         = var.brainstore_burst_reader_network_mode
   alb_idle_timeout     = var.brainstore_burst_reader_alb_idle_timeout
   deregistration_delay = var.brainstore_burst_reader_deregistration_delay
 
@@ -1404,6 +1463,145 @@ module "brainstore_burst_readers" {
   skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
   extra_env_vars                 = merge(local.brainstore_attachment_env_vars, var.brainstore_burst_reader_extra_env_vars)
   extra_secrets                  = var.brainstore_burst_reader_extra_secrets
+
+  brainstore_s3_bucket_arn       = module.storage.brainstore_bucket_arn
+  lambda_responses_s3_bucket_arn = module.storage.lambda_responses_bucket_arn
+  code_bundle_s3_bucket_arn      = module.storage.code_bundle_bucket_arn
+  locks_s3_path                  = var.brainstore_locks_s3_path
+
+  database_url_secret_arn        = local.database_url_secret_arn
+  database_url_secret_version_id = local.database_url_secret_version_id
+  redis_url_secret_arn           = module.redis.redis_url_secret_arn
+  redis_url_secret_version_id    = module.redis.redis_url_secret_version_id
+  function_secret_arn            = local.function_secret_arn
+  service_token_secret_arn       = local.service_token_secret_arn
+  license_key_secret_arn         = local.brainstore_license_key_secret_arn
+  license_key_secret_version     = local.brainstore_license_key_secret_version
+  license_key_kms_key_arn        = local.brainstore_license_key_kms_key_arn
+  custom_ca_bundle_secret_arn    = var.custom_ca_bundle_secret_arn
+  custom_ca_bundle_kms_key_arn   = var.custom_ca_bundle_kms_key_arn
+
+  internal_observability_enabled                = local.use_internal_observability_secret
+  internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
+  internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
+  internal_observability_env_name               = var.internal_observability_env_name
+  internal_observability_region                 = var.internal_observability_region
+
+  custom_tags = local.all_custom_tags
+}
+
+# ECS counterparts of the Brainstore EC2 readers and fast readers. The hosts
+# carry the EC2 fleets' BrainstoreRole tags, which Brainstore reports as its
+# role; the ALB and service tags tell the two apart.
+module "brainstore_ecs_readers" {
+  source = "./modules/brainstore-ecs"
+  count  = local.enable_brainstore_ecs_readers ? 1 : 0
+
+  deployment_name          = var.deployment_name
+  ecs_backlog_namespace    = local.ecs_backlog_namespace
+  fleet_name               = "reader"
+  role                     = "reader"
+  service_name             = "brainstore-reader"
+  role_tag                 = "ReaderEcs"
+  host_role_tag            = "Reader"
+  kms_key_arn              = local.kms_key_arn
+  permissions_boundary_arn = var.permissions_boundary_arn
+  # See brainstore_burst_readers.
+  brainstore_iam_role_name = regex("[^/]+$", module.iam.brainstore_role_arn)
+  brainstore_iam_role_arn  = module.iam.brainstore_role_arn
+
+  ecs_cluster_name = module.ecs[0].cluster_name
+  ecs_cluster_arn  = module.ecs[0].capacity_provider_cluster_arn
+
+  vpc_id             = local.main_vpc_id
+  private_subnet_ids = local.main_vpc_private_subnet_ids
+  authorized_security_groups = {
+    "API" = module.services_common.api_security_group_id
+  }
+  brainstore_instance_security_group_id = module.services_common.brainstore_instance_security_group_id
+
+  instance_type          = var.brainstore_ecs_reader_instance_type
+  min_count              = var.brainstore_ecs_reader_min_count
+  max_count              = var.brainstore_ecs_reader_max_count
+  cpu_target_utilization = var.brainstore_ecs_reader_cpu_target_utilization
+  network_mode           = "host"
+  alb_idle_timeout       = var.brainstore_ecs_reader_alb_idle_timeout
+  deregistration_delay   = var.brainstore_ecs_reader_deregistration_delay
+
+  brainstore_version             = local.brainstore_version
+  braintrust_api_url             = local.internal_api_url
+  monitoring_telemetry           = var.monitoring_telemetry
+  skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
+  extra_env_vars                 = merge(local.brainstore_attachment_env_vars, var.brainstore_ecs_reader_extra_env_vars)
+  extra_secrets                  = var.brainstore_ecs_reader_extra_secrets
+
+  brainstore_s3_bucket_arn       = module.storage.brainstore_bucket_arn
+  lambda_responses_s3_bucket_arn = module.storage.lambda_responses_bucket_arn
+  code_bundle_s3_bucket_arn      = module.storage.code_bundle_bucket_arn
+  locks_s3_path                  = var.brainstore_locks_s3_path
+
+  database_url_secret_arn        = local.database_url_secret_arn
+  database_url_secret_version_id = local.database_url_secret_version_id
+  redis_url_secret_arn           = module.redis.redis_url_secret_arn
+  redis_url_secret_version_id    = module.redis.redis_url_secret_version_id
+  function_secret_arn            = local.function_secret_arn
+  service_token_secret_arn       = local.service_token_secret_arn
+  license_key_secret_arn         = local.brainstore_license_key_secret_arn
+  license_key_secret_version     = local.brainstore_license_key_secret_version
+  license_key_kms_key_arn        = local.brainstore_license_key_kms_key_arn
+  custom_ca_bundle_secret_arn    = var.custom_ca_bundle_secret_arn
+  custom_ca_bundle_kms_key_arn   = var.custom_ca_bundle_kms_key_arn
+
+  internal_observability_enabled                = local.create_internal_observability_secret
+  internal_observability_api_key_secret_arn     = local.internal_observability_api_key_secret_arn
+  internal_observability_api_key_secret_version = local.internal_observability_api_key_secret_version
+  internal_observability_env_name               = var.internal_observability_env_name
+  internal_observability_region                 = var.internal_observability_region
+
+  custom_tags = local.all_custom_tags
+}
+
+module "brainstore_ecs_fast_readers" {
+  source = "./modules/brainstore-ecs"
+  count  = local.enable_brainstore_ecs_fast_readers ? 1 : 0
+
+  deployment_name          = var.deployment_name
+  ecs_backlog_namespace    = local.ecs_backlog_namespace
+  fleet_name               = "fast"
+  role                     = "fast_reader"
+  service_name             = "brainstore-fast-reader"
+  role_tag                 = "FastReaderEcs"
+  host_role_tag            = "FastReader"
+  kms_key_arn              = local.kms_key_arn
+  permissions_boundary_arn = var.permissions_boundary_arn
+  # See brainstore_burst_readers.
+  brainstore_iam_role_name = regex("[^/]+$", module.iam.brainstore_role_arn)
+  brainstore_iam_role_arn  = module.iam.brainstore_role_arn
+
+  ecs_cluster_name = module.ecs[0].cluster_name
+  ecs_cluster_arn  = module.ecs[0].capacity_provider_cluster_arn
+
+  vpc_id             = local.main_vpc_id
+  private_subnet_ids = local.main_vpc_private_subnet_ids
+  authorized_security_groups = {
+    "API" = module.services_common.api_security_group_id
+  }
+  brainstore_instance_security_group_id = module.services_common.brainstore_instance_security_group_id
+
+  instance_type          = var.brainstore_ecs_fast_reader_instance_type
+  min_count              = var.brainstore_ecs_fast_reader_min_count
+  max_count              = var.brainstore_ecs_fast_reader_max_count
+  cpu_target_utilization = var.brainstore_ecs_fast_reader_cpu_target_utilization
+  network_mode           = "host"
+  alb_idle_timeout       = var.brainstore_ecs_fast_reader_alb_idle_timeout
+  deregistration_delay   = var.brainstore_ecs_fast_reader_deregistration_delay
+
+  brainstore_version             = local.brainstore_version
+  braintrust_api_url             = local.internal_api_url
+  monitoring_telemetry           = var.monitoring_telemetry
+  skip_pg_for_brainstore_objects = var.skip_pg_for_brainstore_objects
+  extra_env_vars                 = merge(local.brainstore_attachment_env_vars, var.brainstore_ecs_fast_reader_extra_env_vars)
+  extra_secrets                  = var.brainstore_ecs_fast_reader_extra_secrets
 
   brainstore_s3_bucket_arn       = module.storage.brainstore_bucket_arn
   lambda_responses_s3_bucket_arn = module.storage.lambda_responses_bucket_arn

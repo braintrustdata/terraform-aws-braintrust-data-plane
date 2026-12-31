@@ -209,7 +209,7 @@ resource "aws_iam_role_policy" "brainstore_secrets_access" {
               local.brainstore_role_function_keyring_secret_arn,
               local.brainstore_role_service_token_keyring_secret_arn,
               local.brainstore_role_license_key_secret_arn,
-              var.created_resources.internal_observability_api_key_secret_arn,
+              var.internal_observability_enabled ? local.internal_observability_api_key_secret_arn : "",
             ],
             local.brainstore_role_custom_ca_bundle_secret == null ? [] : [local.brainstore_role_custom_ca_bundle_secret],
             local.create_brainstore_ec2 ? local.brainstore_extra_secret_arns : [],

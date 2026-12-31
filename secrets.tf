@@ -64,6 +64,15 @@ resource "aws_secretsmanager_secret_version" "internal_observability_api_key" {
   secret_string = var.internal_observability_api_key
 }
 
+# The service Lambdas take the key as a plain environment variable, so this
+# reads the value as well as the AWSCURRENT version. External EKS creates
+# neither the Lambdas nor any other consumer, so it skips the read.
+data "aws_secretsmanager_secret_version" "internal_observability_api_key" {
+  count = local.use_existing_internal_observability_secret && !var.use_deployment_mode_external_eks ? 1 : 0
+
+  secret_id = var.existing_internal_observability_api_key_secret.arn
+}
+
 resource "aws_secretsmanager_secret" "brainstore_license_key" {
   count = local.create_brainstore_license_secret ? 1 : 0
 

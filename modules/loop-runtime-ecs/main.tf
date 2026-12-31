@@ -18,6 +18,7 @@ locals {
   egress_gateway_port      = 4002
   service_name             = "${var.deployment_name}-loop-runtime"
   observability_enabled    = var.internal_observability_enabled
+  datadog_agent_enabled    = local.observability_enabled && var.internal_observability_agent_enabled
   loop_runtime_version_tag = element(reverse(split(":", var.container_image)), 0)
   brainstore_s3_bucket     = var.brainstore_s3_bucket_name
   use_object_store_locks   = var.brainstore_object_store_locks
@@ -53,6 +54,7 @@ locals {
   # from var.sandbox_env_vars so this module stays sandbox-agnostic.
   core_env = merge(
     {
+      BRAINTRUST_LOOP_TRACKED_WAL_WRITES = "true"
       BRAINTRUST_LEGACY_IDS              = "true"
       LOOP_RUNTIME_HOST                  = "0.0.0.0"
       LOOP_RUNTIME_PORT                  = tostring(local.container_port)
@@ -88,11 +90,13 @@ locals {
       ALLOWED_ORG_IDS = var.allowed_org_ids
     } : {},
     local.observability_enabled ? {
-      BRAINSTORE_STATSD_ENDPOINT                   = "127.0.0.1:8125"
-      BRAINSTORE_OTLP_HTTP_ENDPOINT                = "http://localhost:4318"
-      BRAINSTORE_OTLP_TELEMETRY                    = "metrics,traces"
       BRAINSTORE_ENABLE_OTEL_ENV_RESOURCE_DETECTOR = "true"
       OTEL_RESOURCE_ATTRIBUTES                     = "deployment.environment.name=${var.internal_observability_env_name},env=${var.internal_observability_env_name}"
+    } : {},
+    local.datadog_agent_enabled ? {
+      BRAINSTORE_STATSD_ENDPOINT    = "127.0.0.1:8125"
+      BRAINSTORE_OTLP_HTTP_ENDPOINT = "http://localhost:4318"
+      BRAINSTORE_OTLP_TELEMETRY     = "metrics,traces"
     } : {},
   )
 
@@ -118,7 +122,7 @@ locals {
     var.sandbox_env_vars,
     local.sandbox_service_env,
     var.extra_env_vars,
-    local.observability_enabled ? module.datadog_agent_telemetry.otlp_env_vars : {},
+    local.datadog_agent_enabled ? module.datadog_agent_telemetry.otlp_env_vars : {},
     var.sandbox_ca_kms_key == null ? {} : {
       LOOP_SANDBOX_CA_KMS_KEY = var.sandbox_ca_kms_key.arn
     },
@@ -253,7 +257,7 @@ locals {
       for dep in [
         { containerName = "log-router", condition = "START" },
         { containerName = "datadog-agent", condition = "START" },
-      ] : dep if local.observability_enabled && (dep.containerName != "log-router" || local.datadog_firelens_logs)
+      ] : dep if local.observability_enabled && (dep.containerName != "datadog-agent" || local.datadog_agent_enabled) && (dep.containerName != "log-router" || local.datadog_firelens_logs)
     ], var.sandbox_service == null ? [] : [{ containerName = "sandbox-tls-init", condition = "SUCCESS" }])
     healthCheck = {
       command     = ["CMD-SHELL", "curl -f http://localhost:${local.container_port}/health/liveness || exit 1"]
@@ -334,7 +338,7 @@ locals {
           timeout     = 5
         }
       }
-    ] : sidecar if local.observability_enabled && (sidecar.name != "log-router" || local.datadog_firelens_logs)
+    ] : sidecar if local.observability_enabled && (sidecar.name != "datadog-agent" || local.datadog_agent_enabled) && (sidecar.name != "log-router" || local.datadog_firelens_logs)
   ]
 
   valid_fargate_memory_by_cpu = {
@@ -527,6 +531,7 @@ resource "aws_ecs_service" "loop_runtime" {
   }
 
   depends_on = [
+    aws_iam_role_policy.brainstore_s3_access,
     terraform_data.loop_runtime_http_listener,
     aws_vpc_security_group_ingress_rule.task_ingress_from_authorized_security_groups,
   ]

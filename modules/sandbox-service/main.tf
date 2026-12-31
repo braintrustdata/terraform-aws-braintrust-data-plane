@@ -1,4 +1,8 @@
 locals {
+  sandbox_subnets_in_distinct_azs = length(distinct([
+    for subnet in data.aws_subnet.private : subnet.availability_zone
+  ])) == 3
+
   iam_tags = merge(local.common_tags, { BraintrustIAMOwner = "braintrust" })
   common_tags = merge(var.custom_tags, {
     BraintrustDeploymentName = var.deployment_name
@@ -123,12 +127,12 @@ resource "aws_eks_cluster" "sandbox" {
 
   lifecycle {
     precondition {
-      condition     = length(distinct([for subnet in data.aws_subnet.private : subnet.availability_zone])) == 3
+      condition     = local.sandbox_subnets_in_distinct_azs
       error_message = "Sandbox Service requires three private subnets in distinct availability zones."
     }
   }
 
-  depends_on = [aws_iam_role_policy_attachment.cluster, aws_cloudwatch_log_group.cluster]
+  depends_on = [aws_iam_role_policy_attachment.cluster, aws_cloudwatch_log_group.cluster, aws_network_acl_association.sandbox]
 }
 
 resource "aws_route53_zone" "sandbox" {

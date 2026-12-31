@@ -532,8 +532,8 @@ HTTPS and the required runtime and Lambda ephemeral return ports. Security group
 restrict individual callers. Guest DNS, metadata and network policy are enforced
 by the worker; subnet ACLs do not provide those controls.
 
-With `create_vpc = false`, supply three distinct dedicated private subnets in
-different availability zones of the main VPC:
+With `create_vpc = false`, supply three dedicated private subnets in the main
+VPC, one per Availability Zone. Keep them separate from the application subnets.
 
 ```hcl
 sandbox_service_existing_private_subnet_1_id = "subnet-0123456789abcdef0"
@@ -541,23 +541,77 @@ sandbox_service_existing_private_subnet_2_id = "subnet-0123456789abcdef1"
 sandbox_service_existing_private_subnet_3_id = "subnet-0123456789abcdef2"
 ```
 
-These must differ from the application subnets. The caller owns subnet routes,
-ACLs and DNS support, including private runtime connectivity and outbound HTTPS
-for images, AWS APIs and release artifacts. The module leaves these controls
-unchanged in existing VPCs.
+You manage routes, NAT or equivalent outbound connectivity, and VPC DNS support.
+Allow private runtime connectivity and outbound HTTPS for images, AWS APIs
+and release artifacts.
+
+<a id="sandbox-service-network-acls"></a>
+
+**Network ACLs for existing VPCs.** By default, the module creates one dedicated
+network ACL for all three supplied subnets when it provisions the fleet, even
+before Loop switches to it. The module manages security groups regardless of
+who manages the ACL.
+
+- **Use the module ACL.** All three subnets must initially use the VPC default
+  ACL. The module replaces those associations even if you customized the
+  [default ACL rules](https://docs.aws.amazon.com/vpc/latest/userguide/default-network-acl.html).
+  Review the traffic restrictions above before applying.
+- **Keep your own ACLs.** Set `sandbox_service_manage_existing_subnet_network_acl = false`
+  in the data plane module call before upgrading. Allow the traffic described
+  above. An existing custom ACL on any of the three subnets blocks adoption.
+- **Transfer ownership.** Review the VPC default ACL first. It governs traffic
+  during the handoff. In the owning stack, release only the sandbox subnet
+  associations to the default ACL. Keep the subnets and routes. Remove any
+  `false` override in the data plane, then run a fresh `terraform plan`.
+
+After adoption, opting out, removing the fleet, or downgrading to a version
+without this feature returns the subnets to the VPC default ACL. Terraform
+does not restore a previous custom ACL. Switching backends alone keeps the
+ACL in place while the fleet exists.
 
 The default workers use `c8id` instances with nested virtualization and local
 NVMe storage. EKS tries the configured types in order, and the default starts
 with `c8id.2xlarge`; the larger sizes are capacity fallbacks. Regions without
 `c8id`, such as eu-west-1, can set `sandbox_worker_instance_types` to `m8id` or
-`r8id` sizes, which have the same features. This adds EKS, EC2 and interface endpoint costs. Filesystem
-checkpoints use a dedicated private S3 bucket owned by deployment storage. The
-bucket exists only while Loop and `create_sandbox_service` are on; Lambda
-MicroVMs do not use it. It has no force-delete setting, so removing the fleet
-or Loop fails while the bucket holds checkpoints until they are explicitly removed.
-`sandbox_checkpoint_retention_days` defaults to 14 and expires checkpoint objects
-without expiring shared base-image chunks. Expired checkpoints start fresh
-sandboxes. Drain workers before removing the fleet.
+`r8id` sizes, which have the same features. This adds EKS, EC2 and interface endpoint costs.
+
+By default, Sandbox Service stores filesystem checkpoints in a dedicated private
+S3 bucket that the module creates when Loop and `create_sandbox_service` are on.
+Lambda MicroVMs do not use it. The default lifecycle rule expires checkpoints
+after 14 days (`sandbox_checkpoint_retention_days`) and keeps shared base-image
+chunks. Expired checkpoints start fresh sandboxes. Drain workers before removing
+the fleet. S3 refuses to delete the bucket while it contains objects.
+
+To reuse a bucket this module has never managed, set
+`existing_sandbox_filesystems_bucket_arn`. If the ARN is unknown until apply,
+also set `create_sandbox_filesystems_bucket = false` so Terraform can plan the
+bucket resources. For example, when the caller creates the bucket in the same
+apply, pass these inputs in the data plane module block.
+
+```hcl
+create_sandbox_filesystems_bucket       = false
+existing_sandbox_filesystems_bucket_arn = aws_s3_bucket.checkpoints.arn
+```
+
+These settings can stay in place while Loop Runtime or Sandbox Service creation
+is disabled. The caller manages the bucket. To match the module defaults:
+
+- Expire only `sandbox-filesystems/sandbox-checkpoints-v1/` objects after 14 days.
+  Expiring all of `sandbox-filesystems/` also deletes shared base-image chunks.
+- Abort incomplete multipart uploads after one day across the bucket.
+- Enforce TLS with a bucket policy that denies requests with
+  `aws:SecureTransport = false`. Enable all four S3 Block Public Access settings
+  and use `BucketOwnerEnforced` object ownership.
+
+Leave `existing_sandbox_filesystems_bucket_kms_key_arn` unset for SSE-S3 or set
+it to the bucket's customer-managed KMS key ARN for SSE-KMS. Workers restore
+checkpoints using the full URI `s3://<bucket>/sandbox-filesystems`, so changing
+the bucket name changes the checkpoint store.
+
+**Do not switch a module-created bucket to caller ownership with these inputs.**
+Terraform plans to destroy the managed bucket and its configuration. Even if S3
+blocks deletion of a nonempty bucket, Terraform can remove its configuration first.
+
 For optional private operator access, set `sandbox_service_operator_role_arn`
 and authorize the operator host through `sandbox_service_authorized_security_groups`.
 Managed subnet ACLs admit operator hosts in the application subnets; callers
