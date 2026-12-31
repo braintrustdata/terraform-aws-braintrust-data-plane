@@ -60,7 +60,7 @@ This moves a running v8 stack from module-managed IAM to IAM that your security 
   - External EKS and the EKS trust inputs: `use_deployment_mode_external_eks`, `enable_eks_pod_identity`, `enable_eks_irsa`, `existing_eks_cluster_arn` and `eks_namespace`.
   - Loop: `enable_loop_runtime`, `create_loop_runtime_sandbox_ca_key` and `existing_loop_runtime_sandbox_ca_kms_key`.
   - Module-managed Flow Logs: `main_vpc_flow_log` and `quarantine_vpc_flow_log`.
-  - Brainstore on ECS: `enable_brainstore_burst_readers` and `enable_brainstore_dedicated_compute`.
+  - Brainstore on ECS: `enable_brainstore_burst_readers`, `enable_brainstore_ecs_readers`, `enable_brainstore_ecs_fast_readers` and `enable_brainstore_dedicated_compute`.
   - Remote support: `enable_braintrust_support_logs_access` and `enable_braintrust_support_shell_access`.
   - Quarantine PrivateLink: `use_private_gateway_quarantine_proxy` in public mode and `create_quarantine_api_access` in private mode.
 - Module-managed main and quarantine VPCs are fine. They stay in the data-plane state at the same addresses, and the stack keeps them after retirement. Only a new external stack needs supplied VPCs.
@@ -495,7 +495,7 @@ For an intentional rename, schedule a maintenance window. Explicitly replace the
 
 The plan fails, with a message that names the input, for each of these:
 
-- External EKS, Loop and MicroVM, remote support and the bastion, module-managed Flow Logs, and Brainstore on ECS (`enable_brainstore_burst_readers` and `enable_brainstore_dedicated_compute`).
+- External EKS, Loop and MicroVM, remote support and the bastion, module-managed Flow Logs, and Brainstore on ECS (`enable_brainstore_burst_readers`, `enable_brainstore_ecs_readers`, `enable_brainstore_ecs_fast_readers` and `enable_brainstore_dedicated_compute`).
 - On a new stack, a module-managed main VPC or quarantine VPC. A [migrated](#migrate-an-existing-stack) stack keeps the networks it already has. Otherwise supply `existing_vpc_id`, the existing subnets and, with quarantine, `existing_quarantine_vpc_id` and its three subnets.
 - Quarantine PrivateLink, in public mode through `use_private_gateway_quarantine_proxy` and in private mode through `create_quarantine_api_access`.
 - Inputs that put IAM content on the infrastructure side: `override_api_iam_role_trust_policy`, `override_brainstore_iam_role_trust_policy`, `permissions_boundary_arn`, `service_additional_policy_arns` and `brainstore_additional_policy_arns`. Set these inputs in the standalone IAM configuration.

@@ -57,7 +57,7 @@ resource "aws_launch_template" "host" {
     resource_type = "instance"
     tags = merge({
       Name           = local.name
-      BrainstoreRole = local.brainstore_role_tag
+      BrainstoreRole = local.host_role_tag
     }, local.common_tags)
   }
 
@@ -65,7 +65,7 @@ resource "aws_launch_template" "host" {
     resource_type = "volume"
     tags = merge({
       Name           = local.name
-      BrainstoreRole = local.brainstore_role_tag
+      BrainstoreRole = local.host_role_tag
     }, local.common_tags)
   }
 
@@ -73,7 +73,7 @@ resource "aws_launch_template" "host" {
     resource_type = "network-interface"
     tags = merge({
       Name           = local.name
-      BrainstoreRole = local.brainstore_role_tag
+      BrainstoreRole = local.host_role_tag
     }, local.common_tags)
   }
 }
@@ -116,7 +116,7 @@ resource "aws_autoscaling_group" "host" {
 
   tag {
     key                 = "BrainstoreRole"
-    value               = local.brainstore_role_tag
+    value               = local.host_role_tag
     propagate_at_launch = true
   }
 

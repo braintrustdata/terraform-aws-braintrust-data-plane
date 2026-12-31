@@ -35,6 +35,14 @@ run "wal_markers_with_redis_locks" {
   variables { brainstore_object_store_locks = false }
 
   assert {
+    condition = anytrue([
+      for env in jsondecode(aws_ecs_task_definition.loop_runtime.container_definitions)[0].environment :
+      env.name == "BRAINTRUST_LOOP_TRACKED_WAL_WRITES" && env.value == "true"
+    ])
+    error_message = "Loop must enable tracked event writes with the marker policy."
+  }
+
+  assert {
     condition = length([
       for statement in jsondecode(aws_iam_role_policy.brainstore_s3_access.policy).Statement : statement
       if statement.Effect == "Allow" &&

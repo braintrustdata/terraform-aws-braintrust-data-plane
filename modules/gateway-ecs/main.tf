@@ -12,6 +12,12 @@ locals {
   container_name        = "gateway"
   container_port        = 8080
   observability_enabled = var.internal_observability_enabled
+  datadog_agent_enabled = local.observability_enabled && var.internal_observability_agent_enabled
+  # With the Datadog agent, metrics stay on the agent. OTLP_HTTP_LOGS_TRACES_ENDPOINT
+  # moves logs and traces together, so it points at Pulse only when
+  # monitoring_telemetry includes both. Without the agent, all OTLP goes to Pulse.
+  pulse_signals     = [for signal in split(",", lower(var.monitoring_telemetry)) : trimspace(signal)]
+  pulse_logs_traces = contains(local.pulse_signals, "logs") && contains(local.pulse_signals, "traces")
   # Pin the secret version in valueFrom so rotating the key revises the task definition and rolls the service.
   # Format: arn:...:secret:name:json-key:version-stage:version-id
   # Empty json-key = full secret string; empty stage pins by version-id only.
@@ -51,7 +57,7 @@ locals {
     OVERRIDE_BRAINTRUST_API_URL = var.braintrust_api_url
 
     GATEWAY_JSON_LOGS  = "true"
-    OTLP_HTTP_ENDPOINT = local.observability_enabled ? "http://localhost:4318" : "https://pulse.braintrust.dev/otel"
+    OTLP_HTTP_ENDPOINT = local.datadog_agent_enabled ? "http://localhost:4318" : "https://pulse.braintrust.dev/otel"
     },
     local.url_security_env_vars,
     var.usage_signing_key != null ? {
@@ -62,6 +68,9 @@ locals {
     local.observability_enabled ? {
       DD_ENV     = var.internal_observability_env_name
       DD_VERSION = local.gateway_version_tag
+    } : {},
+    local.datadog_agent_enabled && local.pulse_logs_traces ? {
+      OTLP_HTTP_LOGS_TRACES_ENDPOINT = "https://pulse.braintrust.dev/otel"
     } : {},
     local.observability_enabled && trimspace(var.internal_observability_trace_disabled_plugins) != "" ? {
       DD_TRACE_DISABLED_PLUGINS = var.internal_observability_trace_disabled_plugins
@@ -115,7 +124,7 @@ locals {
           containerName = "datadog-agent"
           condition     = "START"
         }
-      ] : dep if local.observability_enabled
+      ] : dep if local.datadog_agent_enabled
     ]
     logConfiguration = local.gateway_log_configuration
   }
@@ -190,7 +199,7 @@ locals {
           timeout     = 5
         }
       }
-    ] : sidecar if local.observability_enabled
+    ] : sidecar if local.datadog_agent_enabled
   ]
 
   gateway_log_configuration = {

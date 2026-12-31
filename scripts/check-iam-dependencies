@@ -273,6 +273,7 @@ HASHED_INPUTS = [
     "custom_ca_bundle_secret_arn",
     "custom_ca_bundle_kms_key_arn",
     "existing_brainstore_license_key_secret",
+    "existing_internal_observability_api_key_secret_arn",
     "existing_brainstore_s3_bucket_arn",
     "existing_brainstore_s3_bucket_kms_key_arn",
     "existing_attachment_s3_bucket_arn",

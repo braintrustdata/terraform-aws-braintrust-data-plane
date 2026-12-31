@@ -423,6 +423,13 @@ variable "extra_secrets" {
 }
 
 # --- Observability ---
+variable "internal_observability_agent_enabled" {
+  type        = bool
+  description = "Whether the task runs the Datadog Agent sidecar when internal observability is enabled."
+  default     = true
+  nullable    = false
+}
+
 variable "internal_observability_enabled" {
   type        = bool
   description = "Whether to enable internal Datadog observability for the Loop runtime."

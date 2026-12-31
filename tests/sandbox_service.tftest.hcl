@@ -1,5 +1,11 @@
 mock_provider "aws" {
   source = "./tests/mocks/aws"
+  mock_data "aws_network_acls" {
+    defaults = { ids = [] }
+  }
+  mock_resource "aws_network_acl" {
+    defaults = { id = "acl-0123456789abcdef0" }
+  }
   mock_data "aws_partition" {
     defaults = { partition = "aws" }
   }
@@ -71,9 +77,11 @@ run "private_cluster_and_safe_worker_release" {
       jsondecode(aws_lambda_invocation.release.input).chart_version == trimprefix(jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"], "v") &&
       jsondecode(aws_lambda_invocation.release.input).helm_values.image == "public.ecr.aws/braintrust/sandbox-service:${jsondecode(file("modules/sandbox-service/VERSIONS.json"))["sandbox-service"]}" &&
       output.sandbox_image == "public.ecr.aws/braintrust/codex-runtime@${jsondecode(file("modules/sandbox-service/VERSIONS.json"))["codex-runtime"]}" &&
-      can(regex("@sha256:[0-9a-f]{64}$", jsondecode(aws_lambda_invocation.release.input).helm_values.prewarmTemplates[0].image))
+      can(regex("@sha256:[0-9a-f]{64}$", jsondecode(aws_lambda_invocation.release.input).helm_values.prewarmTemplates[0].image)) &&
+      jsondecode(aws_lambda_invocation.release.input).helm_values.checkpointStore == "s3://${var.checkpoint_bucket_id}/sandbox-filesystems" &&
+      !strcontains(aws_iam_role_policy.filesystems.policy, "kms:")
     )
-    error_message = "The chart, worker image and digest-pinned guest must all come from VERSIONS.json, and the chart from ECR Public."
+    error_message = "The chart, worker image and digest-pinned guest must all come from VERSIONS.json, and the chart from ECR Public. Checkpoints use s3://<bucket>/sandbox-filesystems, and an SSE-S3 bucket adds no KMS grant."
   }
   assert {
     condition = (
@@ -323,6 +331,25 @@ run "accepts_m8id_and_r8id_workers" {
   }
 }
 
+run "checkpoint_kms_grant_uses_the_supplied_key" {
+  command = plan
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    checkpoint_bucket_kms_key_arn = "arn:aws:kms:us-east-1:123456789012:key/checkpoint-key"
+  }
+  assert {
+    condition = (
+      strcontains(aws_iam_role_policy.filesystems.policy, "kms:Decrypt") &&
+      strcontains(aws_iam_role_policy.filesystems.policy, "kms:GenerateDataKey") &&
+      strcontains(aws_iam_role_policy.filesystems.policy, var.checkpoint_bucket_kms_key_arn) &&
+      strcontains(aws_iam_role_policy.filesystems.policy, "${var.checkpoint_bucket_arn}/sandbox-filesystems/*")
+    )
+    error_message = "A customer-managed checkpoint key must be the only KMS resource the worker role can use, and only for that bucket."
+  }
+}
+
 run "rejects_unsupported_worker_type" {
   command = plan
   module {
@@ -343,4 +370,169 @@ run "rejects_shared_application_subnet" {
     private_subnet_ids = ["subnet-main-one", "subnet-two", "subnet-three"]
   }
   expect_failures = [var.private_subnet_ids]
+}
+
+run "custom_acl_blocks_first_plan" {
+  command = plan
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    manage_existing_subnet_network_acl = true
+  }
+  override_data {
+    target = data.aws_network_acls.custom[0]
+    values = { ids = ["acl-external"] }
+  }
+  expect_failures = [aws_network_acl.sandbox[0]]
+}
+
+run "default_acl_allows_sandbox_associations" {
+  command = apply
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    manage_existing_subnet_network_acl = true
+  }
+  override_data {
+    target = data.aws_vpc.sandbox[0]
+    values = { cidr_block = "10.0.0.0/16" }
+  }
+  override_data {
+    target = data.aws_subnet.private["0"]
+    values = {
+      vpc_id            = "vpc-0123456789abcdef0"
+      availability_zone = "us-east-1a"
+      cidr_block        = "10.0.31.0/26"
+    }
+  }
+  override_data {
+    target = data.aws_subnet.private["1"]
+    values = {
+      vpc_id            = "vpc-0123456789abcdef0"
+      availability_zone = "us-east-1b"
+      cidr_block        = "10.0.31.64/26"
+    }
+  }
+  override_data {
+    target = data.aws_subnet.private["2"]
+    values = {
+      vpc_id            = "vpc-0123456789abcdef0"
+      availability_zone = "us-east-1c"
+      cidr_block        = "10.0.31.128/26"
+    }
+  }
+  override_data {
+    target = data.aws_subnet.data_plane["0"]
+    values = {
+      vpc_id            = "vpc-0123456789abcdef0"
+      availability_zone = "us-east-1a"
+      cidr_block        = "10.0.1.0/24"
+    }
+  }
+  override_data {
+    target = data.aws_subnet.data_plane["1"]
+    values = {
+      vpc_id            = "vpc-0123456789abcdef0"
+      availability_zone = "us-east-1b"
+      cidr_block        = "10.0.2.0/24"
+    }
+  }
+  override_data {
+    target = data.aws_subnet.data_plane["2"]
+    values = {
+      vpc_id            = "vpc-0123456789abcdef0"
+      availability_zone = "us-east-1c"
+      cidr_block        = "10.0.3.0/24"
+    }
+  }
+  assert {
+    condition = (
+      length(aws_network_acl_association.sandbox) == 3 &&
+      alltrue([for a in aws_network_acl_association.sandbox : a.network_acl_id == aws_network_acl.sandbox[0].id]) &&
+      length(terraform_data.initial_custom_acls[0].input) == 0 &&
+      aws_network_acl.sandbox[0].tags == tomap(merge(local.common_tags, { Name = "${var.deployment_name}-sandbox" })) &&
+      length(aws_network_acl_rule.sandbox) == 35 &&
+      aws_network_acl_rule.sandbox["in-101"].cidr_block == "10.0.31.0/26" &&
+      aws_network_acl_rule.sandbox["in-201"].cidr_block == "10.0.1.0/24" &&
+      aws_network_acl_rule.sandbox["in-201"].from_port == 9400 &&
+      aws_network_acl_rule.sandbox["out-201"].to_port == 4002 &&
+      aws_network_acl_rule.sandbox["in-221"].from_port == 443 &&
+      aws_network_acl_rule.sandbox["out-211"].from_port == 32768 &&
+      aws_network_acl_rule.sandbox["out-300"].cidr_block == "10.0.0.0/16" &&
+      aws_network_acl_rule.sandbox["out-300"].rule_action == "deny" &&
+      aws_network_acl_rule.sandbox["in-400"].from_port == 1024 &&
+      aws_network_acl_rule.sandbox["out-400"].to_port == 443
+    )
+    error_message = "Attach one ACL to all three subnets using the discovered sandbox, application and VPC ranges."
+  }
+}
+
+run "accepts_own_acl_on_replan" {
+  command = plan
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    manage_existing_subnet_network_acl = true
+  }
+  override_data {
+    target = data.aws_network_acls.custom[0]
+    values = { ids = ["acl-0123456789abcdef0"] }
+  }
+  assert {
+    condition     = length(terraform_data.initial_custom_acls[0].input) == 0 && aws_network_acl.sandbox[0].id == "acl-0123456789abcdef0"
+    error_message = "A replan must retain the original snapshot and recognize the managed ACL by ID."
+  }
+}
+
+run "reject_external_acl_after_adoption" {
+  command = plan
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    manage_existing_subnet_network_acl = true
+  }
+  override_data {
+    target = data.aws_network_acls.custom[0]
+    values = { ids = ["acl-external"] }
+  }
+  expect_failures = [aws_network_acl.sandbox[0]]
+}
+
+run "reject_mixed_acl_ownership" {
+  command = plan
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    manage_existing_subnet_network_acl = true
+  }
+  override_data {
+    target = data.aws_network_acls.custom[0]
+    values = { ids = ["acl-external", "acl-0123456789abcdef0"] }
+  }
+  expect_failures = [aws_network_acl.sandbox[0]]
+}
+
+run "opt_out_releases_all_associations" {
+  command = plan
+  module {
+    source = "./modules/sandbox-service"
+  }
+  variables {
+    manage_existing_subnet_network_acl = false
+  }
+  assert {
+    condition = (
+      length(data.aws_network_acls.custom) == 0 &&
+      length(terraform_data.initial_custom_acls) == 0 &&
+      length(aws_network_acl.sandbox) == 0 &&
+      length(aws_network_acl_rule.sandbox) == 0 &&
+      length(aws_network_acl_association.sandbox) == 0
+    )
+    error_message = "Opting out must leave ACL ownership to the caller."
+  }
 }

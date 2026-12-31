@@ -18,7 +18,7 @@ resource "aws_iam_role" "api_ecs_task_execution" {
           var.created_resources.function_tools_secret_arn,
           var.created_resources.redis_url_secret_arn,
           local.brainstore_license_key_secret_arn,
-          var.internal_observability_enabled ? var.created_resources.internal_observability_api_key_secret_arn : "",
+          var.internal_observability_enabled ? local.internal_observability_api_key_secret_arn : "",
         ] : arn != null
       ])
       error_message = "The API ECS execution role needs the KMS key, database URL, function tools, Redis URL and Brainstore license secret ARNs, and the observability secret ARN when internal_observability_enabled is true. Pass them in created_resources, kms_key_arn or existing_brainstore_license_key_secret."
@@ -58,7 +58,7 @@ resource "aws_iam_role_policy" "api_ecs_task_execution_secrets" {
           ],
           compact([local.function_secret_keys_secret_arn, local.service_token_secret_keys_secret_arn]),
           local.custom_ca_bundle_secret_arn == null ? [] : [local.custom_ca_bundle_secret_arn],
-          var.internal_observability_enabled ? [var.created_resources.internal_observability_api_key_secret_arn] : [],
+          var.internal_observability_enabled ? [local.internal_observability_api_key_secret_arn] : [],
           [local.brainstore_license_key_secret_arn],
           local.braintrust_api_extra_secret_arns,
         )

@@ -177,10 +177,17 @@ NO_POLICY = "Shapes a resource that carries no policy: sizing, scaling, environm
 NOT_SET_BY_ROOT = "The root module never sets it, so customers can't change it."
 
 COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
+    "brainstore-ecs": {
+        "host_role_tag": TAGS,
+        "network_mode": NO_POLICY,
+        "role_tag": TAGS,
+        "service_name": NO_POLICY,
+    },
     "iam": {
         "create_iam": "False creates no policies. External mode has its own plan check.",
         "custom_tags": TAGS,
         "existing_iam": "Supplies customer-created role ARNs in external mode, where the module writes no policy.",
+        "existing_internal_observability_api_key_secret_arn": OBSERVABILITY,
         "internal_observability_enabled": OBSERVABILITY,
         "override_api_iam_role_trust_policy": "Replaces the trust policy with a caller-written document, which the manifest can't predict.",
         "override_brainstore_iam_role_trust_policy": "Replaces the trust policy with a caller-written document, which the manifest can't predict.",
@@ -206,6 +213,7 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "extra_env_vars": NO_POLICY,
         "internal_observability_api_key_secret_arn": OBSERVABILITY,
         "internal_observability_api_key_secret_version": OBSERVABILITY,
+        "internal_observability_agent_enabled": OBSERVABILITY,
         "internal_observability_enabled": OBSERVABILITY,
         "internal_observability_env_name": OBSERVABILITY,
         "internal_observability_region": OBSERVABILITY,
@@ -260,6 +268,7 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "internal_observability_enabled": OBSERVABILITY,
         "internal_observability_env_name": OBSERVABILITY,
         "log_retention_days": NO_POLICY,
+        "manage_existing_subnet_network_acl": NO_POLICY,
         "monitoring_telemetry": NO_POLICY,
         "permissions_boundary_arn": BOUNDARY,
     },
@@ -270,6 +279,7 @@ COVERAGE_EXEMPTIONS: dict[str, dict[str, str]] = {
         "custom_tags": TAGS,
         "enable_s3_bucket_abac": "Turns on bucket ABAC, which isn't a policy document.",
         "existing_brainstore_s3_bucket_arn": "Only applies when create_brainstore_s3_bucket is false, which removes the Brainstore bucket policy.",
+        "existing_sandbox_filesystems_bucket_arn": "Only applies when the checkpoint bucket is not created, which removes its bucket policy. Worker access is the sandbox-service checkpoint_bucket_arn grant.",
         "kms_key_arn": "Sets bucket encryption, which no bucket policy reads.",
         "manage_s3_bucket_policies": "False removes the bucket policies.",
         "manage_s3_public_access_block": NO_POLICY,

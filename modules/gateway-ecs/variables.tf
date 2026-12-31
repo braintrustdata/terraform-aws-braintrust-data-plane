@@ -170,6 +170,13 @@ variable "internal_observability_api_key_secret_version" {
   default     = ""
 }
 
+variable "internal_observability_agent_enabled" {
+  type        = bool
+  description = "Whether the task runs the Datadog Agent sidecar when internal observability is enabled."
+  default     = true
+  nullable    = false
+}
+
 variable "internal_observability_enabled" {
   type        = bool
   description = "Whether to enable internal Datadog observability for gateway ECS."
@@ -191,6 +198,12 @@ variable "internal_observability_env_name" {
 variable "internal_observability_trace_disabled_plugins" {
   type        = string
   description = "Datadog trace plugins to disable for internal observability."
+  default     = ""
+}
+
+variable "monitoring_telemetry" {
+  type        = string
+  description = "Telemetry to send to Braintrust's control plane. With the Datadog agent on, logs and traces go to Pulse instead of the agent when this includes both."
   default     = ""
 }
 
